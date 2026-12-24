@@ -1,0 +1,10 @@
+[Unit]
+Description=Wrennie: take BirdNET-Pi's place, or give it back, as the app asked
+
+[Service]
+Type=oneshot
+# Only the two things wrennie/switch.py does can be asked for: taking over from the BirdNET-Pi on
+# this computer, and going back, which undoes it.
+ExecStart=@ROOT@/current/venv/bin/python -m wrennie.switch handle --request @DATA@/switch-request --data @DATA@ --user @USER@ --service wrennie
+# (BirdNET-Pi is given a few minutes to finish analysing what it had recorded.)
+TimeoutStartSec=15min

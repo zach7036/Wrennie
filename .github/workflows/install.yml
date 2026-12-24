@@ -1,0 +1,95 @@
+name: install
+
+on:
+  push:
+    branches: [main]
+    paths: ["deploy/**", "engine/**", "web/**", ".github/workflows/install.yml"]
+  pull_request:
+    paths: ["deploy/**", "engine/**", "web/**", ".github/workflows/install.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: build a release and install it
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint the installer and the remover
+        run: shellcheck -S warning deploy/get.sh deploy/install.sh deploy/uninstall.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: web
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install uv==0.12.19
+      - name: Build the release
+        working-directory: engine
+        # (Built here, so not signed with the project's key. With that key beside the installer an
+        # unsigned release is refused, as it should be: here the key is put aside.)
+        run: python scripts/build_release.py --out dist && rm -f ../deploy/allowed_signers
+      - name: Install it the way a station owner would
+        run: sudo bash deploy/install.sh --bundle "$(ls engine/dist/wrennie-*.tar.gz)" --yes --no-systemd --no-import --no-model
+      - name: Start it and check it answers
+        run: |
+          sudo -u wrennie /opt/wrennie/current/venv/bin/wrennie up --data /var/lib/wrennie \
+            --web /opt/wrennie/current/web --port 8390 > /tmp/wrennie.log 2>&1 &
+          for _ in $(seq 60); do curl -fs http://127.0.0.1:8390/api/v2/health >/dev/null && break; sleep 1; done
+          curl -fs http://127.0.0.1:8390/api/v2/health | tee /tmp/health.json
+          python3 - <<'PY'
+          import json
+          health = json.load(open("/tmp/health.json"))
+          assert health["setup_needed"] is True, health  # a new station waits to be claimed
+          assert health["status"] in ("waiting", "idle", "ok"), health  # up, even before BirdNET is here
+          PY
+          sudo test -f /var/lib/wrennie/setup-code
+          test "$(sudo stat -c %U /var/lib/wrennie/wrennie.db)" = wrennie
+          curl -fs -m 60 http://127.0.0.1:8390/ > /tmp/front.html  # (whole, then looked through)
+          grep -q '<title>' /tmp/front.html
+          # The short name for the station's own commands, which the sign-in page tells someone who
+          # forgot their password to type: it finds the station (whose list of people is empty, no
+          # one having claimed it yet), and what it touches stays the station's own.
+          sudo wrennie user list
+          test "$(sudo stat -c %U /var/lib/wrennie/wrennie.db)" = wrennie
+      - name: Remove it again, first keeping the station's data
+        run: |
+          set -o pipefail
+          # With the remover the release brought: Wrennie is stopped and its programs go, while the
+          # station's data and the user that owns it stay.
+          sudo bash /opt/wrennie/uninstall.sh --yes | tee /tmp/removed.txt
+          grep -q "the station's data kept" /tmp/removed.txt
+          test ! -e /opt/wrennie
+          test ! -e /usr/local/bin/wrennie
+          sudo test -f /var/lib/wrennie/wrennie.db
+          id wrennie
+          if curl -s -o /dev/null -m 2 http://127.0.0.1:8390/; then
+            echo "::error::Wrennie still answers after it was removed"
+            exit 1
+          fi
+          # Run again, it finds only the data and leaves it. Told to, it deletes it, and the user with it.
+          sudo bash deploy/uninstall.sh --yes | tee /tmp/removed.txt
+          grep -q "Nothing was changed" /tmp/removed.txt
+          sudo test -f /var/lib/wrennie/wrennie.db
+          sudo bash deploy/uninstall.sh --yes --delete-data | tee /tmp/removed.txt
+          test ! -e /var/lib/wrennie
+          if id wrennie >/dev/null 2>&1; then
+            echo "::error::Wrennie's user is still there after the station's data was deleted"
+            exit 1
+          fi
+          # With nothing of Wrennie left, it says so and ends well.
+          sudo bash deploy/uninstall.sh --yes | tee /tmp/removed.txt
+          grep -q "Wrennie isn't on this computer" /tmp/removed.txt
+      - name: What it logged
+        if: always()
+        run: cat /tmp/wrennie.log || true

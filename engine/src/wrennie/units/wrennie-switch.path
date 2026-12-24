@@ -1,0 +1,10 @@
+[Unit]
+Description=Wrennie: wait to be asked to take BirdNET-Pi's place, or to give it back
+
+[Path]
+# The app writes this file (it can change nothing of BirdNET-Pi's itself); the helper removes it.
+PathExists=@DATA@/switch-request
+Unit=wrennie-switch.service
+
+[Install]
+WantedBy=multi-user.target

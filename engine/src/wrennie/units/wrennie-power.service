@@ -1,0 +1,9 @@
+[Unit]
+Description=Wrennie: restart, shut down or set the clock, as the app asked
+
+[Service]
+Type=oneshot
+# Only what wrennie/power.py lists can be asked for: restart Wrennie, restart or shut down the
+# computer, and set a clock the computer isn't keeping right by itself.
+ExecStart=@ROOT@/current/venv/bin/python -m wrennie.power --request @DATA@/power-request --data @DATA@ --service wrennie
+TimeoutStartSec=2min

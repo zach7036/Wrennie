@@ -1,0 +1,50 @@
+"""The API's routes, one module per part of the app."""
+
+from . import (
+    auth,
+    backups,
+    birds,
+    insights,
+    legacy,
+    live,
+    me,
+    moving,
+    notify,
+    people,
+    photos,
+    recordings,
+    review,
+    settings,
+    setup,
+    software,
+    sound_check,
+    station,
+    today,
+    tools,
+)
+
+ROUTERS = [
+    auth.router,
+    me.router,
+    station.router,
+    today.router,
+    birds.router,
+    photos.router,
+    recordings.router,
+    insights.router,
+    review.router,
+    live.router,
+    people.router,
+    settings.router,
+    setup.router,
+    moving.router,
+    notify.router,
+    notify.push_router,
+    backups.router,
+    sound_check.router,
+    software.router,
+    tools.router,
+    legacy.router,
+]
+
+__all__ = ["ROUTERS"]

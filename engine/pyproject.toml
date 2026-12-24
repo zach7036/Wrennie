@@ -1,0 +1,69 @@
+[project]
+name = "wrennie-engine"
+version = "1.0.0"
+description = "Wrennie: the listening engine, data store and API."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "numpy>=1.26",
+  "soundfile>=0.12.1",
+  "fastapi>=0.115",
+  "uvicorn>=0.30",
+  "pydantic>=2.7",
+  "tzdata>=2024.1",
+]
+
+[project.optional-dependencies]
+# The runtime for the BirdNET models: Google's LiteRT, for Linux (including the
+# Raspberry Pi), macOS and, from version 2.2, Windows.
+tflite = [
+  "ai-edge-litert>=1.2; sys_platform == 'linux' or sys_platform == 'darwin'",
+  "ai-edge-litert>=2.2; sys_platform == 'win32'",
+]
+# ffmpeg for streams on computers that don't have it (Windows, macOS); a Pi uses
+# the system's own (apt install ffmpeg).
+ffmpeg = ["imageio-ffmpeg>=0.6"]
+# Alerts through Apprise (phones, chat apps, email: 100+ services) and MQTT (Home Assistant).
+notify = ["apprise>=1.9"]
+mqtt = ["paho-mqtt>=2.1"]
+# Alerts straight to browsers and the installed app (Web Push).
+push = ["pywebpush>=2.0"]
+
+[project.scripts]
+wrennie = "wrennie.cli:main"
+
+[tool.uv]
+# uv ignores the upper bound in a dependency's Requires-Python, but pip (which installs a station's
+# release) doesn't: backports-strenum 1.3 says "<3.11", so LiteRT's dependency on it must stay below.
+constraint-dependencies = ["backports-strenum<1.3"]
+
+[dependency-groups]
+dev = ["pytest>=8.2", "httpx>=0.27", "ruff>=0.6"]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/wrennie"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not golden'"
+filterwarnings = [
+  # Starlette nudges toward httpx2; httpx still works for the test client.
+  "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]
+markers = [
+  "golden: runs the real BirdNET model; needs WRENNIE_V3_MODEL_DIR and WRENNIE_GOLDEN_WAV",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4"]
+# The formatter owns line length; E501 would only flag long SQL strings it cannot split.
+ignore = ["SIM105", "E501"]

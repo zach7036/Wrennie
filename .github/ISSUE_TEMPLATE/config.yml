@@ -1,0 +1,14 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A question or an idea
+    url: https://github.com/zach7036/Wrennie/discussions
+    about: Ask, suggest something, or show what your station heard.
+  - name: Help
+    url: https://zach7036.github.io/wrennie/help.html
+    about: Fixes for the usual troubles.
+  - name: A problem with BirdNET-Pi Enhanced
+    url: https://github.com/zach7036/BirdNET-Pi-Enhanced-Version/issues
+    about: Enhanced has a place of its own.
+  - name: A security problem
+    url: https://github.com/zach7036/Wrennie/security/advisories/new
+    about: Tell me privately, please, not in an issue.

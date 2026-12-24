@@ -1,0 +1,100 @@
+Wrennie
+======
+
+Wrennie's own code, design and drawings are licensed under the PolyForm Noncommercial License
+1.0.0 (the file LICENSE; https://polyformproject.org/licenses/noncommercial/1.0.0). They are free
+to use, change and share for any noncommercial purpose. Anything commercial (selling Wrennie, or
+using it in a business or a paid product or service) needs its owner's permission first.
+
+Required Notice: Copyright 2026 Zach Waddle (https://zach7036.github.io/wrennie/)
+
+Wrennie works with the material below, which belongs to others and keeps its own license. None of
+the models, photos or weather data are part of this repository: a station fetches them itself, and
+only after its owner turns them on or agrees to the download.
+
+
+BirdNET+ V3.0 (bird identification)
+-----------------------------------
+The BirdNET+ V3.0 model (Global 12K) and its labels, made by
+the K. Lisa Yang Center for Conservation Bioacoustics at the Cornell Lab of Ornithology and Chemnitz
+University of Technology. https://birdnet.cornell.edu/
+
+    Lasseck, M., Eibl, M., Klinck, H., & Kahl, S. (2026). BirdNET+ V3.0 model files (Version 3.0.1).
+    Zenodo. https://doi.org/10.5281/zenodo.24362980
+
+License: Apache License 2.0 (the release's MODEL_LICENSE.txt, which a station keeps beside the
+model with the makers' ACCEPTABLE_USE.txt). The files are used unchanged. A station fetches them
+from that release and checks each against its hash before use.
+
+With it, the BirdNET+ Geomodel V4.1 (Global 17K) and its labels, by the same makers: the location
+model that says how often each bird is reported at a place in each week of the year.
+https://github.com/birdnet-team/geomodel (release v4.1). License: Apache License 2.0. The files are
+used unchanged; a station fetches them from that release and checks each against its hash.
+
+This repository includes one thing made from the model's labels: the list of its classes that are
+not birds (engine/src/wrennie/models/birdnet3_others.txt), under the same Apache License 2.0.
+
+It also includes engine/src/wrennie/models/birdnet3_names.json: how the scientific names older
+BirdNET models used line up with V3.0's, and the English names the eBird checklist uses where
+V3.0's own differ. That file is adapted from BirdNET+ Taxonomy v0.5-Nov2026,
+https://birdnet.cornell.edu/taxonomy , licensed Creative Commons Attribution-ShareAlike 4.0
+International (CC BY-SA 4.0), https://creativecommons.org/licenses/by-sa/4.0/ , and is itself
+licensed CC BY-SA 4.0 (commercial use is allowed; credit must be given, and changed versions of
+that file shared under the same license). The taxonomy draws its names on AviList, the
+eBird/Clements Checklist, iNaturalist, Wikidata and others, as its own notice lists.
+
+Wrennie is not made, sponsored or endorsed by the BirdNET team, and "BirdNET" is their name: it
+appears in Wrennie only to say which model a station runs.
+
+
+Bird photos
+-----------
+When turned on, a station fetches bird photos from Wikipedia and Wikimedia Commons, keeping only
+freely licensed ones (CC0, public domain, CC BY, CC BY-SA). Each photo's author, license and source
+page are stored with it and shown wherever it appears. The photos keep their own licenses.
+
+
+A few words about each bird
+---------------------------
+With the same switch on, a station fetches the opening sentences of each heard bird's article in
+the English Wikipedia (https://en.wikipedia.org/). Wikipedia's text is licensed under Creative
+Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0),
+https://creativecommons.org/licenses/by-sa/4.0/ . It is shown as it was written, cut only at the
+end of a sentence, with "From Wikipedia · CC BY-SA 4.0" and a link to the article beside it. The
+text keeps its own license.
+
+
+Weather
+-------
+Weather data by Open-Meteo.com (https://open-meteo.com/), licensed under Creative Commons
+Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/ .
+History imported from BirdNET-Pi Enhanced carries weather that came from Open-Meteo too.
+
+
+Fonts (included in the web app)
+-------------------------------
+Instrument Sans: Copyright 2022 The Instrument Sans Project Authors
+Newsreader: Copyright 2020 The Newsreader Project Authors
+DM Mono: Copyright 2020 The DM Mono Project Authors
+Each is licensed under the SIL Open Font License, Version 1.1; the full texts are in licenses/.
+
+
+Code included in the web app
+----------------------------
+Svelte (Copyright (c) 2016-2025 Svelte Contributors), SvelteKit (Copyright (c) 2020 SvelteKit
+contributors) and Vite's client helpers (Copyright (c) 2019-present, VoidZero Inc. and Vite
+contributors), each under the MIT License; the full texts are in licenses/.
+
+
+Software installed with Wrennie
+------------------------------
+A station installs its Python packages from PyPI (FastAPI, uvicorn, pydantic, NumPy, soundfile,
+tzdata, Google's LiteRT runtime, and optionally Apprise, paho-mqtt, pywebpush and cryptography),
+each pinned by hash in a release's requirements.txt and each under its own license. Audio is
+decoded by FFmpeg and ALSA from the operating system's own packages.
+
+
+BirdNET-Pi
+----------
+Wrennie is a new codebase and reuses no code from BirdNET-Pi. It can import a BirdNET-Pi or
+BirdNET-Pi Enhanced station's history, and runs beside one without changing it.

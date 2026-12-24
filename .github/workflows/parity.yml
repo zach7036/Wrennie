@@ -1,0 +1,55 @@
+name: parity
+
+# "Coming from BirdNET-Pi": the list the app's search and the guide are written from
+# (web/src/lib/data/birdnetpi.json), with the importer's own word on what becomes of each setting.
+# Every old setting answered, every place it points to real, and docs/BIRDNET_PI_PARITY.md current.
+# The engine workflow runs the same tests; this one also runs when only the web app or the guide
+# changes.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "web/src/lib/data/**"
+      - "web/src/lib/search.ts"
+      - "web/src/lib/components/**"
+      - "web/src/routes/**"
+      - "docs/BIRDNET_PI_PARITY.md"
+      - "engine/scripts/parity_doc.py"
+      - "engine/src/wrennie/importers/settings.py"
+      - "engine/tests/test_parity.py"
+      - ".github/workflows/parity.yml"
+  pull_request:
+    paths:
+      - "web/src/lib/data/**"
+      - "web/src/lib/search.ts"
+      - "web/src/lib/components/**"
+      - "web/src/routes/**"
+      - "docs/BIRDNET_PI_PARITY.md"
+      - "engine/scripts/parity_doc.py"
+      - "engine/src/wrennie/importers/settings.py"
+      - "engine/tests/test_parity.py"
+      - ".github/workflows/parity.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: parity-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guide:
+    name: the guide and the search agree
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install uv==0.12.19
+      - run: uv sync --locked --group dev
+      - run: uv run pytest -q tests/test_parity.py

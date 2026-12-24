@@ -1,0 +1,318 @@
+"""Where alerts and uploads go: a phone app through Apprise, a webhook, MQTT (Home Assistant),
+BirdWeather, browsers, and an uptime monitor that hears from the station while it is listening.
+What's secret about each lives in secrets.json, never in the database or the app.
+
+Each place that gets alerts can word them its own way and choose a few things for itself (kept in
+``config``): the title and message, how often it hears about the same bird, whether several birds
+at once come as one message or one each, whether the bird's photo comes along, and whether it
+hears of possible rarities.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import secrets as tokens
+import sqlite3
+from dataclasses import dataclass, field
+
+from ..config import SecretStore
+from .channels import apprise_addresses, is_apprise_yaml
+from .compose import TEMPLATE_FIELDS, TEMPLATE_MAX, unknown
+
+KINDS = ("webhook", "apprise", "mqtt", "birdweather", "push", "monitor")
+# reports: no alerts about birds, only the summary and report it asks for (a bird's own choice
+# still counts); unusual: new, rare and returning birds; firsts: those and each bird's first of the
+# day; everything: every visit.
+LEVELS = ("reports", "unusual", "firsts", "everything")
+# Which settings are secret for each kind (the app only learns whether they're set).
+SECRET_FIELDS = {
+    "webhook": ("url", "signing_key"),  # a webhook's address often is its password (Home Assistant's is)
+    "apprise": ("urls",),
+    "mqtt": ("password",),
+    "birdweather": ("token",),
+    "push": (),
+    "monitor": ("url",),  # an uptime monitor's address is its password too
+}
+# What each place that gets alerts may choose for itself: its wording (see compose.PLACEHOLDERS),
+# the least time between two alerts about the same bird, a message for each bird when several come
+# at once (for automations that read one bird a message), the bird's photo, possible rarities.
+ALERT_FIELDS = (*TEMPLATE_FIELDS, "gap_minutes", "one_per_bird", "photo", "possible")
+CONFIG_FIELDS = {
+    "webhook": ALERT_FIELDS,
+    "apprise": ALERT_FIELDS,
+    "mqtt": ("host", "port", "username", "topic", "tls", "discovery", *ALERT_FIELDS),
+    "birdweather": (),
+    "push": ALERT_FIELDS,
+    "monitor": ("every_minutes",),
+}
+GAP_MINUTES = 30  # unless the target says otherwise
+MONITOR_MINUTES = 5
+_TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+class TargetRejected(ValueError):
+    """A target's settings don't make sense, in plain words."""
+
+
+@dataclass
+class Target:
+    id: int
+    kind: str
+    name: str
+    enabled: bool
+    level: str
+    daily_summary: bool
+    weekly_report: bool
+    quiet_from: str | None
+    quiet_to: str | None
+    config: dict
+    failures: int
+    paused_until_utc_ms: int | None
+    last_error: str | None
+    last_sent_utc_ms: int | None
+    created_utc_ms: int
+    failing_since_utc_ms: int | None = None
+    secret: dict = field(default_factory=dict, repr=False)
+
+    def public(self) -> dict:
+        """For the app: everything but the secrets, which become ``<name>_set``."""
+        out = {k: v for k, v in self.__dict__.items() if k != "secret"}
+        for name in SECRET_FIELDS[self.kind]:
+            out[f"{name}_set"] = bool(self.secret.get(name))
+        return out
+
+
+def _clean_time(value: str | None, label: str) -> str | None:
+    if value in (None, ""):
+        return None
+    if not _TIME.match(value):
+        raise TargetRejected(f"{label} should be a time like 22:00.")
+    return value
+
+
+def _quiet(quiet_from: str | None, quiet_to: str | None) -> tuple[str | None, str | None]:
+    """Quiet hours as kept: both times or neither. Hours that end when they start are none at all
+    (as BirdNET-Pi had them), never a whole day of quiet."""
+    quiet_from, quiet_to = _clean_time(quiet_from, "Quiet hours"), _clean_time(quiet_to, "Quiet hours")
+    if quiet_from is None or quiet_to is None or quiet_from == quiet_to:
+        return None, None
+    return quiet_from, quiet_to
+
+
+def _check(kind: str, config: dict, secret: dict) -> None:
+    if kind == "webhook":
+        url = secret.get("url", "")
+        if not re.match(r"^https?://[^\s/]+", url):
+            raise TargetRejected("A webhook needs an address starting with http:// or https://.")
+    elif kind == "apprise":
+        urls = secret.get("urls") or ""
+        if not (is_apprise_yaml(urls) or apprise_addresses(urls)[0]):
+            raise TargetRejected(
+                "Add at least one Apprise address, like ntfy://mytopic or tgram://token/chat."
+            )
+    elif kind == "mqtt":
+        if not str(config.get("host") or "").strip():
+            raise TargetRejected("MQTT needs the broker's address, like homeassistant.local.")
+        port = config.get("port") or 1883
+        if not isinstance(port, int) or not 1 <= port <= 65535:
+            raise TargetRejected("MQTT's port should be a number like 1883.")
+    elif kind == "birdweather":
+        if not re.fullmatch(r"[A-Za-z0-9_-]{8,100}", secret.get("token") or ""):
+            raise TargetRejected("BirdWeather needs the station token from your BirdWeather account.")
+    elif kind == "monitor":
+        if not re.match(r"^https?://[^\s/]+", secret.get("url") or ""):
+            raise TargetRejected("An uptime monitor needs its address, starting with http:// or https://.")
+        every = config.get("every_minutes", MONITOR_MINUTES)
+        if not isinstance(every, int) or isinstance(every, bool) or not 1 <= every <= 1440:
+            raise TargetRejected("How often to tell the monitor should be between 1 minute and a day.")
+    if kind in ("webhook", "apprise", "mqtt", "push"):
+        _check_alerts(config)
+
+
+def _check_alerts(config: dict) -> None:
+    """The wording and choices a place that gets alerts may make for itself."""
+    for name in TEMPLATE_FIELDS:
+        text = config.get(name)
+        if text in (None, ""):
+            continue
+        if not isinstance(text, str):
+            raise TargetRejected("A title or message should be text.")
+        if len(text) > TEMPLATE_MAX[name]:
+            raise TargetRejected(f"That is too long: keep it under {TEMPLATE_MAX[name]} characters.")
+        if strangers := unknown(text):
+            raise TargetRejected(
+                f"{{{strangers[0]}}} isn’t something a message can say. "
+                "Choose from the list, or write it without the braces."
+            )
+    gap = config.get("gap_minutes", GAP_MINUTES)
+    if not isinstance(gap, int) or isinstance(gap, bool) or not 0 <= gap <= 1440:
+        raise TargetRejected(
+            "The time between alerts about the same bird should be between 0 minutes and a day."
+        )
+    for name in ("one_per_bird", "photo", "possible"):
+        if not isinstance(config.get(name, False), bool):
+            raise TargetRejected("Choose yes or no.")
+
+
+class Targets:
+    def __init__(self, con: sqlite3.Connection, secrets: SecretStore) -> None:
+        self.con = con
+        self.secrets = secrets
+
+    def _target(self, row: sqlite3.Row | tuple, stored: dict) -> Target:
+        (
+            id_,
+            kind,
+            name,
+            enabled,
+            level,
+            daily,
+            weekly,
+            qf,
+            qt,
+            config,
+            failures,
+            paused,
+            error,
+            sent,
+            created,
+            failing,
+        ) = row
+        return Target(
+            id_,
+            kind,
+            name,
+            bool(enabled),
+            level,
+            bool(daily),
+            bool(weekly),
+            qf,
+            qt,
+            json.loads(config or "{}"),
+            failures,
+            paused,
+            error,
+            sent,
+            created,
+            failing,
+            stored.get(str(id_), {}),
+        )
+
+    _COLUMNS = (
+        "id, kind, name, enabled, level, daily_summary, weekly_report, quiet_from, quiet_to, config, failures, "
+        "paused_until_utc_ms, last_error, last_sent_utc_ms, created_utc_ms, "
+        "failing_since_utc_ms"
+    )
+
+    def all(self) -> list[Target]:
+        stored = self.secrets.load().get("targets", {})
+        rows = self.con.execute(f"SELECT {self._COLUMNS} FROM notify_targets ORDER BY id").fetchall()
+        return [self._target(tuple(r), stored) for r in rows]
+
+    def get(self, target_id: int) -> Target | None:
+        row = self.con.execute(
+            f"SELECT {self._COLUMNS} FROM notify_targets WHERE id = ?", (target_id,)
+        ).fetchone()
+        return self._target(tuple(row), self.secrets.load().get("targets", {})) if row else None
+
+    def add(
+        self,
+        kind: str,
+        name: str,
+        *,
+        now_ms: int,
+        level: str = "unusual",
+        daily_summary: bool = False,
+        weekly_report: bool = False,
+        quiet_from: str | None = None,
+        quiet_to: str | None = None,
+        config: dict | None = None,
+        secret: dict | None = None,
+    ) -> int:
+        if kind not in KINDS:
+            raise TargetRejected("Choose where the alerts should go.")
+        if level not in LEVELS:
+            raise TargetRejected("Choose which birds to hear about.")
+        config = {k: v for k, v in (config or {}).items() if k in CONFIG_FIELDS[kind]}
+        secret = {k: v for k, v in (secret or {}).items() if k in SECRET_FIELDS[kind] and v not in (None, "")}
+        if kind == "webhook" and not secret.get("signing_key"):
+            secret["signing_key"] = tokens.token_urlsafe(24)  # so the receiver can check it came from here
+        _check(kind, config, secret)
+        quiet_from, quiet_to = _quiet(quiet_from, quiet_to)
+        cur = self.con.execute(
+            "INSERT INTO notify_targets (kind, name, level, daily_summary, weekly_report, quiet_from, quiet_to, "
+            "config, created_utc_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                kind,
+                name.strip()[:60] or kind.title(),
+                level,
+                int(daily_summary),
+                int(weekly_report),
+                quiet_from,
+                quiet_to,
+                json.dumps(config),
+                now_ms,
+            ),
+        )
+        self.secrets.set_target(cur.lastrowid, secret)
+        return cur.lastrowid
+
+    def update(self, target_id: int, changes: dict) -> Target:
+        """Change a target. In ``changes["secret"]`` a value of None keeps what's stored, "" forgets it."""
+        target = self.get(target_id)
+        if target is None:
+            raise KeyError(target_id)
+        fields = {}
+        for key in ("name", "enabled", "level", "daily_summary", "weekly_report", "quiet_from", "quiet_to"):
+            if key in changes and changes[key] is not None:
+                fields[key] = changes[key]
+        if "level" in fields and fields["level"] not in LEVELS:
+            raise TargetRejected("Choose which birds to hear about.")
+        if "quiet_from" in changes or "quiet_to" in changes:
+            fields["quiet_from"], fields["quiet_to"] = _quiet(
+                changes.get("quiet_from", target.quiet_from), changes.get("quiet_to", target.quiet_to)
+            )
+        config = dict(target.config)
+        for key, value in (changes.get("config") or {}).items():
+            if key not in CONFIG_FIELDS[target.kind]:
+                continue
+            if value is None or (isinstance(value, str) and key in TEMPLATE_FIELDS and not value.strip()):
+                config.pop(key, None)  # back to Wrennie's own
+            else:
+                config[key] = value
+        secret = dict(target.secret)
+        for key, value in (changes.get("secret") or {}).items():
+            if key not in SECRET_FIELDS[target.kind] or value is None:
+                continue
+            if value == "":
+                secret.pop(key, None)
+            else:
+                secret[key] = value
+        _check(target.kind, config, secret)
+        if fields.get("enabled"):
+            # Turned back on: start afresh.
+            fields.update(paused_until_utc_ms=None, failures=0, failing_since_utc_ms=None, last_error=None)
+        fields["config"] = json.dumps(config)
+        assignments = ", ".join(f"{k} = ?" for k in fields)
+        self.con.execute(
+            f"UPDATE notify_targets SET {assignments} WHERE id = ?",
+            [int(v) if isinstance(v, bool) else v for v in fields.values()] + [target_id],
+        )
+        if secret != target.secret:
+            self.secrets.set_target(target_id, secret)
+        return self.get(target_id)
+
+    def afresh(self, target_id: int) -> Target:
+        """Forget that a target was failing, and any pause for it: there is reason to think it works."""
+        self.con.execute(
+            "UPDATE notify_targets SET failures = 0, failing_since_utc_ms = NULL, last_error = NULL, "
+            "paused_until_utc_ms = NULL WHERE id = ?",
+            (target_id,),
+        )
+        return self.get(target_id)
+
+    def remove(self, target_id: int) -> bool:
+        removed = self.con.execute("DELETE FROM notify_targets WHERE id = ?", (target_id,)).rowcount > 0
+        self.secrets.set_target(target_id, None)
+        return removed

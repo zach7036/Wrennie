@@ -1,0 +1,39 @@
+[
+  {
+    "version": "1.0.0",
+    "date": "",
+    "headline": "The first Wrennie",
+    "changes": [
+      {
+        "title": "BirdNET+ V3.0 names your birds",
+        "text": "The newer version of the BirdNET model knows nearly 10,000 birds, and runs on the station itself.",
+        "href": "/station/settings/advanced#files-title"
+      },
+      {
+        "title": "Fewer birds that aren’t there",
+        "text": "Wrennie knows which birds are reported near you. A likely one counts at once, a less likely new one waits for your yes, and one from far away isn’t listened for.",
+        "href": "/station/settings/detection#which-birds-count"
+      },
+      {
+        "title": "Tell Wrennie what isn’t a bird",
+        "text": "A dog, a gate, the wind: “No bird at all” in Review teaches it the sound, and “Yes” the real birds. The new sound check labels recordings that might not be a bird.",
+        "href": "/station/sound-check"
+      },
+      {
+        "title": "Insights that start with your whole history",
+        "text": "Arrivals, the dawn chorus, the weather: findings worked out from everything your station has heard.",
+        "href": "/insights"
+      },
+      {
+        "title": "Alerts worth getting",
+        "text": "A new bird, an unusual one, a weekly report: sent to your phone, or wherever you already get messages.",
+        "href": "/station/settings/notifications"
+      },
+      {
+        "title": "Updates that undo themselves",
+        "text": "A new version is checked before it is installed, a backup is made first, and it is taken back by itself if it doesn’t start well.",
+        "href": "/station#software"
+      }
+    ]
+  }
+]

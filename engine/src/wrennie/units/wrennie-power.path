@@ -1,0 +1,10 @@
+[Unit]
+Description=Wrennie: wait for something the app asks root to do
+
+[Path]
+# The app writes this file (it can't restart or shut down anything itself); the helper removes it.
+PathExists=@DATA@/power-request
+Unit=wrennie-power.service
+
+[Install]
+WantedBy=multi-user.target

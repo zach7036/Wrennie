@@ -1,0 +1,69 @@
+name: release
+
+# Tag a version (git tag v0.2.0 && git push --tags) to build a release, sign it with the project's
+# key (the RELEASE_SIGNING_KEY secret; see deploy/README.md) and publish it on GitHub, with the
+# installer beside it.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: web
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install uv==0.12.19
+      - name: Build
+        working-directory: engine
+        # (A trial, v0.2.0-test.3, is that version's own number and says so: installed over another trial it
+        # is an update like any other, with a backup before and the way back after.)
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -q "^__version__ = \"${version%%-*}\"" src/wrennie/__init__.py \
+            || { echo "::error::the tag says $version, and the engine says it is another version"; exit 1; }
+          python scripts/build_release.py --out dist --version "$version"
+      - name: Sign
+        working-directory: engine
+        env:
+          KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::warning::No RELEASE_SIGNING_KEY secret: this release is unsigned, and stations will ask before installing it."
+            exit 0
+          fi
+          umask 077
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/key"
+          ssh-keygen -Y sign -n wrennie-release -f "$RUNNER_TEMP/key" dist/wrennie-*.tar.gz
+          # The installer too: what runs it for someone (BirdNET-Pi Enhanced's "Move to Wrennie" page)
+          # checks that it is Wrennie's before running it as root.
+          ssh-keygen -Y sign -n wrennie-release -f "$RUNNER_TEMP/key" ../deploy/install.sh
+          rm -f "$RUNNER_TEMP/key"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # The installer goes out beside the release it installs, and with it the key the release is
+        # checked against (deploy/allowed_signers: kept in the same folder as install.sh, the
+        # installer holds the release to its signature). A tag with a hyphen in it
+        # (v0.1.0-test.1) is a trial: marked as one, and never what "the latest release" means.
+        # (Stations go through the list of releases, and know a whole one by its bundle.)
+        run: |
+          trial=()
+          case "$GITHUB_REF_NAME" in *-*) trial=(--prerelease) ;; esac
+          signed=()
+          if [ -f deploy/install.sh.sig ]; then signed=(deploy/install.sh.sig deploy/allowed_signers); fi
+          gh release create "$GITHUB_REF_NAME" engine/dist/* deploy/install.sh "${signed[@]}" "${trial[@]}" \
+            --title "Wrennie ${GITHUB_REF_NAME#v}" --generate-notes

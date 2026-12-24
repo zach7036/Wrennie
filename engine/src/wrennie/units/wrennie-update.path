@@ -1,0 +1,10 @@
+[Unit]
+Description=Wrennie: wait for an update the app asks for
+
+[Path]
+# The app writes this file (it can't run anything as root itself); the updater removes it.
+PathExists=@DATA@/update-request
+Unit=wrennie-update.service
+
+[Install]
+WantedBy=multi-user.target

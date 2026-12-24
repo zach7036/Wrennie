@@ -1,0 +1,71 @@
+name: engine
+
+# (deploy/** too: the tests read the installer and the remover as they are written.)
+on:
+  push:
+    branches: [main]
+    paths: ["engine/**", "deploy/**", ".github/workflows/engine.yml"]
+  pull_request:
+    paths: ["engine/**", "deploy/**", ".github/workflows/engine.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: engine
+
+jobs:
+  test:
+    name: lint and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install uv==0.12.19
+      - run: uv sync --locked --group dev
+      - run: uv run ruff check src tests scripts
+      - run: uv run ruff format --check src tests scripts
+      - run: uv run pytest -q
+
+  bench:
+    name: speed budgets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install uv==0.12.19
+      - run: uv sync --locked --group dev
+      # A year of demo history; the budgets are a Raspberry Pi 4's, so a CI machine has room to spare.
+      - run: uv run python scripts/bench.py --years 1 --check
+
+  golden:
+    name: real BirdNET inference
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install uv==0.12.19
+      - run: uv sync --locked --group dev --extra tflite
+      - uses: actions/cache@v4
+        with:
+          path: engine/.assets
+          key: golden-assets-v3.0.1-geomodel-4.1
+      - run: bash scripts/fetch_test_assets.sh .assets
+      - run: uv run pytest -m golden -q -rA
+        env:
+          WRENNIE_V3_MODEL_DIR: ${{ github.workspace }}/engine/.assets/model
+          WRENNIE_GOLDEN_WAV: ${{ github.workspace }}/engine/.assets/Pica pica_30s.wav

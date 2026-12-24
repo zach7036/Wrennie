@@ -1,0 +1,255 @@
+name: upgrade
+
+# A station's life after its first install, on a real machine with systemd: a signed update to a
+# newer release, a bad update undone (the old version back, with its database as it was), and
+# Wrennie removed again with the station's data kept. An install beside a BirdNET-Pi (a made-up one,
+# with a stand-in for its live stream), whose history, settings and recordings come over while it
+# is left exactly as it was, and whose microphone is never taken; on a disk BirdNET-Pi keeps nearly
+# full only with leave to share it; Wrennie taking BirdNET-Pi's place and giving it back, with every
+# service, link and scheduled job as it was afterwards; and removed again leaving nothing of
+# Wrennie behind. And a fresh install on 64-bit ARM, the Raspberry Pi's architecture, under
+# emulation: on Debian Bookworm and on Trixie (Python 3.13), the two a Raspberry Pi runs today.
+# Runs when the installer, the updater, the importers, the switch-over or the dependencies change,
+# every week, and on request.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "deploy/**"
+      - "engine/src/wrennie/update.py"
+      - "engine/src/wrennie/power.py"
+      - "engine/src/wrennie/asroot.py"
+      - "engine/src/wrennie/switch.py"
+      - "engine/src/wrennie/cli.py"
+      - "engine/src/wrennie/units/**"
+      - "engine/src/wrennie/importers/**"
+      - "engine/src/wrennie/api/routes/moving.py"
+      - "engine/src/wrennie/backup.py"
+      - "engine/src/wrennie/runtime.py"
+      - "engine/src/wrennie/clips.py"
+      - "engine/scripts/build_release.py"
+      - "engine/pyproject.toml"
+      - "engine/uv.lock"
+      - ".github/scripts/arm64-install.sh"
+      - ".github/scripts/beside-birdnet-pi.sh"
+      - ".github/scripts/stand-in-icecast.py"
+      - ".github/workflows/upgrade.yml"
+  schedule:
+    - cron: "23 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upgrade-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update:
+    name: update, and undo a bad update
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: web
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install uv==0.12.19
+      - name: A signing key for this run only
+        run: |
+          ssh-keygen -q -t ed25519 -N "" -C ci-release -f "$RUNNER_TEMP/release"
+          echo "wrennie-release namespaces=\"wrennie-release\" $(cut -d' ' -f1,2 "$RUNNER_TEMP/release.pub")" > deploy/allowed_signers
+      - name: Three signed releases - the first, a newer one, and a broken one
+        working-directory: engine
+        run: |
+          python scripts/build_release.py --out "$RUNNER_TEMP/a" --sign "$RUNNER_TEMP/release"
+          sed -i 's/^__version__ = .*/__version__ = "99.0.1"/' src/wrennie/__init__.py
+          python scripts/build_release.py --out "$RUNNER_TEMP/b" --version 99.0.1 --sign "$RUNNER_TEMP/release"
+          # Called 99.0.2 but runs as 99.0.1, so it never answers as the version it claims to be.
+          python scripts/build_release.py --out "$RUNNER_TEMP/c" --version 99.0.2 --sign "$RUNNER_TEMP/release"
+          git checkout -- src/wrennie/__init__.py
+      - name: Install the first, with its services
+        run: sudo bash deploy/install.sh --bundle "$(ls "$RUNNER_TEMP"/a/wrennie-*.tar.gz)" --yes --no-import --no-model
+      - name: Claim the station, so there's something to keep
+        run: |
+          cd /
+          openssl rand -hex 16 | sudo -u wrennie /opt/wrennie/current/venv/bin/wrennie user add ci-owner \
+            --password-stdin --data /var/lib/wrennie
+          curl -fs http://127.0.0.1:8390/api/v2/health | python3 -c '
+          import json, sys
+          health = json.load(sys.stdin)
+          assert health["setup_needed"] is False, health'
+      - name: The app asks root for a restart, and for nothing it shouldn't
+        run: |
+          cd /
+          systemctl is-active wrennie-update.path wrennie-power.path
+          before="$(systemctl show wrennie -p ActiveEnterTimestampMonotonic --value)"
+          echo '{"action": "restart"}' | sudo -u wrennie tee /var/lib/wrennie/power-request >/dev/null
+          for _ in $(seq 30); do
+            [ "$(systemctl show wrennie -p ActiveEnterTimestampMonotonic --value)" != "$before" ] && break
+            sleep 1
+          done
+          test "$(systemctl show wrennie -p ActiveEnterTimestampMonotonic --value)" != "$before"
+          sudo test ! -e /var/lib/wrennie/power-request
+          sudo python3 -c '
+          import json
+          status = json.load(open("/var/lib/wrennie/power-status.json"))
+          assert status["ok"] and status["action"] == "restart", status'
+          # Anything else is refused, and so is setting a clock that keeps itself right (or any odd time).
+          for request in '{"action": "rm -rf /"}' '{"action": "clock", "utc_ms": 5}'; do
+            echo "$request" | sudo -u wrennie tee /var/lib/wrennie/power-request >/dev/null
+            for _ in $(seq 30); do sudo test -e /var/lib/wrennie/power-request || break; sleep 1; done
+            sleep 1
+            sudo python3 -c '
+          import json
+          status = json.load(open("/var/lib/wrennie/power-status.json"))
+          assert status["ok"] is False, status'
+          done
+          # The station's folder isn't root's. A link planted where the helper reads its request or
+          # leaves its word is never followed: what it points at stays exactly as it was.
+          echo keep | sudo tee /root/untouchable >/dev/null
+          sudo chmod 600 /root/untouchable
+          sudo -u wrennie rm -f /var/lib/wrennie/power-status.json
+          sudo -u wrennie ln -s /root/untouchable /var/lib/wrennie/power-status.json
+          sudo -u wrennie ln -s /root/untouchable /var/lib/wrennie/power-request
+          for _ in $(seq 30); do sudo test -L /var/lib/wrennie/power-request || break; sleep 1; done
+          sleep 1
+          sudo test ! -L /var/lib/wrennie/power-request
+          sudo test ! -L /var/lib/wrennie/power-status.json
+          test "$(sudo cat /root/untouchable)" = keep
+          test "$(sudo stat -c %a /root/untouchable)" = 600
+          sudo python3 -c '
+          import json
+          status = json.load(open("/var/lib/wrennie/power-status.json"))
+          assert status["ok"] is False and "read" in status["message"], status'
+          for _ in $(seq 60); do curl -fs http://127.0.0.1:8390/api/v2/health >/dev/null && break; sleep 1; done
+      - name: Update to the newer release
+        run: |
+          cd /
+          # (The updater's word of how it went is left the same careful way.)
+          sudo -u wrennie rm -f /var/lib/wrennie/update-status.json
+          sudo -u wrennie ln -s /root/untouchable /var/lib/wrennie/update-status.json
+          sudo /opt/wrennie/current/venv/bin/python -m wrennie.update --bundle "$(ls "$RUNNER_TEMP"/b/wrennie-*.tar.gz)"
+          test "$(basename "$(readlink -f /opt/wrennie/current)")" = 99.0.1
+          sudo test ! -L /var/lib/wrennie/update-status.json
+          test "$(sudo cat /root/untouchable)" = keep
+          curl -fs http://127.0.0.1:8390/api/v2/health | python3 -c '
+          import json, sys
+          health = json.load(sys.stdin)
+          assert health["version"] == "99.0.1" and health["setup_needed"] is False, health'
+          sudo ls /var/lib/wrennie/backups | grep -q '^wrennie-update-'
+      - name: A bad update is undone
+        run: |
+          cd /
+          if sudo /opt/wrennie/current/venv/bin/python -m wrennie.update --bundle "$(ls "$RUNNER_TEMP"/c/wrennie-*.tar.gz)"; then
+            echo "::error::a release that never answered as itself was kept"
+            exit 1
+          fi
+          test "$(basename "$(readlink -f /opt/wrennie/current)")" = 99.0.1
+          sudo test ! -e /opt/wrennie/releases/99.0.2
+          sudo python3 -c '
+          import json
+          status = json.load(open("/var/lib/wrennie/update-status.json"))
+          assert status["state"] == "rolled back" and status["back_to"] == "99.0.1", status'
+          for _ in $(seq 60); do curl -fs http://127.0.0.1:8390/api/v2/health > /tmp/health.json && break; sleep 1; done
+          python3 -c '
+          import json
+          health = json.load(open("/tmp/health.json"))
+          assert health["version"] == "99.0.1" and health["setup_needed"] is False, health'
+      - name: Remove it, keeping the station's data
+        run: |
+          set -o pipefail
+          cd /
+          # The remover came with the first release, and two updates on is still where it was put.
+          sudo bash /opt/wrennie/uninstall.sh --yes | tee /tmp/removed.txt
+          grep -q "the station's data kept" /tmp/removed.txt
+          test ! -e /opt/wrennie
+          test -z "$(find /etc/systemd/system -name 'wrennie*')"
+          test -z "$(systemctl list-unit-files 'wrennie*' --no-legend || true)"
+          if systemctl is-active --quiet wrennie.service; then
+            echo "::error::Wrennie is still running after it was removed"
+            exit 1
+          fi
+          if curl -s -o /dev/null -m 2 http://127.0.0.1:8390/; then
+            echo "::error::Wrennie still answers after it was removed"
+            exit 1
+          fi
+          # What the station had is all still there, with the user that owns it.
+          sudo test -f /var/lib/wrennie/wrennie.db
+          sudo ls /var/lib/wrennie/backups | grep '^wrennie-update-'
+          test "$(sudo stat -c %U /var/lib/wrennie/wrennie.db)" = "$(id -un wrennie)"
+      - name: What Wrennie logged
+        if: always()
+        run: sudo journalctl -u wrennie --no-pager | tail -n 80 || true
+
+  beside:
+    name: beside a BirdNET-Pi, read and never changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint the script
+        run: shellcheck -S warning .github/scripts/beside-birdnet-pi.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: web
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install uv==0.12.19
+      - name: Build the release
+        working-directory: engine
+        # (Built here, so not signed with the project's key. With that key beside the installer an
+        # unsigned release is refused, as it should be: here the key is put aside.)
+        run: python scripts/build_release.py --out dist && rm -f ../deploy/allowed_signers
+      - name: Install beside a made-up BirdNET-Pi, and move over
+        run: bash .github/scripts/beside-birdnet-pi.sh "$(ls engine/dist/wrennie-*.tar.gz)"
+      - name: What Wrennie logged
+        if: always()
+        run: sudo journalctl -u wrennie --no-pager | tail -n 80 || true
+
+  arm64:
+    name: install on 64-bit ARM (emulated)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: web
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install uv==0.12.19
+      - name: Build the release
+        working-directory: engine
+        # (Built here, so not signed with the project's key. With that key beside the installer an
+        # unsigned release is refused, as it should be: here the key is put aside.)
+        run: python scripts/build_release.py --out dist && rm -f ../deploy/allowed_signers
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - name: Install and start it on 64-bit Debian Bookworm for ARM
+        run: |
+          docker run --rm --platform linux/arm64 -v "$PWD:/src:ro" debian:bookworm \
+            bash /src/.github/scripts/arm64-install.sh "/src/$(ls engine/dist/wrennie-*.tar.gz)"
+      - name: Install and start it on 64-bit Debian Trixie for ARM (Python 3.13)
+        run: |
+          docker run --rm --platform linux/arm64 -v "$PWD:/src:ro" debian:trixie \
+            bash /src/.github/scripts/arm64-install.sh "/src/$(ls engine/dist/wrennie-*.tar.gz)"

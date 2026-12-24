@@ -1,0 +1,60 @@
+name: screens
+
+# Every screen of the demo station in a real browser (the runner's own Chrome), at a desktop and a
+# phone width and in dark mode: nothing runs off the side, nothing errors in the console, and axe
+# finds no serious accessibility problems.
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", "engine/**", ".github/workflows/e2e.yml"]
+  pull_request:
+    paths: ["web/**", "engine/**", ".github/workflows/e2e.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screens:
+    runs-on: ubuntu-24.04
+    # The whole run takes 20 to 25 minutes on these machines: the limit is there to stop one that
+    # hangs, not one that is a little slow (a run was cancelled at 25:05 with every test passed).
+    timeout-minutes: 45
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: web
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install uv==0.12.19
+      - name: A demo station
+        working-directory: engine
+        run: |
+          uv sync --locked --group dev
+          uv run wrennie demo --data "$RUNNER_TEMP/demo" --days 120 --no-photos > /dev/null
+          uv run wrennie serve --data "$RUNNER_TEMP/demo" --web ../web/build --port 8390 > "$RUNNER_TEMP/serve.log" 2>&1 &
+          for _ in $(seq 60); do curl -fs http://127.0.0.1:8390/api/v2/health > /dev/null && break; sleep 1; done
+      - name: Check every screen
+        working-directory: web
+        run: npx playwright test
+        env:
+          WRENNIE_BROWSER: chrome
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screen-traces
+          path: web/test-results
+          retention-days: 7
+      - if: failure()
+        run: cat "$RUNNER_TEMP/serve.log"

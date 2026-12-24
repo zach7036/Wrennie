@@ -1,0 +1,48 @@
+[Unit]
+Description=Wrennie: listening and the app
+Documentation=https://zach7036.github.io/wrennie/
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+SupplementaryGroups=audio
+Environment=PYTHONUNBUFFERED=1
+# Tells the app it was installed by install.sh, so it can offer updates.
+Environment=WRENNIE_INSTALL_ROOT=@ROOT@
+ExecStart=@ROOT@/current/venv/bin/wrennie up --data @DATA@ --web @ROOT@/current/web --host 0.0.0.0 --port @PORT@
+Restart=always
+RestartSec=5
+# A BirdNET-Pi beside it keeps priority on the processor.
+Nice=5
+# If memory runs out, one of the helpers (the sound check, a comparison of the models) goes, and
+# the listening carries on: without this, systemd would stop everything with it.
+OOMPolicy=continue
+
+# Wrennie may write only its own data, and sees nothing of anyone's home folder.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=@DATA@
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+# (Netlink only to read which addresses the computer has, for the Station page.)
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

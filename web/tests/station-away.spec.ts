@@ -1,0 +1,75 @@
+import { expect, test, type Page, type Route } from '@playwright/test';
+
+// A station that stops answering part-way through a visit (switched off, restarting, out of reach):
+// the app says so in plain words, on every page, and says when the station answers again. The
+// station itself is never touched: this browser's requests to it are cut for a while.
+
+const DEMO = { name: process.env.WRENNIE_USER ?? 'demo', password: process.env.WRENNIE_PASSWORD ?? 'maple-lane' };
+const cut = (route: Route) => route.abort('connectionrefused');
+
+test.beforeEach(async ({ page }) => {
+	const answer = await page.request.post('/api/v2/auth/login', { data: DEMO });
+	expect(answer.ok(), 'signing in to the demo station').toBeTruthy();
+});
+
+async function settled(page: Page) {
+	await page.waitForLoadState('networkidle', { timeout: 20_000 }).catch(() => {});
+	await page.waitForTimeout(300);
+}
+
+/** Go somewhere the way a person would: from the menu down the side, or on a phone from "More". */
+async function open(page: Page, isMobile: boolean, place: 'Review' | 'Insights' | 'Station') {
+	const menu = page.getByRole('navigation', { name: 'Main' });
+	if (isMobile) {
+		await menu.getByRole('link', { name: /^More/ }).click();
+		await page.locator('main').getByRole('link', { name: new RegExp(`^${place}`) }).click();
+	} else {
+		// (The station's link is at the menu's foot: how it is doing, its name, then "Station".)
+		await menu.getByRole('link', { name: place === 'Station' ? /Station$/ : new RegExp(`^${place}`) }).click();
+	}
+}
+
+test('a station that stops answering is said so plainly, and so is its return', async ({ page, context, isMobile }) => {
+	await page.goto('/');
+	await settled(page);
+	const away = page.getByRole('status').filter({ hasText: 'Can’t reach the station.' });
+	const back = page.getByRole('status').filter({ hasText: 'The station is answering again.' });
+	await expect(away).toHaveCount(0);
+
+	await context.route('**/api/**', cut);
+	// Pages that keep nothing on the device: each says what is wrong, in the app's words, not the browser's.
+	for (const [place, path] of [
+		['Review', '/review'],
+		['Insights', '/insights']
+	] as const) {
+		await open(page, isMobile, place);
+		await expect(page).toHaveURL(new RegExp(`${path}$`));
+		await expect(away, `on ${path}`).toBeVisible();
+		await expect(away).toContainText('switched on');
+		await expect(page.locator('main'), `on ${path}`).toContainText('The station isn’t answering right now');
+		await expect(page.locator('main'), `on ${path}`).not.toContainText(/Failed to fetch|NetworkError|Load failed/);
+	}
+	// The Station page says the same of itself, instead of "Checking…" for ever.
+	await open(page, isMobile, 'Station');
+	await expect(page).toHaveURL(/\/station$/);
+	await expect(page.getByRole('heading', { name: 'The station isn’t answering' })).toBeVisible();
+	await expect(page.locator('main')).not.toContainText('Checking…');
+
+	// It answers again: the app says so within a few seconds, and offers the page afresh.
+	await context.unroute('**/api/**', cut);
+	await expect(back).toBeVisible({ timeout: 15_000 });
+	await expect(away).toHaveCount(0);
+	await back.getByRole('button', { name: 'Reload' }).click();
+	await settled(page);
+	await expect(page.getByRole('heading', { name: 'The station isn’t answering' })).toHaveCount(0);
+	await expect(page.getByRole('status').filter({ hasText: /station is answering|reach the station/ })).toHaveCount(0);
+});
+
+test('a page opened while the station is away opens by itself when it is back', async ({ page, context }) => {
+	await context.route('**/api/**', cut);
+	await page.goto('/insights/explore');
+	await expect(page.getByRole('heading', { name: 'The station isn’t answering' })).toBeVisible();
+	await context.unroute('**/api/**', cut);
+	await expect(page.getByRole('heading', { name: 'Explore the data' })).toBeVisible({ timeout: 20_000 });
+	await expect(page.locator('.chart-panel h2')).not.toHaveText(/Loading/, { timeout: 15_000 });
+});

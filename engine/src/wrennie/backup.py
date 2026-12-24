@@ -1,0 +1,522 @@
+"""Backups of a station: its database (a consistent copy, made with VACUUM INTO while it keeps
+listening), its settings and, only if asked, its secrets, in one .tar.gz with a manifest listing
+each file's SHA-256.
+
+Kept, newest first: 3 daily, 2 weekly, 2 from before updates, 2 from before migrations, 5 made by
+hand and 2 made just before a restore. A backup that won't fit leaves room rather than filling the
+disk. Restoring checks every hash and the database's integrity before anything is replaced, and
+keeps a backup of what it replaces. From the app, a restore is staged and done when Wrennie next
+starts, before anything opens the database.
+
+A restore that can't be done then (there is no room for the copy of what it replaces, say) never
+stops the station and never loses the backup: everything already moved is moved back, Wrennie starts
+on the station as it was, and why is kept (``restore-problem``) for the Backups page to show, with
+what was sent. It is tried again only when asked for: a restart weeks later must not put the station
+back to an old day by itself. One cut short by a power cut is finished at the next start.
+
+A backup sent from someone's device is checked the same way and kept beside the others (the last
+two). The full backup, with the station's recordings, is its own file and its own module
+(``fullbackup.py``): it is far too large to keep here.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import io
+import json
+import logging
+import os
+import re
+import shutil
+import sqlite3
+import tarfile
+import tempfile
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from . import __version__
+from .settings import DataDir
+
+KEEP = {"daily": 3, "weekly": 2, "update": 2, "migration": 2, "manual": 5, "restore": 2, "upload": 2}
+NAME = re.compile(r"^wrennie-(daily|weekly|update|migration|manual|restore|upload)-(\d{8}-\d{6})\.tar\.gz$")
+# Copies migrate() makes before changing the schema (plain database files, quickest to put back).
+MIGRATION_COPY = re.compile(r"^wrennie-v\d+-\d+\.db$")
+PENDING = "restore-pending"
+UNDERWAY = "underway"  # PENDING's second line, once the station's own files are being moved
+PROBLEM = "restore-problem"  # the restore that couldn't be done at the last start, and why
+FULL = "full"  # what PENDING holds when it is the staged full backup that is to be restored
+SPARE = 100 * 1024**2
+
+
+log = logging.getLogger("wrennie.backup")
+
+
+class BackupError(RuntimeError):
+    """Why a backup or restore didn't happen, in plain words."""
+
+
+def _stamp(now_ms: int | None = None) -> str:
+    moment = dt.datetime.fromtimestamp((now_ms or time.time() * 1000) / 1000, dt.UTC)
+    return moment.strftime("%Y%m%d-%H%M%S")
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while chunk := fh.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def listing(data: DataDir) -> list[dict]:
+    """The station's backups, newest first."""
+    out = []
+    if not data.backups.is_dir():
+        return out
+    for path in data.backups.iterdir():
+        match = NAME.match(path.name)
+        if match:
+            created = dt.datetime.strptime(match[2], "%Y%m%d-%H%M%S").replace(tzinfo=dt.UTC)
+            reason = match[1]
+        elif MIGRATION_COPY.match(path.name):
+            created = dt.datetime.fromtimestamp(path.stat().st_mtime, dt.UTC)
+            reason = "migration"
+        else:
+            continue
+        out.append(
+            {
+                "name": path.name,
+                "reason": reason,
+                "created_utc_ms": round(created.timestamp() * 1000),
+                "bytes": path.stat().st_size,
+            }
+        )
+    return sorted(out, key=lambda b: (b["created_utc_ms"], b["name"]), reverse=True)
+
+
+def prune(data: DataDir) -> list[str]:
+    """Remove backups beyond what's kept for each reason; returns the names removed."""
+    removed = []
+    seen: dict[str, int] = {}
+    for item in listing(data):
+        seen[item["reason"]] = seen.get(item["reason"], 0) + 1
+        if seen[item["reason"]] > KEEP[item["reason"]]:
+            (data.backups / item["name"]).unlink(missing_ok=True)
+            removed.append(item["name"])
+    return removed
+
+
+def make(data: DataDir, reason: str = "manual", *, secrets: bool = False, now_ms: int | None = None) -> Path:
+    """Back the station up now. Raises BackupError when there isn't room."""
+    from .store import connect, schema_version
+
+    if reason not in KEEP:
+        raise BackupError(f"unknown kind of backup: {reason}")
+    data.backups.mkdir(mode=0o700, parents=True, exist_ok=True)
+    size = data.db_path.stat().st_size if data.db_path.exists() else 0
+    wal = data.db_path.with_name(data.db_path.name + "-wal")
+    size += wal.stat().st_size if wal.exists() else 0
+    free = shutil.disk_usage(data.backups).free
+    need = int(size * 1.3) + SPARE
+    if free < need:
+        raise BackupError(
+            f"Not enough space for a backup: it needs about {need / 1e6:,.0f} MB and {free / 1e6:,.0f} MB is free."
+        )
+    stamp = _stamp(now_ms)
+    target = data.backups / f"wrennie-{reason}-{stamp}.tar.gz"
+    with tempfile.TemporaryDirectory(dir=data.backups, prefix=".work-") as work:
+        work_dir = Path(work)
+        copy = work_dir / "wrennie.db"
+        con = connect(data.db_path)
+        try:
+            con.execute("VACUUM INTO ?", (str(copy),))
+            schema = schema_version(con)
+        finally:
+            con.close()
+        files = {"wrennie.db": copy}
+        if data.settings_path.exists():
+            files["wrennie.json"] = data.settings_path
+        secrets_file = data.root / "secrets.json"
+        if secrets and secrets_file.exists():
+            files["secrets.json"] = secrets_file
+        manifest = {
+            "wrennie": __version__,
+            "schema": schema,
+            "reason": reason,
+            "created": stamp,
+            "station": json.loads(data.settings_path.read_text(encoding="utf-8")).get("station_name")
+            if data.settings_path.exists()
+            else None,
+            "secrets": "secrets.json" in files,
+            "files": {
+                name: {"sha256": _sha256(path), "bytes": path.stat().st_size} for name, path in files.items()
+            },
+        }
+        partial = target.with_name(target.name + ".partial")
+        # The whole database is in here: only the station's own user may read it.
+        os.close(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
+        with tarfile.open(partial, "w:gz", compresslevel=6) as tar:
+            body = json.dumps(manifest, indent=2).encode()
+            info = tarfile.TarInfo("manifest.json")
+            info.size = len(body)
+            info.mtime = int(time.time())
+            tar.addfile(info, io.BytesIO(body))
+            for name, path in files.items():
+                tar.add(path, arcname=name)
+        os.replace(partial, target)
+    prune(data)
+    return target
+
+
+def check(path: Path, data: DataDir) -> dict:
+    """The backup's manifest, after checking every file against it and the database's integrity. (The
+    database is unpacked for that beside the station's backups, on its disk: the system's own folder
+    for such things is kept in memory on newer systems, and a large database would fill it.)"""
+    if not path.is_file():
+        raise BackupError("That backup isn't there.")
+    data.backups.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        with (
+            tarfile.open(path, "r:gz") as tar,
+            tempfile.TemporaryDirectory(dir=data.backups, prefix=".work-") as work,
+        ):
+            names = tar.getnames()
+            if "manifest.json" not in names:
+                raise BackupError("That file isn't a Wrennie backup (it has no manifest).")
+            manifest = json.loads(tar.extractfile("manifest.json").read())
+            for name, expected in manifest.get("files", {}).items():
+                if name not in names or "/" in name or name.startswith("."):
+                    raise BackupError(f"The backup is missing {name}.")
+                member = tar.getmember(name)
+                if not member.isfile():
+                    raise BackupError(f"{name} in the backup isn't a file.")
+                digest = hashlib.sha256()
+                with tar.extractfile(member) as fh:
+                    while chunk := fh.read(1 << 20):
+                        digest.update(chunk)
+                if digest.hexdigest() != expected["sha256"]:
+                    raise BackupError(f"{name} in the backup is damaged (its checksum doesn't match).")
+            if "wrennie.db" not in manifest.get("files", {}):
+                raise BackupError("The backup has no database in it.")
+            need, free = tar.getmember("wrennie.db").size + SPARE, shutil.disk_usage(work).free
+            if free < need:
+                raise BackupError(
+                    f"There isn’t room to check that backup: it needs about {need / 1e6:,.0f} MB free, "
+                    f"and {free / 1e6:,.0f} MB is."
+                )
+            tar.extract("wrennie.db", work, filter="data")
+            con = sqlite3.connect(Path(work) / "wrennie.db")
+            try:
+                result = con.execute("PRAGMA integrity_check").fetchone()[0]
+            finally:
+                con.close()
+            if result != "ok":
+                raise BackupError(f"The backup's database is damaged ({result}).")
+    except (tarfile.TarError, OSError, ValueError, KeyError) as exc:
+        raise BackupError(f"That backup can't be read: {exc}") from exc
+    from .store.db import latest_schema
+
+    schema = manifest.get("schema")
+    if isinstance(schema, int) and schema > latest_schema():
+        raise BackupError(
+            "That backup was made by a newer version of Wrennie than this station runs. "
+            "Update the station first, then restore it."
+        )
+    return manifest
+
+
+def running(data: DataDir, now_ms: int | None = None) -> bool:
+    """Whether a Wrennie process seems to be using the station right now: its job lease is fresh, and
+    the process holding it is still alive (a lease left behind by a process that was killed, say
+    when an update is undone, doesn't count)."""
+    from .jobs import active
+    from .jobs.runner import LEASE_KEY
+    from .store import connect
+
+    if not data.db_path.exists():
+        return False
+    con = connect(data.db_path)
+    try:
+        if not active(con, now_ms if now_ms is not None else round(time.time() * 1000)):
+            return False
+        row = con.execute("SELECT value FROM meta WHERE key = ?", (LEASE_KEY,)).fetchone()
+        pid = json.loads(row[0]).get("pid") if row else None
+        if pid == os.getpid():
+            return False  # the last run's lease, under the number this process has now (in a container, always 1)
+        return not isinstance(pid, int) or _alive(pid)
+    except (sqlite3.Error, ValueError, AttributeError):
+        return False
+    finally:
+        con.close()
+
+
+def _alive(pid: int) -> bool:
+    """Whether process ``pid`` exists (always True where that can't be asked safely)."""
+    if os.name != "posix":
+        return True  # on Windows, os.kill would end the process rather than ask about it
+    try:
+        os.kill(pid, 0)  # signal 0: only checks
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True  # alive, and someone else's
+    return True
+
+
+def restore(
+    data: DataDir,
+    path: Path,
+    *,
+    now_ms: int | None = None,
+    resumed: bool = False,
+    moving: Callable[[], None] = lambda: None,
+) -> Path | None:
+    """Put the station back as it was in ``path``. Only while Wrennie is stopped. Returns the backup
+    made of what was replaced (None for an empty station). ``moving`` is called just before the
+    station's own files are touched; ``resumed`` finishes one that was cut short after that, whose
+    copy of what it replaces is made already."""
+    manifest = check(path, data)
+    before = None
+    if data.db_path.exists() and not resumed:
+        before = make(data, "restore", secrets=True, now_ms=now_ms)
+    with tarfile.open(path, "r:gz") as tar, tempfile.TemporaryDirectory(dir=data.root) as work:
+        for name in manifest["files"]:
+            tar.extract(name, work, filter="data")
+        put_back(data, Path(work), list(manifest["files"]), moving=moving)
+    return before
+
+
+class _Swap:
+    """Files and folders put in the station's place by renaming them, so that it can all be undone."""
+
+    def __init__(self) -> None:
+        self._stamp = round(time.time() * 1000)
+        self._moved: list[tuple[Path, Path]] = []
+        self._aside: list[Path] = []
+
+    def _move(self, path: Path, to: Path) -> None:
+        os.rename(path, to)
+        self._moved.append((path, to))
+
+    def away(self, at: Path) -> None:
+        """What is at ``at`` is put aside, until ``done``."""
+        if os.path.lexists(at):
+            aside = at.with_name(f"{at.name}.removing-{self._stamp}")
+            self._move(at, aside)
+            self._aside.append(aside)
+
+    def put(self, new: Path, at: Path) -> None:
+        self.away(at)
+        self._move(new, at)
+
+    def undo(self) -> None:
+        for path, to in reversed(self._moved):
+            os.rename(to, path)
+
+    def done(self, data: DataDir) -> None:
+        """Nothing is to be undone any more: remove what was put aside, now or by one cut short."""
+        for old in {*self._aside, *(p for p in data.root.glob("*.removing-*"))}:
+            if old.is_dir() and not old.is_symlink():
+                shutil.rmtree(old, ignore_errors=True)
+                continue
+            try:
+                old.unlink(missing_ok=True)
+            except OSError as exc:  # (the restore is done: something left over doesn't undo that)
+                log.warning("%s couldn't be removed: %s", old, exc)
+
+
+def put_back(
+    data: DataDir,
+    work: Path,
+    names: list[str],
+    *,
+    folders: tuple[str, ...] = (),
+    moving: Callable[[], None] = lambda: None,
+) -> None:
+    """Put a backup's database, settings, secrets and folders (those of ``names`` and ``folders``
+    that are in ``work``) in the station's place: all of them, or none. Whatever goes wrong, what
+    was moved is moved back and the station is as it was."""
+    ready = None
+    if "wrennie.json" in names and (work / "wrennie.json").exists():
+        restored = json.loads((work / "wrennie.json").read_text(encoding="utf-8"))
+        ready = work / "wrennie.json.ready"  # (written before anything moves: a full disk shows here)
+        if data.settings_path.exists():  # so an open Settings page sees the change, not a stale save
+            current = json.loads(data.settings_path.read_text(encoding="utf-8"))
+            restored["revision"] = max(current.get("revision", 0), restored.get("revision", 0)) + 1
+        ready.write_text(json.dumps(restored, indent=2) + "\n", encoding="utf-8")
+        if data.settings_path.exists():
+            shutil.copymode(data.settings_path, ready)
+    moving()
+    swap = _Swap()
+    try:
+        for folder in folders:
+            if (work / folder).exists():
+                swap.put(work / folder, data.root / folder)
+        if (work / "wrennie.db").exists():
+            for suffix in ("-wal", "-shm"):
+                swap.away(data.db_path.with_name(data.db_path.name + suffix))
+            swap.put(work / "wrennie.db", data.db_path)
+        if ready is not None:
+            swap.put(ready, data.settings_path)
+        if "secrets.json" in names and (work / "secrets.json").exists():
+            swap.put(work / "secrets.json", data.root / "secrets.json")
+    except BaseException:
+        swap.undo()
+        raise
+    swap.done(data)
+
+
+def adopt(data: DataDir, uploaded: Path, *, now_ms: int | None = None) -> tuple[str, dict]:
+    """Take a backup file that was sent to the station: check it, and keep it beside the station's
+    own backups. Returns (its name there, its manifest). The file is removed if it doesn't check out."""
+    try:
+        manifest = check(uploaded, data)
+    except BackupError:
+        uploaded.unlink(missing_ok=True)
+        raise
+    name = f"wrennie-upload-{_stamp(now_ms)}.tar.gz"
+    os.replace(uploaded, data.backups / name)
+    prune(data)
+    return name, manifest
+
+
+def room_to_restore(data: DataDir, incoming: int = 0) -> None:
+    """Raise BackupError unless there is room for a restore: the copy of the station as it is, made
+    first (``make``), and ``incoming`` bytes of what is still to be unpacked beside it."""
+    size = data.db_path.stat().st_size if data.db_path.exists() else 0
+    # (The copy needs the database's size again while it is made, and about a third of it after.)
+    need = max(int(size * 1.3), int(size * 0.35) + incoming) + SPARE
+    free = shutil.disk_usage(data.root).free
+    if free < need:
+        raise BackupError(
+            "There isn’t room on the station to restore that: a copy of the station as it is now is kept "
+            f"first, so it needs about {need / 1e6:,.0f} MB free, and {free / 1e6:,.0f} MB is."
+        )
+
+
+def stage(data: DataDir, name: str) -> dict:
+    """From the app: check a backup and mark it to be restored when Wrennie next starts."""
+    if not NAME.match(name):
+        raise BackupError("That isn't one of the station's backups.")
+    manifest = check(data.backups / name, data)
+    room_to_restore(data, int(manifest["files"]["wrennie.db"].get("bytes") or 0))
+    mark(data, name)
+    return manifest
+
+
+def mark(data: DataDir, name: str, *, underway: bool = False) -> None:
+    """Have ``name`` (a backup's, or ``FULL``) restored when Wrennie next starts; ``underway`` once
+    that has begun to move the station's own files."""
+    temp = data.root / (PENDING + ".new")
+    temp.write_text(name + (f"\n{UNDERWAY}" if underway else ""), encoding="utf-8")
+    os.replace(temp, data.root / PENDING)
+    (data.root / PROBLEM).unlink(missing_ok=True)
+
+
+def again(data: DataDir) -> str:
+    """Have the restore that couldn't be done tried once more at the next start. Returns its name."""
+    from . import fullbackup
+
+    held = problem(data)
+    if held is None:
+        raise BackupError("No restore is waiting to be tried again.")
+    if held["name"] == FULL:
+        if fullbackup.staged(data) is None:
+            raise BackupError("The backup that was sent isn’t there any more: send it again.")
+        room_to_restore(data)  # (what it holds is on the disk already)
+        mark(data, FULL)
+    else:
+        stage(data, held["name"])
+    return held["name"]
+
+
+def problem(data: DataDir) -> dict | None:
+    """The restore that couldn't be done when Wrennie last started: its ``name``, why
+    (``message``) and when (``at_utc_ms``). None when there is none."""
+    try:
+        text = (data.root / PROBLEM).read_text(encoding="utf-8")
+    except OSError:
+        return None
+    try:
+        held = json.loads(text)
+        return {k: held.get(k) for k in ("name", "message", "at_utc_ms")}
+    except (ValueError, AttributeError):  # (there was no room even to write down why)
+        name = (text.splitlines() or [""])[0].strip()
+        return {"name": name, "message": None, "at_utc_ms": None} if name else None
+
+
+def pending(data: DataDir) -> str | None:
+    """What is to be restored when Wrennie next starts: a backup's name, ``FULL``, or nothing."""
+    return (_marked(data) or [None])[0]
+
+
+def _marked(data: DataDir) -> list[str]:
+    try:
+        return (data.root / PENDING).read_text(encoding="utf-8").split()
+    except OSError:
+        return []
+
+
+def cancel(data: DataDir) -> None:
+    """Don't restore after all (a staged full backup is removed: it is large)."""
+    from . import fullbackup
+
+    (data.root / PENDING).unlink(missing_ok=True)
+    (data.root / PROBLEM).unlink(missing_ok=True)
+    fullbackup.discard(data)
+
+
+def apply_staged(data: DataDir) -> str | None:
+    """At start, before the database is opened: do a restore the app asked for."""
+    from . import fullbackup
+
+    name = pending(data)
+    if name is None:
+        held = problem(data)
+        if held is None or held["name"] != FULL:
+            fullbackup.discard(data)  # what an upload that was cut short left behind
+        return None
+    resumed = UNDERWAY in _marked(data)[1:]
+
+    def moving() -> None:
+        mark(data, name, underway=True)
+
+    try:
+        if name == FULL:
+            fullbackup.apply(data, resumed=resumed, moving=moving)
+        elif NAME.match(name):
+            restore(data, data.backups / name, resumed=resumed, moving=moving)
+        else:
+            (data.root / PENDING).unlink()
+            return None
+    except Exception as exc:  # whatever it is, a station that listens is worth more than a restore
+        log.exception("the restore of %s couldn't be done", name)
+        _hold(data, name, exc, resumed)
+        return None
+    (data.root / PENDING).unlink(missing_ok=True)
+    return "the full backup" if name == FULL else name
+
+
+def _hold(data: DataDir, name: str, exc: Exception, resumed: bool) -> None:
+    """Keep why a restore couldn't be done, for the Backups page. (One that a power cut had left
+    part of the way through stays marked: finishing it is the only way to a whole station.)"""
+    if isinstance(exc, BackupError):
+        why = str(exc)
+    elif isinstance(exc, OSError):
+        why = f"The backup couldn’t be put in the station’s place ({exc.strerror or exc})."
+    else:
+        why = f"Something went wrong that wasn’t expected ({type(exc).__name__}: {exc})."
+    marker, held = data.root / PENDING, data.root / PROBLEM
+    try:
+        if not resumed:
+            os.replace(marker, held)  # (a rename needs no room: with none left, the name at least is kept)
+        temp = data.root / (PROBLEM + ".new")
+        temp.write_text(
+            json.dumps({"name": name, "message": why[:500], "at_utc_ms": round(time.time() * 1000)}),
+            encoding="utf-8",
+        )
+        os.replace(temp, held)
+    except OSError as again_exc:
+        log.warning("why the restore couldn't be done wasn't written down: %s", again_exc)

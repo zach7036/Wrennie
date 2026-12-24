@@ -1,0 +1,200 @@
+"""Getting a station ready (admins): BirdNET's files, what is still to do, and the end of setup. The
+setup wizard uses these, and so does Settings. (Coming from BirdNET-Pi is in ``moving``.)"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Request
+
+from ... import switch
+from ...auth import AuthStore, client_address
+from ...models import install
+from ...oldapp import named
+from ..context import App, Db, Me
+
+router = APIRouter(prefix="/api/v2")
+
+
+def _models(ctx) -> dict:
+    settings = ctx.settings
+    files = install.wanted(settings)
+    return {
+        "model": settings.detection.model,
+        "size": settings.detection.model_size if settings.detection.model == "birdnet-3.0" else None,
+        "beside": ctx.beside.home is not None,
+        **install.status(ctx.data.model_dir(settings), files),
+        "install": ctx.models.state(),
+    }
+
+
+@router.get("/models")
+def models(ctx: App) -> dict:
+    """BirdNET's files on the station: which are here and checked, and what fetching the rest takes."""
+    return _models(ctx)
+
+
+@router.post("/models/install", status_code=202)
+def install_models(request: Request, ctx: App, con: Db, identity: Me) -> dict:
+    """Fetch (or check) BirdNET's files in the background. Progress is in ``GET /models``."""
+    settings = ctx.settings
+    started = ctx.models.start(ctx.data.model_dir(settings), install.wanted(settings))
+    if started:
+        AuthStore(con).audit(
+            "models_install",
+            now_ms=ctx.clock(),
+            user_id=identity.user_id,
+            address=client_address(request.scope),
+        )
+    return _models(ctx)
+
+
+CHECKLIST_KEY = "setup.checklist"
+
+
+@router.get("/setup/checklist")
+def checklist(ctx: App, con: Db) -> dict:
+    """What a station has set up and what it hasn't, for whoever runs it: the things it needs to
+    do its job, and the ones that make it nicer. The Today page shows it until everything needed is
+    done or someone puts it away."""
+    from ...runtime import model_problem
+
+    s = ctx.settings
+    counts = ctx.counts(con)
+    alerts = con.execute("SELECT count(*) FROM notify_targets WHERE enabled").fetchone()[0]
+    people = con.execute("SELECT count(*) FROM users WHERE disabled = 0").fetchone()[0]
+    links = con.execute(
+        "SELECT count(*) FROM share_links WHERE revoked_utc_ms IS NULL "
+        "AND (expires_utc_ms IS NULL OR expires_utc_ms > ?)",
+        (ctx.clock(),),
+    ).fetchone()[0]
+    finished = con.execute("SELECT 1 FROM meta WHERE key = 'setup.finished'").fetchone() is not None
+
+    def item(key: str, title: str, text: str, done: bool, href: str, needed: bool = False) -> dict:
+        return {"key": key, "title": title, "text": text, "done": bool(done), "href": href, "needed": needed}
+
+    items = [
+        item(
+            "place",
+            "Say where the station is",
+            "For sunrise, the right dates, the weather, and leaving out birds that don’t live here.",
+            s.location.is_set,
+            "/station/settings/station#where-title",
+            needed=True,
+        ),
+    ]
+    if s.detection.model != "fake":
+        items.append(
+            item(
+                "birdnet",
+                "Download BirdNET",
+                "The model that names the birds. The station can’t name any until it has it.",
+                model_problem(s, ctx.data) is None,
+                "/station/settings/advanced#files-title",
+                needed=True,
+            )
+        )
+    items += [
+        item(
+            "first",
+            "Hear a first bird",
+            "Once it has counted one, the microphone and BirdNET are working together.",
+            counts["events"] > 0,
+            "/live",
+            needed=True,
+        ),
+        item(
+            "photos",
+            "Show photos of your birds",
+            "Fetched once from Wikipedia, each with its credit.",
+            s.photos,
+            "/station/settings/recordings#photos-title",
+        ),
+        item(
+            "weather",
+            "Keep a record of the weather",
+            "So Insights can say what rain, wind and warmth do to the song.",
+            (s.weather and s.location.is_set) or s.home_assistant.is_set,  # (no place, nothing to ask about)
+            "/station/settings/station#weather-title",
+        ),
+        item(
+            "alerts",
+            "Hear about new birds",
+            "On your phone, in a chat, or wherever suits.",
+            alerts > 0,
+            "/station/settings/notifications#where-title",
+        ),
+        item(
+            "people",
+            "Let others in",
+            "An account for someone at home, or a link to share.",
+            people > 1 or links > 0,
+            "/station/settings/people#people-title",
+        ),
+    ]
+    if ctx.beside.home is not None:
+        # Beside a BirdNET-Pi the station is on trial, and BirdNET-Pi still has the microphone: said
+        # here, where whoever runs it looks first, with the way to finish the move.
+        last = switch.last(ctx.data.root)
+        items.insert(
+            next(i for i, it in enumerate(items) if it["key"] == "first") + 1,
+            item(
+                "switch",
+                named("Switch over from BirdNET-Pi", ctx.beside.name),
+                named(
+                    "BirdNET-Pi is still running and has the microphone, with Wrennie beside it for you "
+                    "to try. When you’re ready, Wrennie runs the station by itself (you can go back).",
+                    ctx.beside.name,
+                ),
+                bool(last and last.get("switched")),
+                "/station/settings/advanced#taking-over",
+            ),
+        )
+        if last and last.get("switched"):
+            # A station that has moved: what came over with it is said once, as it is first opened.
+            # Whoever left before reading it finds it here.
+            items.insert(
+                0,
+                item(
+                    "moved",
+                    f"See what came over from {ctx.beside.name}",
+                    "What it heard, its recordings and how it was set up, and what didn’t come over.",
+                    finished,
+                    "/setup/moved",
+                ),
+            )
+    put_away = con.execute("SELECT 1 FROM meta WHERE key = ?", (CHECKLIST_KEY,)).fetchone() is not None
+    needed_left = sum(1 for i in items if i["needed"] and not i["done"])
+    return {
+        "items": items,
+        "done": sum(1 for i in items if i["done"]),
+        "total": len(items),
+        "needed_left": needed_left,
+        "wizard_finished": finished,
+        "put_away": put_away,
+        # Shown until everything is done, or someone puts it away once what is needed is done.
+        "show": any(not i["done"] for i in items) and not (put_away and needed_left == 0),
+    }
+
+
+@router.post("/setup/checklist/put-away")
+def put_checklist_away(ctx: App, con: Db) -> dict:
+    """Stop showing the checklist on the Today page (it comes back only while something needed is undone)."""
+    con.execute(
+        "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        (CHECKLIST_KEY, str(ctx.clock())),
+    )
+    return {"put_away": True}
+
+
+@router.post("/setup/finish")
+def finish_setup(request: Request, ctx: App, con: Db, identity: Me) -> dict:
+    """The admin has been through setup: stop suggesting it."""
+    now = ctx.clock()
+    con.execute(
+        "INSERT INTO meta (key, value) VALUES ('setup.finished', ?) "
+        "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        (str(now),),
+    )
+    AuthStore(con).audit(
+        "setup_finished", now_ms=now, user_id=identity.user_id, address=client_address(request.scope)
+    )
+    return {"finished_utc_ms": now}
