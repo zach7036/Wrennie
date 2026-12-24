@@ -145,7 +145,7 @@ def test_a_station_with_birdnet_pi_is_moved_in_the_one_go():
     assert after.index('if ! answers "$PORT"; then') < rest < after.index('say "Wrennie is ready"')
     assert "if [[ $HISTORY_CAME == 1 ]]; then" in after[:rest] and "|| note " in after[rest : rest + 400]
     assert doing.index("HISTORY_CAME=0") < history < doing.index("HISTORY_CAME=1") < took
-    assert "Open http://$HOST.local/, where BirdNET-Pi's pages were" in after
+    assert "WHERE=\"$AT/, where BirdNET-Pi's pages were" in after
     assert "BirdNET-Pi is stopped, not removed" in after and 'note "  $BACK"' in after
     assert 'BACK="sudo $ROOT/current/venv/bin/python -m wrennie.switch back --data $DATA"' in doing
     # Not taken over: said, and the installer ends with a status of its own.
@@ -545,6 +545,50 @@ def test_a_setup_code_is_taken_only_for_a_station_new_here():
     assert letters and letters.group(1) == letters.group(2)
     assert all(re.fullmatch(letters.group(1), c) for c in _ALPHABET)
     assert not any(re.fullmatch(letters.group(1), c) for c in "01ILOilo-")
+
+
+def _last_words(*, host: str, code: str, on_80: bool, enhanced: bool = False) -> list[str]:
+    """What the installer says when it is done about where Wrennie is, said by the shell itself."""
+    if not (bash := shutil.which("bash")):
+        pytest.skip("no bash here")
+    said = INSTALLER[INSTALLER.index('say "Wrennie is ready"\n') :]
+    said = said[: said.index("if [[ $MODEL_HERE == 0 ]]; then")]
+    called = INSTALLER[INSTALLER.index("called() {") :]
+    called = called[: called.index("\n}\n") + 3]
+    script = (
+        f"set -euo pipefail\nOLD='BirdNET-Pi{' Enhanced' if enhanced else ''}'\nHOST='{host}'\nPORT=8390\n"
+        f"ON_80={int(on_80)}\nEXPECTS='{code}'\n{called}"
+        """say() { printf '%s\\n' "$(called "$*")"; }\nnote() { say "$@"; }\n"""
+        f"{said}"
+    )
+    done = subprocess.run([bash, "-c", script], capture_output=True, text=True, encoding="utf-8")
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines()[0] == "Wrennie is ready"
+    return done.stdout.splitlines()[1:]
+
+
+def test_a_new_station_is_opened_with_a_link_that_has_its_setup_code():
+    page = (DEPLOY.parent / "web/src/routes/setup/+page.svelte").read_text(encoding="utf-8")
+    taken = re.search(r"/(\^#code=.+\$)/\.exec\(location\.hash\)", page)
+    assert taken  # the page that reads it, and how
+    for host, on_80, address in (
+        ("wrennie", False, "http://wrennie.local:8390"),
+        ("birdnetpi", True, "http://birdnetpi.local"),
+        ("BirdNET-Pi", True, "http://BirdNET-Pi.local"),  # (a computer called as the old app is)
+    ):
+        said = _last_words(host=host, code="ABCD-2345", on_80=on_80, enhanced=on_80)
+        link = said[0].split()[1]
+        assert link == f"{address}/setup#code=ABCD-2345"
+        assert re.fullmatch(taken.group(1), link[link.index("#") :])
+        assert f" is at {address}" in said[1] and "#code" not in said[1]
+        # BirdNET-Pi Enhanced's page keeps these words in a log, without the lines that say "setup code".
+        assert not any("ABCD-2345" in line for line in said if "setup code" not in line)
+    # Someone set it up already: where it is, and nothing of a code.
+    assert _last_words(host="wrennie", code="", on_80=False) == ["Open http://wrennie.local:8390"]
+    assert _last_words(host="birdnetpi", code="", on_80=True, enhanced=True) == [
+        "Open http://birdnetpi.local/, where BirdNET-Pi Enhanced's pages were "
+        "(Wrennie answers at http://birdnetpi.local:8390 too)"
+    ]
 
 
 def test_how_far_it_has_got_is_kept_at_each_step_and_however_it_ends():

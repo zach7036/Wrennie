@@ -42,6 +42,11 @@ class Activity {
 		}
 	}
 
+	/** An answer may have changed what it lists: read it again, if anything is showing it. */
+	again() {
+		if (this.#watchers) void this.refresh();
+	}
+
 	/** Keep it fresh for as long as something shows it; returns what to call when it no longer does. */
 	watch(): () => void {
 		if (++this.#watchers === 1) {

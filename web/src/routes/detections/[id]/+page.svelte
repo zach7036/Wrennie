@@ -14,10 +14,12 @@
 	import Meter from '$components/Meter.svelte';
 	import PlayButton from '$components/PlayButton.svelte';
 	import Spectrogram from '$components/Spectrogram.svelte';
+	import { activity } from '$lib/activity.svelte';
 	import { api, ApiError, requestId, type DetectionPage, type FoundBird, type NoReason, type Note } from '$lib/api';
 	import { auth } from '$lib/auth.svelte';
 	import { copyText } from '$lib/copy';
 	import { ago, dayWord, fixed, longDate, plural, shortDate, time, timeSeconds, weekdayDate } from '$lib/format';
+	import { nowPlaying } from '$lib/nowplaying.svelte';
 	import { player } from '$lib/player.svelte';
 	import { station } from '$lib/station.svelte';
 	import { aBird, COUNTS_ONCE, STILL_YES } from '$lib/text';
@@ -37,6 +39,14 @@
 	let pickerOpen = $state(false);
 	/** "No, another bird" was pressed: which one is asked. */
 	let which = $state(false);
+	/** An answered detection's question is open again: "Change your answer" was pressed. */
+	let changing = $state(false);
+	/** The answer given on this visit to the page, which "Undo" takes back. */
+	let given = $state<number | null>(null);
+	/** That answer was a yes to one the sound check had labelled: what became of the label is said. */
+	let unlabelled = $state(false);
+	/** The heading of the question, or of the answer in its place: the reader is brought to it as they change. */
+	let askTitle = $state<HTMLElement | null>(null);
 	/** Where it is asked: brought into view when it opens below the window's foot. */
 	let asked = $state<HTMLElement | null>(null);
 	$effect(() => {
@@ -62,6 +72,7 @@
 			const got = await api.detection(which);
 			if (moved()) return;
 			d = got;
+			nowPlaying.named(which, got.event);
 			missing = false;
 			error = null;
 		} catch (err) {
@@ -76,6 +87,9 @@
 		said = null;
 		noteOpen = false;
 		which = false;
+		changing = false;
+		given = null;
+		unlabelled = false;
 		written = [];
 		if (Number.isFinite(id)) load(id);
 		else missing = true;
@@ -127,7 +141,8 @@
 		out.push({ k: 'When', v: `${weekdayDate(e.start_utc_ms, tz)}, ${timeSeconds(e.start_utc_ms, tz)}` });
 		out.push({
 			k: 'How sure',
-			v: `${e.confidence_word} · best score ${fixed(e.max_conf, 2)}${e.hits > 1 ? `, ${fixed(e.mean_conf, 2)} on average over ${plural(e.hits, 'listen')}` : ''}`
+			// (The score is of the bird BirdNET named, whatever a person has said it was since.)
+			v: `${e.confidence_word} · best score ${fixed(e.max_conf, 2)}${e.hits > 1 ? `, ${fixed(e.mean_conf, 2)} on average over ${plural(e.hits, 'listen')}` : ''}${d.original ? `, for ${d.original.common_name}` : ''}`
 		});
 		const sang = Math.max(1, Math.round(d.heard.seconds));
 		const kept = e.clip ? Math.round(e.clip.duration_ms / 1000) : 0;
@@ -173,6 +188,32 @@
 			: r.reason
 				? REASONS[r.reason]
 				: VERDICTS[r.verdict];
+	/**
+	 * The answer that stands, as it is said in the question's place: who heard what, and what came of
+	 * it. `settles`: it decides whether this counts, so nothing else on the page needs to say why.
+	 */
+	const reply = $derived.by((): { title: string; text: string; icon: IconName; settles: boolean } | null => {
+		if (!latest || !e) return null;
+		const who = latest.by && latest.by !== auth.name ? latest.by : 'You';
+		if (d?.original)
+			return {
+				title: `${who} heard ${aBird(e.common_name)}`,
+				text: `This replaces BirdNET’s answer, ${d.original.common_name}. ${d.counted_in ? COUNTS_ONCE : `It counts as ${aBird(e.common_name)} now.`}`,
+				icon: 'check',
+				settles: true
+			};
+		if (latest.verdict === 'yes') return { title: `${who} heard ${aBird(e.common_name)}`, text: 'Confirmed, so it counts.', icon: 'check', settles: true };
+		if (latest.verdict === 'unsure') return { title: `${who} couldn’t tell`, text: 'Nothing changes.', icon: 'help', settles: false };
+		const out = 'It’s left out of every count';
+		if (latest.reason === 'not_bird') return { title: `${who} heard no bird at all`, text: `${out}.`, icon: 'x', settles: true };
+		if (latest.reason === 'other_bird') return { title: `${who} heard another bird`, text: 'Nobody has said which, so it’s left out of every count.', icon: 'birds', settles: true };
+		if (latest.reason === 'not_wild') return { title: `${who} said it isn’t a wild bird`, text: `${out}, with no mark against the bird.`, icon: 'x', settles: true };
+		return { title: `${who} said it isn’t ${aBird(e.common_name)}`, text: `${out}.`, icon: 'x', settles: true };
+	});
+	/** For whoever can answer: the answer stands where the question was, until they change it. */
+	const stands = $derived(canAnswer ? reply : null);
+	const answered = $derived(changing ? null : stands);
+
 	// Who answered is worth saying only where more than one person does.
 	const several = $derived(new Set((d?.reviews ?? []).map((r) => r.by).filter(Boolean)).size > 1);
 	// The notes shown: the ones kept with this detection, and the ones written here just now.
@@ -196,45 +237,53 @@
 		}
 	}
 
+	/**
+	 * An answer was given (`review`) or taken back: the page is read again, and what stands in the
+	 * question's place now, the answer or the question, is brought before the reader.
+	 */
+	async function settled(at: number, review: number | null, label = false) {
+		await load(at);
+		station.refreshReviewCount();
+		activity.again();
+		if (at !== id) return;
+		said = null;
+		which = false;
+		changing = false;
+		given = review;
+		unlabelled = label;
+		await toQuestion();
+	}
+	async function toQuestion() {
+		await tick();
+		askTitle?.focus({ preventScroll: true });
+		askTitle?.scrollIntoView({ block: 'nearest' });
+	}
+
 	const answer = (verdict: 'yes' | 'no' | 'unsure', reason?: NoReason) =>
 		act(async (at) => {
-			const labelled = !!doubt;
+			const labelled = !!doubt && verdict === 'yes';
 			const done = await api.review(at, verdict, requestId(), { reason });
-			which = false;
-			await load(at);
-			const undo = async () => {
-				await api.undoReview(done.review_id);
-				await load(at);
-				say(at, { text: 'Answer taken back.' });
-			};
-			say(at, {
-				text: reason === 'not_wild'
-					? 'Left out of every count, with no mark against the bird.'
-					: verdict === 'yes'
-						? `Confirmed. It counts as verified.${labelled ? ' The label is gone, and Wrennie compares others with this one.' : ''}`
-						: verdict === 'no'
-							? `${reason === 'not_bird' ? 'No bird at all' : reason === 'other_bird' ? 'Another bird' : 'You said no'}: this recording is left out of every count.`
-							: 'Noted: you can’t tell.',
-				undo
-			});
-			station.refreshReviewCount();
+			await settled(at, done.review_id, labelled);
 		});
 
 	const changeBird = (bird: FoundBird) =>
 		act(async (at) => {
-			const before = e?.common_name ?? '';
 			const done = await api.changeBird(at, bird.sci_name, requestId());
-			which = false;
-			await load(at);
-			say(at, {
-				text: `Now ${aBird(bird.common_name)}.${done.counted_already ? ` ${COUNTS_ONCE}` : ''}`,
-				undo: async () => {
-					await api.undoReview(done.review_id);
-					await load(at);
-					say(at, { text: `Back to ${before}.` });
-				}
-			});
+			await settled(at, done.review_id);
 		});
+
+	const undoAnswer = () =>
+		act(async (at) => {
+			if (given === null) return;
+			await api.undoReview(given);
+			await settled(at, null);
+		});
+
+	function change(open: boolean) {
+		changing = open;
+		which = false;
+		void toQuestion();
+	}
 
 	const pin = () =>
 		act(async (at) => {
@@ -420,26 +469,42 @@
 		</form>
 	{/if}
 
-	{#if canAnswer}
-		<section class="card ask" aria-labelledby="ask-title">
-			<div class="ask-head">
-				<h2 id="ask-title" class="section-title">Do you hear {aBird(d.original ? d.original.common_name : e.common_name)}?</h2>
-				<!-- (This line is always here, so the answers under it don't move when one is given.) -->
-				<p class="yours">
-					{#if latest}
-						Your answer: <strong>{words(latest, true)}</strong>
-						<span class="mono">· {sinceOf(latest.created_utc_ms)}</span>
-					{:else}
-						Not answered yet.
-					{/if}
+	{#if answered && latest}
+		<!-- Once answered, the answer stands where the question was: what was heard, and what came of it. -->
+		<section class="card ask answered" aria-labelledby="ask-title">
+			<span class="icon-tile" class:quiet={answered.icon !== 'check'} aria-hidden="true"><Icon name={answered.icon} size={20} weight={2.25} /></span>
+			<div class="answered-words">
+				<h2 id="ask-title" class="section-title" tabindex="-1" aria-describedby="ask-what" bind:this={askTitle}>{answered.title}</h2>
+				<p id="ask-what">
+					{answered.text}
+					{#if d.counted_in}<a class="counts" href="/detections/{d.counted_in.id}">Open the one that counts</a>{/if}
+					{#if unlabelled}The “Might not be a bird” label is gone, and Wrennie compares others with this one.{/if}
+					<span class="mono">{sinceOf(latest.created_utc_ms)}{latest.visit ? ', with the rest of its visit' : ''}{latest.from_birdnet_pi ? `, in ${old}` : ''}</span>
 				</p>
 			</div>
-			<p class="still">{STILL_YES}</p>
+			<div class="answered-ways">
+				{#if given !== null}<button class="btn btn-line" type="button" disabled={busy} onclick={undoAnswer}><Icon name="undo" size={16} />Undo</button>{/if}
+				<button class="btn btn-line" type="button" disabled={busy} onclick={() => change(true)}>Change your answer</button>
+			</div>
+		</section>
+	{:else if canAnswer}
+		<section class="card ask" aria-labelledby="ask-title">
+			<div class="ask-head">
+				<h2 id="ask-title" class="section-title" tabindex="-1" bind:this={askTitle}>{d.original ? 'Which bird do you hear?' : `Do you hear ${aBird(e.common_name)}?`}</h2>
+				{#if latest}<button class="btn btn-quiet sm" type="button" disabled={busy} onclick={() => change(false)}>Keep the answer</button>{/if}
+			</div>
+			<p class="still">
+				{#if d.original}
+					It’s {aBird(e.common_name)} now. BirdNET called it {aBird(d.original.common_name)}.
+				{:else}
+					{STILL_YES}{#if latest}{' '}Your answer now: <strong>{words(latest, true)}</strong>{/if}
+				{/if}
+			</p>
 			<div class="answers">
 				<button class="btn" class:btn-moss={latest?.verdict !== 'yes'} class:btn-line={latest?.verdict === 'yes'} type="button" disabled={busy || latest?.verdict === 'yes'} onclick={() => answer('yes')}>
-					<Icon name="check" size={17} weight={2.25} />Yes, I hear it
+					<Icon name="check" size={17} weight={2.25} />{d.original ? `It is ${aBird(d.original.common_name)}` : 'Yes, I hear it'}
 				</button>
-				<button class="btn btn-line" type="button" disabled={busy} aria-expanded={which} onclick={() => (which = !which)}><Icon name="birds" size={17} />No, another bird</button>
+				<button class="btn btn-line" type="button" disabled={busy} aria-expanded={which} onclick={() => (which = !which)}><Icon name="birds" size={17} />{d.original ? 'Another bird' : 'No, another bird'}</button>
 				<button
 					class="btn btn-line"
 					type="button"
@@ -513,7 +578,7 @@
 		<div class="side">
 			<section class="card block" aria-labelledby="heard-title">
 				<h2 id="heard-title" class="section-title">What the station heard</h2>
-				{#if standing}
+				{#if standing && !stands?.settles}
 					<p class="why">{standing.why}{#if d.counted_in}{' '}<a class="counts" href="/detections/{d.counted_in.id}">Open the one that counts</a>{/if}</p>
 				{/if}
 				{#if doubt}
@@ -542,7 +607,7 @@
 					{#each facts as f (f.k)}<div><dt>{f.k}</dt><dd>{f.v}</dd></div>{/each}
 				</dl>
 			</section>
-			{#if d.reviews.length}
+			{#if d.reviews.length > (stands ? 1 : 0)}
 				<section class="card block" aria-labelledby="answers-title">
 					<h2 id="answers-title" class="section-title">Answers</h2>
 					<ul class="kv history">
@@ -579,8 +644,8 @@
 		</section>
 	{/if}
 
-	<!-- What was just done, and how to take it back, comes to the reader at the foot of the window:
-	     the buttons just pressed stay where they were. (While it offers something, what floats over
+	<!-- What was just done (but for an answer, which says so in the question's place), and how to take
+	     it back, comes to the reader at the foot of the window. (While it offers something, what floats over
 	     the page, like the card for a new bird, keeps out of its way: data-asking. The card watches
 	     for that word being set, so the tray is always in the page, and empty with nothing to say.) -->
 	<div class="tray" class:up={!!said} data-asking={said?.undo ? '' : undefined}>
@@ -745,44 +810,58 @@
 		margin-bottom: 16px;
 		padding: 18px 22px;
 	}
-	/* The answer given stands beside the question (under it, in a narrower window): on one line
-	   always, cut short before it would take a second, so the answers under it never move. */
 	.ask-head {
 		display: flex;
-		align-items: baseline;
+		align-items: center;
 		justify-content: space-between;
 		gap: 4px 20px;
 	}
-	.ask-head .section-title {
+	.ask-head .btn {
 		flex: none;
-		max-width: 100%;
+		margin: -4px -8px -4px 0;
 	}
-	.yours {
-		flex: 1 1 0;
-		min-width: 0;
-		overflow: hidden;
-		font-size: 14.5px;
-		color: var(--ink-2);
-		text-align: right;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.yours strong {
-		color: var(--ink);
-	}
-	.yours .mono {
-		font-size: 13px;
-		color: var(--ink-3);
-	}
+	#ask-title,
 	.which {
 		scroll-margin: 24px 0;
 	}
 	/* (On a phone the bars along its top and its foot cover the page's ends.) */
 	@media (max-width: 760px) {
+		#ask-title,
 		.which {
 			scroll-margin: 76px 0 104px;
 		}
 	}
+	/* The answer, where the question was. */
+	.answered {
+		flex-direction: row;
+		align-items: center;
+		gap: 12px 16px;
+	}
+	.answered .icon-tile.quiet {
+		background: var(--sunken);
+		color: var(--ink-2);
+	}
+	.answered-words {
+		flex: 1 1 auto;
+		min-width: 0;
+	}
+	.answered-words p {
+		margin-top: 2px;
+		font-size: 14.5px;
+		line-height: 1.5;
+		color: var(--ink-2);
+	}
+	.answered-words .mono {
+		font-size: 13px;
+		color: var(--ink-3);
+		white-space: normal;
+	}
+	.answered-ways {
+		display: flex;
+		flex: none;
+		gap: 10px;
+	}
+	.answered-words .counts,
 	.why .counts {
 		font-weight: 600;
 		text-decoration: underline;
@@ -1022,17 +1101,6 @@
 		}
 	}
 	@media (max-width: 1100px) {
-		.ask-head {
-			flex-direction: column;
-			align-items: stretch;
-		}
-		.ask-head .section-title {
-			max-width: none;
-		}
-		.yours {
-			flex: none;
-			text-align: left;
-		}
 		.layout {
 			grid-template-columns: minmax(0, 1fr);
 			grid-template-rows: none;
@@ -1065,6 +1133,22 @@
 		.ask,
 		.note-form {
 			padding: 18px;
+		}
+		.answered {
+			flex-wrap: wrap;
+			align-items: flex-start;
+		}
+		.answered-words {
+			flex-basis: calc(100% - 56px);
+			flex-shrink: 1;
+			width: 0;
+		}
+		.answered-ways {
+			flex: 1 1 100%;
+		}
+		.answered-ways .btn {
+			flex: 1 1 auto;
+			min-height: 44px;
 		}
 		/* As in Review: the yes the full width, the two noes side by side under it, then the rest. */
 		.answers {

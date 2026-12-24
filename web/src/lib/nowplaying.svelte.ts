@@ -9,6 +9,7 @@
  */
 
 import { wakeAudio } from '$components/Spectrogram.svelte';
+import { api } from './api';
 import { listen } from './listen.svelte';
 
 export interface Playing {
@@ -59,6 +60,25 @@ class NowPlaying {
 	/** Whether this recording is the one sounding now (so its button shows "pause"). */
 	is(src: string | null | undefined): boolean {
 		return !!src && this.playing && this.clip?.src === src;
+	}
+
+	/** A detection is this bird now (someone said so, or took it back): the player says the same. */
+	named(detection: number, bird: { common_name: string; sci_name: string }) {
+		const clip = this.clip;
+		if (!clip || clip.detection !== detection) return;
+		if (clip.title === bird.common_name && clip.sci === bird.sci_name) return;
+		this.clip = { ...clip, title: bird.common_name, sci: bird.sci_name };
+	}
+
+	/** Answers were given or taken back: ask the station which bird the recording in the bar is now. */
+	async check() {
+		const at = this.clip?.detection;
+		if (at == null) return;
+		try {
+			this.named(at, (await api.detection(at)).event);
+		} catch {
+			/* deleted, or the station isn't answering: it keeps the name it had */
+		}
 	}
 
 	/** Put the player away. */

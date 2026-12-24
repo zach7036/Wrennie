@@ -17,6 +17,7 @@
 	import { api, type ReviewItem, type ReviewQueue, type SpotChecks, type WaitingBird } from '$lib/api';
 	import { auth } from '$lib/auth.svelte';
 	import { dayWord, number, plural, shortDate, time } from '$lib/format';
+	import { nowPlaying } from '$lib/nowplaying.svelte';
 	import { oldApp } from '$lib/oldapp';
 	import { onDay, outOf100, reported } from '$lib/review';
 	import { station } from '$lib/station.svelte';
@@ -117,6 +118,7 @@
 		act(async () => {
 			if (!last) return;
 			await last.undo();
+			void nowPlaying.check();
 			last = null;
 			await load();
 			await showWhole();

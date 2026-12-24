@@ -623,10 +623,29 @@ test('A setup code handed over with the address is filled in, and leaves the add
 	await expect(page).toHaveURL(/[/]setup$/);
 	await page.getByRole('button', { name: 'Begin' }).click();
 	await expect(page.getByRole('main')).toContainText('Your setup code came along with you. All that’s left is your name and a password.');
-	await expect(page.getByRole('main')).not.toContainText('printed when it started');
+	await expect(page.getByRole('main')).not.toContainText('the installer ended with');
 	await expect(page.getByLabel('Setup code')).toHaveValue('WREN-2345');
 	await expect(page.getByLabel('Your name')).toBeFocused();
 	await fitsAndReads(page, 'on the account page of a station whose setup code was handed over');
+	await page.unroute('**/api/v2/auth/me');
+
+	// The same on a brand-new station, opened with the link the installer ended with; and with the
+	// address typed by hand, the code is asked for.
+	await page.route('**/api/v2/auth/me', async (route) => {
+		const answer = await route.fetch();
+		await route.fulfill({ response: answer, json: { ...(await answer.json()), setup_needed: true, demo: false, moved: false, old_app: null } });
+	});
+	for (const code of ['ABCD-2345', '']) {
+		await page.goto('about:blank');
+		await page.goto(code ? `/setup#code=${code}` : '/setup');
+		await settled(page);
+		await expect(page).toHaveURL(/[/]setup$/);
+		await expect(page.getByRole('heading', { name: 'Let’s put your yard on the air.' })).toBeVisible();
+		await page.getByRole('button', { name: 'Begin' }).click();
+		await expect(page.getByLabel('Setup code')).toHaveValue(code);
+		await expect(page.getByLabel(code ? 'Your name' : 'Setup code')).toBeFocused();
+		if (!code) await expect(page.getByRole('main')).toContainText('enter the setup code the installer ended with.');
+	}
 	await page.unroute('**/api/v2/auth/me');
 	await page.request.post('/api/v2/auth/login', { data: DEMO }); // (signed in again, for what tidies up after each test)
 });

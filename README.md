@@ -57,14 +57,15 @@ You need a Raspberry Pi 4 or 5 with 2 GB of memory or more (4 GB is better), 64-
 (Bookworm or newer), and a microphone: one on USB, or a camera on your network. It has been run on a
 Raspberry Pi 5; other 64-bit Debian computers should do as well.
 
-On the Pi, or signed in to it over SSH:
+On the Pi itself, over SSH, or in your browser with
+[Raspberry Pi Connect](https://www.raspberrypi.com/documentation/services/connect.html):
 
 ```bash
 curl -fsSL https://zach7036.github.io/wrennie/get.sh | sudo bash
 ```
 
-It shows what it will do and asks before doing it. When it is done it says which address to open, and
-the setup takes a few minutes there. New to this? Follow it
+It shows what it will do and asks before doing it. When it is done it gives you a link to open, with
+your setup code already in it, and the setup takes a few minutes there. New to this? Follow it
 [step by step](https://zach7036.github.io/wrennie/install.html), or read
 [everything the installer does](deploy/README.md).
 

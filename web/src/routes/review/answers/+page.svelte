@@ -13,6 +13,7 @@
 	import { choices } from '$lib/address.svelte';
 	import { api, type AnsweredBird, type AnsweredItem, type ReviewItem } from '$lib/api';
 	import { dayWord, number, plural, shortDate, time } from '$lib/format';
+	import { nowPlaying } from '$lib/nowplaying.svelte';
 	import { oldApp } from '$lib/oldapp';
 	import { station } from '$lib/station.svelte';
 
@@ -131,6 +132,7 @@
 	const takeBack = (item: AnsweredItem) =>
 		act(async () => {
 			await api.takeBackAnswer(item.answer.review_id);
+			void nowPlaying.check();
 			const many = item.answer.detections > 1 ? ` (the whole visit, ${item.answer.detections} detections)` : '';
 			note = `Taken back: your answer about the ${item.common_name}${many}. If the bird still needs your ear, Review asks again.`;
 			await refresh();

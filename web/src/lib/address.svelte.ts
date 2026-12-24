@@ -94,6 +94,8 @@ export function choices<T extends Record<string, Value>>(usual: T, allowed: Allo
  * calls these (see routes/+layout.svelte).
  */
 const spots = new Map<number, number>();
+/** What the reader does to scroll by themselves. */
+const BY_HAND = ['wheel', 'touchstart', 'keydown', 'pointerdown'];
 let showing: number | null = null;
 let settling = 0;
 
@@ -128,9 +130,9 @@ export function arrived(back: boolean) {
 		showing = index;
 	};
 	const done = () => {
-		for (const name of ['wheel', 'touchstart', 'keydown', 'pointerdown']) window.removeEventListener(name, stop);
+		for (const name of BY_HAND) window.removeEventListener(name, stop);
 	};
-	for (const name of ['wheel', 'touchstart', 'keydown', 'pointerdown']) window.addEventListener(name, stop, { once: true, passive: true });
+	for (const name of BY_HAND) window.addEventListener(name, stop, { once: true, passive: true });
 	const look = () => {
 		if (turn !== settling) return done();
 		const room = document.documentElement.scrollHeight - window.innerHeight;
@@ -142,6 +144,41 @@ export function arrived(back: boolean) {
 			return done();
 		}
 		setTimeout(look, 60);
+	};
+	look();
+}
+
+/**
+ * A page was opened at one of its parts (…#data): go to it, and light it up for a moment. The part can
+ * appear a moment after the page does, and a picture or a chart that arrives above it pushes it down;
+ * so it is waited for, and followed while the page settles, unless the reader scrolls themselves.
+ */
+export function land(id: string) {
+	const turn = settling; // (another page ends it)
+	const started = Date.now();
+	let part: Element | null = null;
+	let aim = NaN;
+	let theirs = false;
+	const stop = () => (theirs = true);
+	for (const name of BY_HAND) window.addEventListener(name, stop, { once: true, passive: true });
+	const look = () => {
+		const ours = !theirs && turn === settling;
+		const target = ours ? document.getElementById(id) : null;
+		if (target) {
+			const found = target.closest('section, .card') ?? target;
+			if (found !== part) {
+				part = found;
+				found.classList.add('spotlight');
+				setTimeout(() => found.classList.remove('spotlight'), 2400);
+			}
+			const at = found.getBoundingClientRect().top + window.scrollY;
+			if (!(Math.abs(at - aim) <= 2)) {
+				aim = at;
+				found.scrollIntoView({ block: 'start', behavior: 'smooth' });
+			}
+		}
+		if (ours && Date.now() - started < 4000) setTimeout(look, 100);
+		else for (const name of BY_HAND) window.removeEventListener(name, stop);
 	};
 	look();
 }

@@ -13,6 +13,7 @@
 	import { api, ApiError, requestId, type SoundCheck, type SoundItem, type SoundResults, type SoundTally } from '$lib/api';
 	import { auth } from '$lib/auth.svelte';
 	import { dayWord, fixed, number, plural, shortDate, time } from '$lib/format';
+	import { nowPlaying } from '$lib/nowplaying.svelte';
 	import { scoreTip } from '$lib/scoretip.svelte';
 	import { station } from '$lib/station.svelte';
 	import { aBird, COUNTS_ONCE, STILL_YES } from '$lib/text';
@@ -177,6 +178,7 @@
 			await onward();
 		});
 	async function onward() {
+		void nowPlaying.check();
 		await next(listening);
 		results = await api.soundResults();
 	}
@@ -184,6 +186,7 @@
 		act(async () => {
 			if (!last) return;
 			await api.undoReview(last.review_id);
+			void nowPlaying.check();
 			tape?.halt();
 			item = last.item;
 			which = false;

@@ -144,16 +144,17 @@ test('Sound check: its labels on Recordings and on a detection’s page, which s
 	await fitsAndReads(page, 'on a detection that might not be a bird');
 	// Its owner's word ends the doubt, and Undo brings it back.
 	await page.getByRole('button', { name: 'No bird at all', exact: true }).click();
-	await expect(page.locator('.notice')).toContainText('No bird at all: this recording is left out of every count.');
+	const answered = page.locator('section.ask');
+	await expect(answered).toContainText('You heard no bird at all');
+	await expect(answered).toContainText('It’s left out of every count.');
 	await expect(doubt).toHaveCount(0);
-	await expect(page.locator('.yours')).toContainText('Your answer: No bird at all');
-	await page.locator('.notice').getByRole('button', { name: 'Undo' }).click();
+	await answered.getByRole('button', { name: 'Undo' }).click();
 	await expect(doubt).toBeVisible();
 	// So does a yes, which says what it is good for.
 	await page.getByRole('button', { name: 'Yes, I hear it', exact: true }).click();
-	await expect(page.locator('.notice')).toContainText('Confirmed. It counts as verified. The label is gone, and Wrennie compares others with this one.');
+	await expect(answered).toContainText('Confirmed, so it counts. The “Might not be a bird” label is gone, and Wrennie compares others with this one.');
 	await expect(doubt).toHaveCount(0);
-	await page.locator('.notice').getByRole('button', { name: 'Undo' }).click();
+	await answered.getByRole('button', { name: 'Undo' }).click();
 	await expect(doubt).toBeVisible();
 });
 

@@ -15,9 +15,11 @@
 	import Meter from '$components/Meter.svelte';
 	import PlayButton from '$components/PlayButton.svelte';
 	import Spectrogram from '$components/Spectrogram.svelte';
+	import { activity } from '$lib/activity.svelte';
 	import { api, ApiError, requestId, type FoundBird, type Recording, type RecordingBird, type RecordingsQuery } from '$lib/api';
 	import { auth } from '$lib/auth.svelte';
 	import { bytes, confidenceWord, longDate, monthYear, number, plural, shortDate, time } from '$lib/format';
+	import { nowPlaying } from '$lib/nowplaying.svelte';
 	import { station } from '$lib/station.svelte';
 
 	type View = 'latest' | 'birds' | 'days';
@@ -285,10 +287,14 @@
 		try {
 			const done = await api.changeBird(r.id, bird.sci_name, requestId());
 			const fresh = await api.detection(r.id);
+			nowPlaying.named(r.id, fresh.event);
+			activity.again();
 			items = items.map((x) => (x.id === r.id ? ({ ...x, ...fresh.event, clip: { ...x.clip, ...fresh.event.clip } } as Recording) : x));
 			say(`Now a ${bird.common_name}. BirdNET’s answer (${r.common_name}) is kept with it.`, async () => {
 				await api.undoReview(done.review_id);
 				const back = await api.detection(r.id);
+				nowPlaying.named(r.id, back.event);
+				activity.again();
 				items = items.map((x) => (x.id === r.id ? ({ ...x, ...back.event, clip: { ...x.clip, ...back.event.clip } } as Recording) : x));
 				say(`Back to ${back.event.common_name}.`);
 			});

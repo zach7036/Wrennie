@@ -1072,12 +1072,22 @@ EXPECTS=""
 if ! claimed; then EXPECTS="$(as_station cat "$DATA/setup-code" 2>/dev/null || true)"; fi
 
 say "Wrennie is ready"
+AT="http://$HOST.local:$PORT"
+WHERE="$AT"
 if [[ $ON_80 == 1 ]]; then
-  note "Open http://$HOST.local/, where BirdNET-Pi's pages were (Wrennie answers at http://$HOST.local:$PORT too)"
-else
-  note "Open http://$HOST.local:$PORT"
+  AT="http://$HOST.local"
+  WHERE="$AT/, where BirdNET-Pi's pages were (Wrennie answers at http://$HOST.local:$PORT too)"
 fi
-[[ -n $EXPECTS ]] && note "and enter the setup code $EXPECTS to create your account."
+# (The code goes along in the link, after a #, which a browser keeps to itself: nobody has to copy it.
+# Every line that has it says "setup code": BirdNET-Pi Enhanced's page keeps what is said here in a log
+# that people share, and leaves those lines out.)
+if [[ -n $EXPECTS ]]; then
+  note "Open $AT/setup#code=$EXPECTS to make your account. Your setup code is in the link."
+  note "After that, Wrennie is at $WHERE"
+  note "(Typing the address yourself? The setup code is $EXPECTS.)"
+else
+  note "Open $WHERE"
+fi
 if [[ $MODEL_HERE == 0 ]]; then
   note "BirdNET+ V3.0, the model that names the birds, hasn't been downloaded yet: Wrennie offers to download it"
   note "  (about $MODEL_FETCH_MB MB) when you open it, and starts listening once it has it."

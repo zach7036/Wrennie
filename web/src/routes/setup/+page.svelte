@@ -41,9 +41,9 @@
 		(handed ? nameField : codeField)?.focus();
 	}
 
-	// The setup code can come with the address (…/setup#code=ABCD-2345). The page that moved a station
-	// here holds it (the old app’s “Move to Wrennie”), so nobody is sent to a terminal to read one. It is
-	// taken out of the address at once, so the browser’s history doesn’t keep it.
+	// The setup code can come with the address (…/setup#code=ABCD-2345): the installer ends with that
+	// link, and the page that moved a station here opens it (the old app’s “Move to Wrennie”), so nobody
+	// has to copy a code. It is taken out of the address at once, so the browser’s history doesn’t keep it.
 	onMount(() => {
 		const given = /^#code=([A-Za-z0-9]{4}-?[A-Za-z0-9]{4})$/.exec(location.hash);
 		if (!given) return;
@@ -109,7 +109,7 @@
 		title="Make this station yours."
 		lede={handed
 			? 'Your setup code came along with you. All that’s left is your name and a password.'
-			: 'To show it’s yours, enter the setup code Wrennie printed when it started.'}
+			: 'To show it’s yours, enter the setup code the installer ended with.'}
 		wide
 	>
 		<form onsubmit={submit}>

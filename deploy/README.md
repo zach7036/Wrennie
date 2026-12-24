@@ -12,6 +12,10 @@ runs the installer. The installer checks the computer (Python, the room on the d
 port is free), shows exactly what it will do, and asks before doing it. What it takes can follow, as
 in `… | sudo bash -s -- --beside`; `--help` lists it all.
 
+Its last lines have a link to open, on any computer or phone on the same network. The link has the new
+station's setup code in it, so there is no code to copy: only a name and a password to choose. (The code
+is also on the station until then: `sudo cat /var/lib/wrennie/setup-code`.)
+
 By hand, with the files of a release downloaded into one folder (`install.sh`, `allowed_signers`, the
 bundle and its `.sig`):
 

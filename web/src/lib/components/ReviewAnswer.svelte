@@ -120,6 +120,7 @@
 	import BirdPicker from './BirdPicker.svelte';
 	import Icon from './Icon.svelte';
 	import { requestId, type FoundBird, type NoReason, type SoundAlike } from '$lib/api';
+	import { nowPlaying } from '$lib/nowplaying.svelte';
 
 	let {
 		item,
@@ -187,7 +188,9 @@
 		busy = true;
 		error = null;
 		try {
-			await onanswered(await work());
+			const done = await work();
+			void nowPlaying.check();
+			await onanswered(done);
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		} finally {

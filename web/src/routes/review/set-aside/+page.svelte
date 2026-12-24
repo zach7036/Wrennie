@@ -13,6 +13,7 @@
 	import { api, requestId, type AsideBird, type DroppedBird, type SetAside } from '$lib/api';
 	import { auth } from '$lib/auth.svelte';
 	import { plural, shortDate } from '$lib/format';
+	import { nowPlaying } from '$lib/nowplaying.svelte';
 	import { onDay, outOf100, reported } from '$lib/review';
 	import { station } from '$lib/station.svelte';
 
@@ -54,6 +55,7 @@
 		try {
 			await work();
 			station.refreshReviewCount();
+			void nowPlaying.check();
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		} finally {

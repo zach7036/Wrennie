@@ -38,6 +38,22 @@ async function settled(page: Page) {
 /** How far down the page something is, wherever the page is scrolled to. */
 const down = (it: Locator) => it.evaluate((el) => Math.round(el.getBoundingClientRect().top + window.scrollY));
 
+/** Nothing runs off the side, and everyone can read and use it. */
+async function fits(page: Page, where: string) {
+	const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+	expect(wide, `nothing runs off the side ${where}`).toBeLessThanOrEqual(1);
+	await clearOfBars(page);
+	const axe = await new AxeBuilder({ page }).include('main').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+	expect(axe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id} ${where}: ${v.nodes[0]?.target.join(' ')}`)).toEqual([]);
+}
+
+/** Every answer about a detection, taken back for good (run in the page, signed in as it is). */
+const clear = async (id: number) => {
+	const me = await (await fetch('/api/v2/auth/me')).json();
+	const given = (await (await fetch(`/api/v2/detections/${id}`)).json()).reviews.find((r: { undone: boolean }) => !r.undone);
+	if (given) await fetch(`/api/v2/reviews/${given.id}`, { method: 'DELETE', headers: { 'X-CSRF-Token': me.csrf } });
+};
+
 test('the library: the player’s menu, a filter, a selection, and deleting with a way back', async ({ page }) => {
 	test.slow(); // decodes a few recordings on the way
 	await page.goto('/recordings');
@@ -154,7 +170,15 @@ test('a detection’s page: an answer and a different bird, each undone', async 
 	const title = page.getByRole('heading', { level: 1 });
 	await expect(title).toHaveText(item.common_name);
 	await expect(page.getByRole('heading', { name: 'What the station heard' })).toBeVisible();
-	const notice = page.locator('.notice');
+	// The recording, played: the app's player says which bird it is, and follows every answer.
+	const player = page.locator('.playerbar .title');
+	await page.goto(`/recordings?bird=${item.species_id}`);
+	await settled(page);
+	await page.locator('li.rec').first().getByRole('button', { name: /^Play the/ }).click();
+	await expect(player).toHaveText(item.common_name);
+	await player.click();
+	await expect(page).toHaveURL(/\/detections\/\d+$/);
+	await settled(page);
 
 	// The way back to its day and its bird, and what can be done with it, at the top.
 	const trail = page.getByRole('navigation', { name: 'Breadcrumb' });
@@ -164,27 +188,77 @@ test('a detection’s page: an answer and a different bird, each undone', async 
 	await expect(page.getByRole('button', { name: 'Share' })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Add a note' })).toBeVisible();
 
-	// An answer about one recording ("Can't tell", as in Review), said back at the foot of the
-	// window: the answers themselves stay where they were.
-	const unsure = page.getByRole('button', { name: 'Can’t tell' });
-	const before = await down(unsure);
-	await unsure.click();
-	await expect(notice).toContainText('Noted: you can’t tell');
-	await expect(notice).toBeInViewport();
-	expect(await down(unsure), 'the answers don’t move when one is given').toBe(before);
-	await notice.getByRole('button', { name: 'Undo' }).click();
-	await expect(notice).toContainText('Answer taken back');
+	// An answer takes the question's place, in sight and where the keyboard is; Undo asks again.
+	const card = page.locator('section.ask');
+	const asked = page.locator('#ask-title');
+	await expect(asked).toHaveText(new RegExp(`^Do you hear an? ${item.common_name}\\?$`));
+	await card.getByRole('button', { name: 'Can’t tell' }).click();
+	await expect(asked).toHaveText('You couldn’t tell');
+	await expect(card).toContainText('Nothing changes.');
+	await expect(asked).toBeInViewport();
+	await expect(asked).toBeFocused();
+	await expect(card.getByRole('button')).toHaveText(['Undo', 'Change your answer']);
+	await card.getByRole('button', { name: 'Undo' }).click();
+	await expect(asked).toHaveText(/^Do you hear an? .+\?$/);
 
-	await expect(page.locator('#ask-title')).toHaveText(/^Do you hear an? .+\?$/);
+	// A different bird: said in the question's place, and by the player.
 	await page.getByRole('button', { name: 'No, another bird' }).click();
 	await page.getByRole('button', { name: 'Choose the bird…' }).click();
 	const dialog = page.getByRole('dialog');
 	await dialog.getByRole('combobox').fill('carolina wren');
 	await dialog.getByRole('option', { name: /Carolina Wren/ }).click();
 	await expect(title).toHaveText('Carolina Wren');
-	await expect(page.getByText(new RegExp(`BirdNET called this an? ${item.common_name}`)).first()).toBeVisible();
-	await notice.getByRole('button', { name: 'Undo' }).click();
+	await expect(asked).toHaveText('You heard a Carolina Wren');
+	await expect(card).toContainText(`This replaces BirdNET’s answer, ${item.common_name}.`);
+	await expect(player).toHaveText('Carolina Wren');
+	await expect(page.locator('main')).not.toContainText(`Do you hear`);
+	await fits(page, 'with a bird changed');
+
+	// It can be changed again, or left as it is. Opened later, there is nothing just done to undo.
+	await page.reload();
+	await settled(page);
+	await expect(asked).toHaveText('You heard a Carolina Wren');
+	await expect(card.getByRole('button')).toHaveText(['Change your answer']);
+	await card.getByRole('button', { name: 'Change your answer' }).click();
+	await expect(asked).toHaveText('Which bird do you hear?');
+	await expect(card).toContainText('It’s a Carolina Wren now. BirdNET called it a');
+	await fits(page, 'with an answer being changed');
+	await card.getByRole('button', { name: 'Keep the answer' }).click();
+	await expect(asked).toHaveText('You heard a Carolina Wren');
+	await card.getByRole('button', { name: 'Change your answer' }).click();
+	await card.getByRole('button', { name: 'No bird at all' }).click();
+	await expect(asked).toHaveText('You heard no bird at all');
 	await expect(title).toHaveText(item.common_name);
+	// Undo steps back to the answer before it.
+	await card.getByRole('button', { name: 'Undo' }).click();
+	await expect(asked).toHaveText('You heard a Carolina Wren');
+	// And back to the bird BirdNET named, whose own yes and no are then taken back too.
+	await card.getByRole('button', { name: 'Change your answer' }).click();
+	await card.getByRole('button', { name: new RegExp(`^It is an? ${item.common_name}$`) }).click();
+	await expect(asked).toHaveText(new RegExp(`^You heard an? ${item.common_name}$`));
+	await expect(title).toHaveText(item.common_name);
+	await page.evaluate(clear, Number(page.url().split('/').pop()));
+	await page.reload();
+	await expect(asked).toHaveText(/^Do you hear an? .+\?$/);
+});
+
+test('Recordings: a bird changed there is changed in the player too, and Undo changes it back', async ({ page }) => {
+	const item = items.find((i) => i.sci_name !== 'Thryothorus ludovicianus') ?? items[0];
+	const player = page.locator('.playerbar .title');
+	await page.goto(`/recordings?bird=${item.species_id}`);
+	await settled(page);
+	const row = page.locator('li.rec').first();
+	await row.getByRole('button', { name: /^Play the/ }).click();
+	await expect(player).toHaveText(item.common_name);
+	const opener = row.locator('button.opener');
+	if ((await opener.getAttribute('aria-expanded')) !== 'true') await opener.click();
+	await row.getByRole('button', { name: /different bird/ }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByRole('combobox').fill('carolina wren');
+	await dialog.getByRole('option', { name: /Carolina Wren/ }).click();
+	await expect(player).toHaveText('Carolina Wren');
+	await page.getByRole('button', { name: 'Undo' }).click();
+	await expect(player).toHaveText(item.common_name);
 });
 
 test('a detection moved to a bird heard at that very moment isn’t counted beside it', async ({ page }) => {
@@ -203,17 +277,16 @@ test('a detection moved to a bird heard at that very moment isn’t counted besi
 	const dialog = page.getByRole('dialog');
 	await dialog.getByRole('combobox').fill(own.common_name);
 	await dialog.getByRole('option', { name: own.common_name }).first().click();
-	const notice = page.locator('.notice');
-	await expect(notice).toContainText('That bird has its own detection at that moment, so it counts once.');
-	await expect(page.getByText('That one counts, so this one isn’t counted again.')).toBeVisible();
-	await expect(page.getByRole('link', { name: 'Open the one that counts' })).toHaveAttribute('href', `/detections/${own.id}`);
+	const card = page.locator('section.ask');
+	await expect(card).toContainText('That bird has its own detection at that moment, so it counts once.');
+	await expect(card.getByRole('link', { name: 'Open the one that counts' })).toHaveAttribute('href', `/detections/${own.id}`);
 	const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 	expect(wide, 'nothing runs off the side').toBeLessThanOrEqual(1);
 	await clearOfBars(page);
 	const axe = await new AxeBuilder({ page }).include('main').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
 	expect(axe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes[0]?.target.join(' ')}`)).toEqual([]);
 	expect((await (await page.request.get(`/api/v2/events/${own.id}`)).json()).status, 'the bird’s own is left as it was').toBe('confirmed');
-	await notice.getByRole('button', { name: 'Undo' }).click();
+	await card.getByRole('button', { name: 'Undo' }).click();
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(other.common_name);
 	expect(JSON.stringify(await total()), 'the day is as it was').toBe(before);
 });

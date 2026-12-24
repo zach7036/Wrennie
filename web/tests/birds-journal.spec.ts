@@ -487,6 +487,11 @@ test('A bird’s page: its parts have their own addresses, and one “At your st
 	await page.goto(`/birds/${bird.species_id}#data`);
 	await settled(page);
 	await expect(box.getByRole('button', { name: 'Never count this bird' })).toBeInViewport();
+	// On the box itself, wherever the pictures and charts that arrive above it have pushed it (or as
+	// far as the page goes).
+	await expect
+		.poll(() => box.evaluate((el) => el.getBoundingClientRect().top < 120 || window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2))
+		.toBe(true);
 });
 
 test('A bird’s page: “Yes, I have this bird” and “Never count this bird” are each taken back where they were given', async ({ page }) => {

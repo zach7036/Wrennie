@@ -19,7 +19,7 @@
 	import Sidebar from '$components/Sidebar.svelte';
 	import TabBar from '$components/TabBar.svelte';
 	import TopBar from '$components/TopBar.svelte';
-	import { arrived, leaving, scrolled } from '$lib/address.svelte';
+	import { arrived, land, leaving, scrolled } from '$lib/address.svelte';
 	import { auth } from '$lib/auth.svelte';
 	import { connectivity } from '$lib/connectivity.svelte';
 	import { time } from '$lib/format';
@@ -152,18 +152,7 @@
 		const id = to?.url.hash ? decodeURIComponent(to.url.hash.slice(1)) : '';
 		// Back and Forward return to where the page was scrolled to (see lib/address.svelte.ts).
 		arrived(type === 'popstate' && !id);
-		if (!id) return;
-		const started = Date.now();
-		const look = () => {
-			const target = document.getElementById(id);
-			if (target) {
-				const part = target.closest('section, .card') ?? target;
-				part.classList.add('spotlight');
-				part.scrollIntoView({ block: 'start', behavior: 'smooth' });
-				setTimeout(() => part.classList.remove('spotlight'), 2400);
-			} else if (Date.now() - started < 4000) setTimeout(look, 120);
-		};
-		look();
+		if (id) land(id);
 	});
 
 	// Where someone belongs: setting up a new station, signing in, or in the app.

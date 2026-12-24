@@ -639,7 +639,9 @@ Reviewed false positives are excluded through one shared query layer, so every p
   rather than adding a step to Back for every letter). The same file keeps how far each page was
   scrolled, by address, and puts it back when Back or Forward returns there, once the page's
   content has arrived. A link can so open a page already filtered (`/birds?show=unconfirmed`),
-  and Back from a bird's page lands on the list as it was left.
+  and Back from a bird's page lands on the list as it was left. A link to one part of a page
+  (`/birds/12#data`) waits for that part, and follows it while the pictures and charts that arrive
+  above it push it down, until the reader scrolls (`land`).
 - **Review, in its own words.** Three pages headed "Review", with a line under that saying what
   the page is for and the way to the other two (`ReviewTop.svelte`): To check, Your answers and
   Set aside. To check asks one question at a time: the bird ("Do you hear a Purple Finch?", and
@@ -859,12 +861,14 @@ Reviewed false positives are excluded through one shared query layer, so every p
   bird's photo and name, the time to the second, how sure in words and whether it counts, with
   the way back to its day in the Journal and to its bird, and to the same bird's detection before and
   after. What a person can do is at the top (Add a note, Download, Share, Pin). The question has
-  a card of its own, asked and answered as in Review ("Do you hear a Purple Finch?"), with the answer that stands beside the question. Under
-  it the recording's picture is drawn large, with its ⋯ menu, then the visit it belongs to,
+  a card of its own, asked as in Review ("Do you hear a Purple Finch?"). Once answered, the answer
+  stands in the question's place: who heard what, what came of it ("You heard a Cooper's Hawk.
+  This replaces BirdNET's answer, Yellow-bellied Sapsucker."), Undo for one just given, and
+  Change your answer, which asks again. Left as it was, with the old bird's question still up, a
+  changed bird looked as if nothing had happened. Under it the recording's picture is drawn large, with its ⋯ menu, then the visit it belongs to,
   each of its detections playable; beside them are what the station heard as a list of facts,
-  the answers given, and the notes. Deleting is last and apart. What an answer changed is said
-  in a bar at the foot of the window, with Undo (and, after a no, the question about the whole
-  bird), so the buttons stay where they are. A note written here is kept with the bird, under
+  the answers given, and the notes. Deleting is last and apart. What anything else did (a note
+  saved, a recording deleted) is said in a bar at the foot of the window, with Undo. A note written here is kept with the bird, under
   the day of the detection.
 - **Recordings** (`web/src/routes/recordings`) is a list, a line for each recording: the bird,
   when, how sure in words, what was said of it, and a play button that hands it to the app's
@@ -905,8 +909,10 @@ Reviewed false positives are excluded through one shared query layer, so every p
 
 ## Getting a station ready
 
-- **Claim, then set up.** The first person to open a new station enters its setup code and creates
-  the admin account; a short wizard follows (`/setup/station` … `/setup/done`): name and place (the
+- **Claim, then set up.** The installer ends with a link that has the station's setup code in it
+  (`/setup#code=…`: a browser never sends what follows a `#`, and the page takes it out of the address
+  at once). The first person to open a new station gives that code, already filled in when they came by
+  the link, and creates the admin account; a short wizard follows (`/setup/station` … `/setup/done`): name and place (the
   time zone guessed from their device), what's switched on (below), microphones and streams with
   a listening test, BirdNET's files, and optionally everything a BirdNET-Pi station had (see
   [Coming from BirdNET-Pi](#coming-from-birdnet-pi)). The steps are named along the top of every

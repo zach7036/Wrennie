@@ -210,6 +210,10 @@ sudo WRENNIE_SETUP_CODE=WREN-2345 bash "$repo/deploy/install.sh" --bundle "$bund
   --progress /tmp/progress.json | tee /tmp/install-shared.txt
 [ "$(sudo cat /var/lib/wrennie/setup-code)" = WREN-2345 ] || wrong "the setup code handed to the installer isn't the station's"
 if grep -q "WREN-2345" /tmp/progress.json; then wrong "the installer wrote the setup code into its progress file"; fi
+grep -q "/setup#code=WREN-2345 to make your account" /tmp/install-shared.txt \
+  || wrong "the installer didn't give the link that has the station's setup code in it"
+# (The page keeps what the installer says in a log people share, less the lines that say "setup code".)
+if grep -v "setup code" /tmp/install-shared.txt | grep "WREN-2345"; then wrong "a line with the setup code doesn't say so"; fi
 python3 -c "import json
 said = json.load(open('/tmp/progress.json'))
 assert said['state'] in ('done', 'beside') and said['step'] == 'ready' and said['port'] == 8390, said" \
@@ -618,7 +622,7 @@ assert said['state'] == 'done' and said['step'] == 'ready', said" \
 grep -q "Move this station from BirdNET-Pi to Wrennie" /tmp/install-moved.txt \
   || wrong "the installer didn't say it would move the station to Wrennie"
 grep -q "Wrennie runs this station now" /tmp/install-moved.txt || wrong "the installer didn't say Wrennie had taken over"
-grep -q "Open http://$(hostname).local/, where BirdNET-Pi's pages were" /tmp/install-moved.txt \
+grep -q "http://$(hostname).local/, where BirdNET-Pi's pages were" /tmp/install-moved.txt \
   || wrong "the installer didn't give the address BirdNET-Pi's pages were at"
 grep -q "wrennie.switch back" /tmp/install-moved.txt || wrong "the installer didn't say how to go back to BirdNET-Pi"
 taken_over
