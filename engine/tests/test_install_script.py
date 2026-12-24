@@ -411,7 +411,11 @@ def test_installed_again_over_itself_only_what_is_new_is_counted():
     )
     # What Wrennie held before is measured once it is allowed to go ahead, before anything goes in.
     done = INSTALLER[DOING:]
-    assert done.index("HELD_MB=0") < done.index("apt-get update") < done.index("ADDED=$(( TOOK - HELD_MB ))")
+    assert (
+        done.index("HELD_MB=0")
+        < done.index('apt-get "${APT[@]}" update')
+        < done.index("ADDED=$(( TOOK - HELD_MB ))")
+    )
     again = done.index(
         "if [[ $ALREADY == 1 && $FULL != keep ]] && (( ADDED < 100 && NOW_FULL >= PURGE )); then"
     )

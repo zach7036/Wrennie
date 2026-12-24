@@ -16,7 +16,7 @@ set -euo pipefail
 # (Everything is in here, and the last line runs it: a download cut short does nothing.)
 main() {
   local releases="https://api.github.com/repos/zach7036/Wrennie/releases?per_page=100"
-  local found version base name need=()
+  local found version base name need=() apt=()
 
   stop() { printf '\n\033[31mStopped:\033[0m %s\n' "$*" >&2; exit 1; }
   # https only, wherever GitHub sends it on to.
@@ -34,7 +34,8 @@ main() {
   command -v curl >/dev/null || need+=(curl)
   command -v ssh-keygen >/dev/null || need+=(openssh-client)
   if (( ${#need[@]} )); then
-    { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${need[@]}"; } </dev/null >/dev/null \
+    apt=(-qq -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o DPkg::Lock::Timeout=300)
+    { apt-get "${apt[@]}" update && DEBIAN_FRONTEND=noninteractive apt-get "${apt[@]}" install -y "${need[@]}"; } </dev/null >/dev/null \
       || stop "${need[*]} couldn't be installed. Try: sudo apt install ${need[*]}"
   fi
 

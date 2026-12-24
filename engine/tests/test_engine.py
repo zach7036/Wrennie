@@ -719,8 +719,10 @@ def test_the_station_works_out_which_birds_are_of_its_part_of_the_world(repo, da
 
         version = "test"
         asked: list[tuple[float, float, int]] = []
+        takes_s = 0.0
 
         def occurrence(self, latitude, longitude, week):
+            time.sleep(self.takes_s)
             self.asked.append((latitude, longitude, week))
             out = np.zeros(len(labels), dtype=np.float32)
             at_home = (latitude, longitude) == home
@@ -741,8 +743,11 @@ def test_the_station_works_out_which_birds_are_of_its_part_of_the_world(repo, da
     # no bird is left out before it is known which are within reach.
     assert len(where.asked) == 48 and engine._absent == set()
     assert repo.con.execute("SELECT count(*) FROM near_species").fetchone()[0] == 0
+    # (As on a Pi, where a question takes a while: a fast computer has asked them all in one go.)
+    where.takes_s = 0.06
     began = time.monotonic()
     assert engine._go_on_with_survey() and time.monotonic() - began < 1.0
+    where.takes_s = 0.0
     assert 48 < len(where.asked) < 48 + len(likely.places_around(*home)) * len(likely.NEAR_WEEKS)
     while engine._survey is not None:
         engine._go_on_with_survey()

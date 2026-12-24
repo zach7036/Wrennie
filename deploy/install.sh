@@ -783,7 +783,10 @@ if [[ -n $THEIRS_DISK && $ROOT_DISK == "$THEIRS_DISK" ]]; then HELD_MB=$((HELD_M
 if [[ -n $THEIRS_DISK && $DATA_DISK == "$THEIRS_DISK" ]]; then HELD_MB=$((HELD_MB + $(size "$DATA"))); fi
 if [[ ${#NEED_APT[@]} -gt 0 ]]; then
   say "Installing ${NEED_APT[*]}"
-  apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${NEED_APT[@]}"
+  note "This can take a few minutes."
+  # A download that stalls is tried again, and a computer busy with updates of its own is waited for.
+  APT=(-qq -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o DPkg::Lock::Timeout=300)
+  apt-get "${APT[@]}" update && DEBIAN_FRONTEND=noninteractive apt-get "${APT[@]}" install -y "${NEED_APT[@]}"
 fi
 
 if ! id "$USER_NAME" >/dev/null 2>&1; then
