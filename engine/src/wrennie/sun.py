@@ -62,6 +62,11 @@ def sun_times(day: dt.date, latitude: float, longitude: float, tz: ZoneInfo) -> 
         return (midnight_utc + dt.timedelta(minutes=minutes_utc)).astimezone(tz)
 
     noon = at(720 - 4 * longitude - eqtime)
+    if noon.date() != day:
+        # Where the clock keeps another day than the longitude does (Samoa, Tonga and the Chatham
+        # Islands lie just past the date line), that was the noon of the day after.
+        midnight_utc += dt.timedelta(days=(day - noon.date()).days)
+        noon = at(720 - 4 * longitude - eqtime)
     cos_ha = math.cos(math.radians(_ZENITH_DEG)) / (math.cos(lat) * math.cos(decl)) - math.tan(
         lat
     ) * math.tan(decl)

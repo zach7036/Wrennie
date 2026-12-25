@@ -88,6 +88,27 @@ def test_sun_times(place, lat, lon, tzname, day, sunrise, sunset):
         assert abs(_minutes(got) - (h * 60 + m)) <= 3, f"{place}: {got:%H:%M} vs {expected}"
 
 
+@pytest.mark.parametrize(
+    ("tzname", "lat", "lon"),
+    [
+        ("Pacific/Tongatapu", -21.13, -175.20),
+        ("Pacific/Apia", -13.83, -171.77),
+        ("Pacific/Chatham", -43.95, -176.55),
+        ("Pacific/Kiritimati", 1.87, -157.43),
+        ("Pacific/Auckland", -36.85, 174.76),
+        ("Pacific/Pago_Pago", -14.28, -170.70),
+    ],
+)
+@pytest.mark.parametrize("day", ["2026-01-01", "2026-06-10", "2026-11-03"])
+def test_the_suns_times_are_that_days_on_both_sides_of_the_date_line(tzname, lat, lon, day):
+    """Tonga, Samoa and the Chatham Islands keep the date of the far side of the line: a morning
+    there was given the next day's sunrise, so no morning was ever measured from its own."""
+    day = dt.date.fromisoformat(day)
+    times = sun_times(day, lat, lon, zone(tzname))
+    assert times.sunrise.date() == times.solar_noon.date() == times.sunset.date() == day
+    assert times.sunrise < times.solar_noon < times.sunset
+
+
 def test_equator_at_the_equinox():
     """About 12 h 7 min of daylight (refraction adds a few minutes); noon shifted by the equation of time."""
     times = sun_times(dt.date(2026, 3, 20), 0.0, 0.0, zone("UTC"))
