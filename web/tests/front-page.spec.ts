@@ -718,3 +718,15 @@ test('Today: the headline is the day’s news without a bird’s name, and the b
 	await expect(pills).toHaveCount(0);
 	if (heard) await expect(under).toHaveText(/have been heard most\.$|the only birds? so far\.$/);
 });
+
+test('Today: as midnight nears, “Now” stays inside the day', async ({ page }) => {
+	const now = await get(page, '/api/v2/now');
+	test.skip(!now.day || !now.today.species, 'nothing has been heard yet today');
+	await page.route('**/api/v2/now', (route) => route.fulfill({ json: { ...now, generated_utc_ms: now.day.end_utc_ms - 3 * 60_000 } }));
+	await page.goto('/');
+	await settled(page);
+	const plot = (await page.locator('.day-chart .plot').boundingBox())!;
+	const label = (await page.locator('.day-chart .now span').boundingBox())!;
+	expect(label.x + label.width, '“Now” ends inside the day').toBeLessThanOrEqual(plot.x + plot.width + 0.5);
+	expect(label.x).toBeGreaterThan(plot.x + plot.width / 2);
+});

@@ -458,3 +458,87 @@ test.describe('on a screen set to 125%', () => {
 		await expect(full).toBeVisible();
 	});
 });
+
+test('A share link opens again in a browser that has opened it before, and leaves someone with an account signed in', async ({ page, browser }) => {
+	// A television switched on again, or the same message tapped twice: the browser was still signed in
+	// by the link, and the station's answer read as though the link had stopped working.
+	const made = await (
+		await page.request.post('/api/v2/share-links', { data: { label: 'A test’s wall display', can_listen: false }, headers: { 'X-CSRF-Token': csrf } })
+	).json();
+	await page.goto('/more');
+	const wall = await browser.newContext({ baseURL: new URL(page.url()).origin, viewport: page.viewportSize() ?? undefined });
+	const tv = await wall.newPage();
+	for (const time of ['first', 'second', 'third']) {
+		await tv.goto(`${made.path}?to=display`);
+		await expect(tv, `the ${time} time`).toHaveURL(/\/display$/);
+		await expect(tv.locator('.display .clock')).toBeVisible();
+	}
+	await wall.close();
+
+	// Whoever made it tries it in their own browser: they see the display, and are still themselves.
+	await page.goto(`${made.path}?to=display`);
+	await expect(page).toHaveURL(/\/display$/);
+	expect((await get(page, '/api/v2/auth/me')).kind).toBe('user');
+});
+
+test('Live: the detection log, left open, misses nothing heard while the device slept, and doesn’t grow for ever', async ({ page }) => {
+	const template = (await get(page, '/api/v2/events?limit=1')).items[0];
+	test.skip(!template, 'this station has heard nothing to borrow a detection from');
+	// A station that has heard `heard` detections, a second apart, asked for them a page at a time.
+	let heard = 100;
+	const start = template.start_utc_ms - 10_000_000;
+	await page.route('**/api/v2/events?*', (route) => {
+		const asked = new URL(route.request().url()).searchParams;
+		const from = asked.has('before_id') ? Number(asked.get('before_id')) - 1 : heard;
+		const limit = Number(asked.get('limit'));
+		const items = Array.from({ length: Math.min(limit, from) }, (_, i) => ({ ...template, id: from - i, start_utc_ms: start + (from - i) * 1000 }));
+		const more = from > limit;
+		return route.fulfill({ json: { items, next_before_id: more ? from - limit + 1 : null, next_before_ms: more ? start + (from - limit + 1) * 1000 : null } });
+	});
+	await page.route('**/api/v2/stream', (route) => route.abort());
+	await page.clock.install();
+	const rows = page.locator('.row:not(.head) a.when');
+	/** The detections on the page, the newest first. */
+	const ids = () => rows.evaluateAll((all) => all.map((a) => Number(a.getAttribute('href')!.split('/').pop())));
+	const upTo = (newest: number, n: number) => Array.from({ length: n }, (_, i) => newest - i);
+
+	await page.goto('/live/log');
+	await expect(rows).toHaveCount(60);
+	// A few more are laid over what is there.
+	heard = 130;
+	await page.clock.fastForward(30_000);
+	await expect.poll(ids).toEqual(upTo(130, 90));
+	// A night asleep: more came than one page holds. What is shown has no hole in it, and the rest is a press away.
+	heard = 400;
+	await page.clock.fastForward(30_000);
+	await expect.poll(async () => (await ids())[0]).toBe(400);
+	const after = await ids();
+	expect(after, 'nothing is missing between the newest and the oldest shown').toEqual(upTo(400, after.length));
+	await page.getByRole('button', { name: 'Show earlier detections' }).click();
+	await expect.poll(ids).toEqual(upTo(400, after.length + 60));
+
+	// Days on end: the oldest lines go, and can still be asked for.
+	for (let n = 0; n < 14; n++) {
+		heard += 50;
+		await page.clock.fastForward(30_000);
+		await expect.poll(async () => (await ids())[0]).toBe(heard);
+	}
+	const kept = await ids();
+	expect(kept.length, 'lines on the page').toBeLessThanOrEqual(600);
+	expect(kept).toEqual(upTo(heard, kept.length));
+	await page.getByRole('button', { name: 'Show earlier detections' }).click();
+	await expect.poll(ids).toEqual(upTo(heard, kept.length + 60));
+});
+
+test('Display: the time is the station’s, on a television whose own clock is wrong', async ({ page }) => {
+	const now = await get(page, '/api/v2/now');
+	test.skip(!now.hero, 'nothing has been heard yet');
+	const station = await get(page, '/api/v2/station');
+	const at = now.generated_utc_ms - 15 * 60_000; // the bird last heard: a quarter of an hour ago
+	await page.route('**/api/v2/now', (route) => route.fulfill({ json: { ...now, hero: { ...now.hero, start_utc_ms: at, end_utc_ms: at } } }));
+	await page.clock.setFixedTime(now.generated_utc_ms - 20 * 60_000);
+	await page.goto('/display');
+	const shown = new Intl.DateTimeFormat('en-US', { timeZone: station.timezone, hour: 'numeric', minute: '2-digit' }).format(now.generated_utc_ms);
+	await expect(page.locator('.display .clock')).toHaveText(shown);
+	await expect(page.locator('.heard .when')).not.toHaveText('Singing now');
+});

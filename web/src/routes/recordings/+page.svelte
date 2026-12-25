@@ -142,14 +142,16 @@
 
 	async function loadMore() {
 		if (!next || more) return;
+		const mine = asked;
 		more = true;
 		try {
 			const page_ = await api.recordings({ ...query(), cursor: next });
+			if (mine !== asked) return; // (another filter was chosen meanwhile: these belong to the list before it)
 			items = [...items, ...page_.items];
 			next = page_.next;
 			set({ more: further + 1 });
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			if (mine === asked) error = e instanceof Error ? e.message : String(e);
 		} finally {
 			more = false;
 		}
@@ -232,6 +234,16 @@
 
 	function say(text: string, undo?: () => Promise<void>) {
 		notice = { text, undo };
+	}
+
+	/** Take back what was just done. If that doesn't work, it is said, and can be tried again. */
+	async function takeBack() {
+		const undo = notice?.undo;
+		try {
+			await undo?.();
+		} catch (e) {
+			say(e instanceof ApiError ? e.message : 'That didn’t work. Try again.', undo);
+		}
 	}
 
 	async function pin(ids: number[], pinned: boolean) {
@@ -541,7 +553,7 @@
 	{#if notice}
 		<p class="notice" role="status">
 			<span>{notice.text}</span>
-			{#if notice.undo}<button class="btn btn-line sm" type="button" onclick={() => notice?.undo?.()}><Icon name="undo" size={14} />Undo</button>{/if}
+			{#if notice.undo}<button class="btn btn-line sm" type="button" onclick={takeBack}><Icon name="undo" size={14} />Undo</button>{/if}
 			<button class="dismiss" type="button" onclick={() => (notice = null)} aria-label="Dismiss"><Icon name="x" size={15} /></button>
 		</p>
 	{/if}

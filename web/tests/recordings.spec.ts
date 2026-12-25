@@ -313,3 +313,51 @@ test('a bird’s page pins a recording and lists its recent visits', async ({ pa
 	await same.locator('button.pin').click();
 	await expect(same.locator('button.pin')).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('Undo that didn’t work says so, and can be pressed again', async ({ page }) => {
+	const broken: string[] = [];
+	page.on('pageerror', (e) => broken.push(String(e)));
+	// (Nothing is deleted here: the station's answers are made up.)
+	await page.route('**/api/v2/recordings/delete', (route) => route.fulfill({ json: { deleted: 1, deleted_utc_ms: 1, days: 30 } }));
+	let tries = 0;
+	await page.route('**/api/v2/deleted/recordings/restore', (route) => {
+		tries += 1;
+		return tries === 1 ? route.fulfill({ status: 503, json: { detail: 'The station is busy. Try again in a moment.' } }) : route.fulfill({ json: { restored: 1 } });
+	});
+	await page.goto(`/detections/${items[0].id}`);
+	await settled(page);
+	await page.getByRole('button', { name: /^Delete/ }).first().click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByText('Only the recording').click();
+	await dialog.getByRole('button', { name: /^Delete/ }).click();
+	const tray = page.locator('.tray .notice');
+	await expect(tray).toContainText('Recording deleted');
+	await tray.getByRole('button', { name: 'Undo' }).click();
+	await expect(tray).toContainText('The station is busy. Try again in a moment.');
+	await tray.getByRole('button', { name: 'Undo' }).click();
+	await expect(tray).toContainText('Recording put back.');
+	expect(broken).toEqual([]);
+});
+
+test('Recordings: “Show more” that comes back after another filter was chosen leaves that list alone', async ({ page }) => {
+	const first = await (await page.request.get('/api/v2/recordings?answer=any&sort=newest')).json();
+	test.skip(!first.next, 'this station has too few recordings for a second page');
+	let slow: (() => void) | null = null;
+	await page.route('**/api/v2/recordings?*', async (route) => {
+		if (new URL(route.request().url()).searchParams.has('cursor')) await new Promise<void>((go) => (slow = go));
+		await route.continue();
+	});
+	await page.goto('/recordings');
+	await settled(page);
+	await page.getByRole('button', { name: /^Show more/ }).click();
+	await expect.poll(() => slow !== null).toBe(true);
+	const yes = await (await page.request.get('/api/v2/recordings?answer=yes&sort=newest')).json();
+	await page.getByRole('button', { name: 'You said yes' }).click();
+	await expect(page).toHaveURL(/answer=yes/);
+	const rows = page.locator('main input[type="checkbox"]');
+	await expect(rows).toHaveCount(yes.items.length);
+	slow!();
+	await page.waitForTimeout(1000);
+	await expect(rows, 'only what the new filter asks for').toHaveCount(yes.items.length);
+	await expect(page).not.toHaveURL(/more=/);
+});

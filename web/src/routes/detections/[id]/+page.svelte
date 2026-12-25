@@ -237,6 +237,18 @@
 		}
 	}
 
+	/** Take back what was just done. If that doesn't work, it is said, and can be tried again. */
+	const takeBack = () => {
+		const undo = said?.undo;
+		return act(async (at) => {
+			try {
+				await undo?.();
+			} catch (err) {
+				say(at, { text: err instanceof ApiError ? err.message : 'That didn’t work. Try again.', undo });
+			}
+		});
+	};
+
 	/**
 	 * An answer was given (`review`) or taken back: the page is read again, and what stands in the
 	 * question's place now, the answer or the question, is brought before the reader.
@@ -652,7 +664,7 @@
 		{#if said}
 			<p class="notice" role="status">
 				<span>{said.text}</span>
-				{#if said.undo}<button class="btn btn-line sm" type="button" onclick={() => said?.undo?.()}><Icon name="undo" size={14} />Undo</button>{/if}
+				{#if said.undo}<button class="btn btn-line sm" type="button" disabled={busy} onclick={takeBack}><Icon name="undo" size={14} />Undo</button>{/if}
 				<button class="dismiss" type="button" onclick={() => (said = null)} aria-label="Dismiss"><Icon name="x" size={15} /></button>
 			</p>
 		{/if}

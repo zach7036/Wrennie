@@ -1018,3 +1018,78 @@ test('Insights, Seasons: every bird to listen for next opens a page, heard here 
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(fresh.common_name);
 	}
 });
+
+test('Journal: a day fetched while it was still going on is fetched again once it is over', async ({ page }) => {
+	// Yesterday's page left open overnight: the strip kept the day that ended as it had stood when the
+	// page was opened, and so did the day itself when it was turned to.
+	const station = await get(page, '/api/v2/station');
+	const day = (n: number) => new Date(Date.parse(`${station.local_date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+	const asked: string[] = [];
+	page.on('request', (r) => {
+		const found = /\/api\/v2\/days\/([\d-]+)$/.exec(new URL(r.url()).pathname);
+		if (found) asked.push(found[1]);
+	});
+	let today = day(0);
+	await page.route('**/api/v2/station', (route) => route.fulfill({ json: { ...station, local_date: today } }));
+	await page.clock.install();
+	await page.goto(`/journal/${day(-1)}`);
+	await settled(page);
+	expect(asked.filter((d) => d === day(0)), 'today is in the strip').toHaveLength(1);
+	expect(asked.filter((d) => d === day(-2))).toHaveLength(1);
+	today = day(1); // midnight has gone by, and the app asks the station how it is every five minutes
+	await page.clock.fastForward(5 * 60_000 + 1000);
+	await expect.poll(() => asked.filter((d) => d === day(0)).length, { message: 'the day that ended, once more' }).toBe(2);
+	// Turned to, it is as it ended; a day that was over already isn't asked for again.
+	await page.locator('.week').getByRole('link').filter({ hasText: String(Number(day(0).slice(8))) }).last().click();
+	await expect(page).toHaveURL(new RegExp(`/journal/${day(0)}$`));
+	await settled(page);
+	expect(asked.filter((d) => d === day(0))).toHaveLength(2);
+	expect(asked.filter((d) => d === day(-2))).toHaveLength(1);
+});
+
+test('Journal: the hour marked in today’s bars is the hour it is, however long the page has been open', async ({ page }) => {
+	const station = await get(page, '/api/v2/station');
+	const hour = (ms: number) => Number(new Intl.DateTimeFormat('en-US', { timeZone: station.timezone, hour: 'numeric', hourCycle: 'h23' }).format(ms));
+	const start = Date.now();
+	const later = start + 3 * 3_600_000;
+	await page.clock.setFixedTime(start);
+	await page.goto('/journal');
+	await settled(page);
+	// (Drawn faint: the hours still to come, with nothing in them.)
+	const today = page.locator('.week [aria-current="date"]');
+	await expect(today).toContainText('Today');
+	await expect(today.locator('i.future')).toHaveCount(23 - hour(start));
+	await page.clock.setFixedTime(later);
+	await page.keyboard.press('ArrowLeft');
+	await expect(page).toHaveURL(/\/journal\/[\d-]+$/);
+	await page.keyboard.press('ArrowRight');
+	await expect(page).toHaveURL(/\/journal$/);
+	await expect(today.locator('i.future')).toHaveCount(23 - hour(later));
+});
+
+test('Journal: “It’s right” that couldn’t be saved says so', async ({ page }) => {
+	const broken: string[] = [];
+	page.on('pageerror', (e) => broken.push(String(e)));
+	const today = (await get(page, '/api/v2/station')).local_date;
+	const lanes = (await get(page, `/api/v2/days/${today}`)).lanes as { species_id: number; visits: { start_utc_ms: number; clip_event_id: number | null; best_event_id: number }[] }[];
+	test.skip(!lanes.length, 'nothing heard yet today');
+	const visit = lanes[0].visits[0];
+	const event = await get(page, `/api/v2/events/${visit.clip_event_id ?? visit.best_event_id}`);
+	await page.route(`**/api/v2/events/${event.id}`, (route) => route.fulfill({ json: { ...event, status: 'confirmed' } }));
+	await page.route('**/api/v2/reviews', (route) => route.fulfill({ status: 404, json: { detail: 'That detection was deleted.' } }));
+	await page.goto(`/journal?bird=${lanes[0].species_id}&visit=${visit.start_utc_ms}`);
+	const dock = page.getByRole('region', { name: 'The visit you picked' });
+	await dock.getByRole('button', { name: 'It’s right' }).click();
+	await expect(dock.getByRole('alert')).toHaveText('That detection was deleted.');
+	await expect(dock.getByRole('button', { name: 'It’s right' })).toBeEnabled();
+	expect(broken).toEqual([]);
+});
+
+test('Links that lead nowhere say so, and an old day says in which year listening began', async ({ page }) => {
+	await page.goto('/birds/robin');
+	await expect(page.getByRole('heading', { name: 'We don’t know that bird' })).toBeVisible();
+	const station = await get(page, '/api/v2/station');
+	test.skip(station.first_listening_date.slice(0, 4) === station.local_date.slice(0, 4), 'this station began this year');
+	await page.goto('/journal/1999-01-01');
+	await expect(page.getByText(/^Listening began on /)).toContainText(`, ${station.first_listening_date.slice(0, 4)}.`);
+});

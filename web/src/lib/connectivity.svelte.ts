@@ -13,6 +13,7 @@
  */
 
 import { updated } from '$app/state';
+import { isGateway } from './gateway';
 
 /** How often to ask a station that isn't answering whether it's there again. */
 const KNOCK_EVERY_MS = 5000;
@@ -63,8 +64,7 @@ class Connectivity {
 	async knock(): Promise<boolean> {
 		try {
 			const res = await fetch('/api/v2/health', { cache: 'no-store', headers: { Accept: 'application/json' } });
-			// A gateway's "nothing behind me" is something else answering in the station's place.
-			if (res.status >= 502 && res.status <= 504) return false;
+			if (isGateway(res)) return false;
 		} catch {
 			return false;
 		}

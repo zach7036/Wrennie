@@ -1,6 +1,7 @@
 /** Typed client for the engine's /api/v2. Shapes mirror engine/src/wrennie/store/queries.py. */
 
 import { connectivity } from './connectivity.svelte';
+import { isGateway } from './gateway';
 
 export interface Clip {
 	url: string;
@@ -1777,6 +1778,10 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 		if (e instanceof DOMException && e.name === 'AbortError') throw e;
 		// No answer at all (a browser calls it "Failed to fetch"): say what that means, and let the
 		// app's banner say it too and watch for the station answering again.
+		connectivity.unanswered();
+		throw new NoAnswer();
+	}
+	if (isGateway(res)) {
 		connectivity.unanswered();
 		throw new NoAnswer();
 	}

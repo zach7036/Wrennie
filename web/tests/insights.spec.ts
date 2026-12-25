@@ -224,3 +224,24 @@ test('Research: the numbers, a page each, and one view of every page', async ({ 
 	// The chart's title is what it measures, never a "Loading…" left behind.
 	await expect(page.locator('.chart-panel h2')).not.toHaveText(/Loading/);
 });
+
+test('Station accuracy: the hours the station missed are told on the reader’s clock', async ({ page }) => {
+	const topic = await get(page, '/api/v2/insights/station');
+	const gaps = [
+		{ from: '2026-10-12 13:00', to: '2026-10-12 18:00', hours: 5 },
+		{ from: '2026-10-08 22:00', to: '2026-10-09 00:00', hours: 2 }
+	];
+	await page.route('**/api/v2/insights/station', (route) => route.fulfill({ json: { ...topic, listening: { ...topic.listening, gaps } } }));
+	await page.goto('/insights/station');
+	await expect(page.locator('.gaps li > span:first-child')).toHaveText(['Monday, October 12, 1:00 PM to 6:00 PM', 'Thursday, October 8, 10:00 PM to Oct 9 12:00 AM']);
+});
+
+test('Reports: the birds left out of the table are said to be heard on a day, never on less', async ({ page }) => {
+	const report = await get(page, '/api/v2/insights/reports?period=week');
+	test.skip(!report.birds.length, 'nothing was heard that week');
+	const birds = [...report.birds.slice(0, 3)];
+	birds[birds.length - 1] = { ...birds[birds.length - 1], days: 1 };
+	await page.route('**/api/v2/insights/reports?*', (route) => route.fulfill({ json: { ...report, birds, birds_total: birds.length + 2 } }));
+	await page.goto('/insights/reports');
+	await expect(page.getByText(/^And 2 more birds, /)).toHaveText('And 2 more birds, each heard on 1 day.');
+});

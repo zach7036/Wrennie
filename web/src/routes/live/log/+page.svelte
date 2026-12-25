@@ -21,6 +21,8 @@
 	import { station } from '$lib/station.svelte';
 
 	const PAGE = 60;
+	/** How many lines stay on a page that is left open: past this the oldest go, and "Show earlier detections" brings them back. */
+	const MOST = 600;
 	type Which = 'all' | 'counted' | 'held';
 	const WHICH: { value: Which; label: string }[] = [
 		{ value: 'all', label: 'Everything' },
@@ -40,6 +42,8 @@
 	let error = $state<string | null>(null);
 	let rules = $state<StationSettings['detection'] | null>(null);
 	let asked = 0;
+	/** How many lines there is room for: more than the usual once more have been asked for. */
+	let room = MOST;
 
 	const query = (w: Which) => ({ counted: w === 'counted' || undefined, held: w === 'held' || undefined });
 	const newestFirst = (list: BirdEvent[]) => [...list].sort((a, b) => b.start_utc_ms - a.start_utc_ms || b.id - a.id);
@@ -51,13 +55,20 @@
 		try {
 			const got = await api.events({ limit: PAGE, ...query(w) });
 			if (mine !== asked || w !== which) return;
-			if (fresh) {
+			const seen = new Set(got.items.map((e) => e.id));
+			// (Where the newest page doesn't reach what is shown, as after a night asleep, the list starts
+			// again from it: what was heard in between would be missing from it otherwise, unsaid.)
+			if (fresh || !items.some((e) => seen.has(e.id))) {
 				items = got.items;
 				next = got.next_before_id && got.next_before_ms ? { ms: got.next_before_ms, id: got.next_before_id } : null;
+				room = MOST;
 			} else {
 				// What was already shown stays (with whatever has changed about it), under what is new.
-				const seen = new Map(got.items.map((e) => [e.id, e]));
 				items = newestFirst([...got.items, ...items.filter((e) => !seen.has(e.id))]);
+				if (items.length > room && !loading) {
+					items = items.slice(0, room);
+					next = { ms: items[room - 1].start_utc_ms, id: items[room - 1].id };
+				}
 			}
 			error = null;
 		} catch (e) {
@@ -71,11 +82,13 @@
 		if (!next || loading) return;
 		loading = true;
 		const w = which;
+		const from = next;
 		try {
-			const got = await api.events({ limit: PAGE, before_ms: next.ms, before_id: next.id, ...query(w) });
-			if (w !== which) return;
+			const got = await api.events({ limit: PAGE, before_ms: from.ms, before_id: from.id, ...query(w) });
+			if (w !== which || next !== from) return;
 			const seen = new Set(items.map((e) => e.id));
 			items = [...items, ...got.items.filter((e) => !seen.has(e.id))];
+			room = Math.max(room, items.length);
 			next = got.next_before_id && got.next_before_ms ? { ms: got.next_before_ms, id: got.next_before_id } : null;
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);

@@ -8,7 +8,7 @@
 	import Meter from '$components/Meter.svelte';
 	import PlayButton from '$components/PlayButton.svelte';
 	import { choices } from '$lib/address.svelte';
-	import { api, requestId, type BirdEvent, type DayJournal, type OtherSound, type SoundHour, type Visit } from '$lib/api';
+	import { api, ApiError, requestId, type BirdEvent, type DayJournal, type OtherSound, type SoundHour, type Visit } from '$lib/api';
 	import { auth } from '$lib/auth.svelte';
 	import { confidenceWord, dayWord, fixed, fold, hourLabel, localMinutes, longDate, number, plural, shiftDate, time, timeSeconds } from '$lib/format';
 	import { hourSpan } from '$lib/tip';
@@ -40,6 +40,8 @@
 	const selected = $derived(birdId && visitStart ? { species_id: birdId, start: visitStart } : null);
 	let detail = $state<BirdEvent | null>(null);
 	let confirming = $state(false);
+	/** "It's right" couldn't be saved: of which detection, and why. */
+	let unsaid = $state<{ id: number; text: string } | null>(null);
 	let picker = $state<HTMLInputElement | null>(null);
 	let scroller = $state<HTMLDivElement | null>(null);
 	let strip = $state<HTMLElement | null>(null);
@@ -62,6 +64,8 @@
 	const day = $derived(date ? (days[date] ?? null) : null);
 
 	const asking = new Set<string>();
+	/** The days fetched while they were still going on: over since, they are fetched once more. */
+	const unfinished = new Set<string>();
 
 	// "Other sounds": the hour of one kind of sound that was pressed, and what the station kept of it.
 	const soundLabel = $derived(chosen.value.sound);
@@ -102,9 +106,12 @@
 	async function load(d: string) {
 		if (asking.has(d)) return;
 		asking.add(d);
+		const going = d === today;
 		try {
 			const v = await api.day(d);
 			days = { ...days, [d]: v };
+			if (going) unfinished.add(d);
+			else unfinished.delete(d);
 			if (d === date) error = null;
 		} catch (e) {
 			if (d === date && !days[d]) error = e instanceof Error ? e.message : String(e);
@@ -137,7 +144,7 @@
 			error = null;
 			endDay();
 			// (A day of this week is here already; today may have moved on since it was fetched.)
-			if (!days[d] || d === today) void load(d);
+			if (!days[d] || d === today || unfinished.has(d)) void load(d);
 			else if (!hourly[d]) void loadHours(d);
 		});
 	});
@@ -251,7 +258,10 @@
 		const chosen = date;
 		if (!last) return;
 		untrack(() => {
-			for (const d of dates) if (d !== chosen && d <= last && (!first || d >= first) && !days[d]) void load(d);
+			for (const d of dates) {
+				if (d > last || (first && d < first)) continue;
+				if (unfinished.has(d) ? d !== last : d !== chosen && !days[d]) void load(d);
+			}
 		});
 	});
 
@@ -283,7 +293,8 @@
 			};
 		})
 	);
-	const hourNow = $derived(today ? Math.floor(localMinutes(Date.now(), tz) / 60) : -1);
+	// (Worked out again whenever the day is fetched again, as it is with every bird heard.)
+	const hourNow = $derived(today && days[today] ? Math.floor(localMinutes(Date.now(), tz) / 60) : -1);
 
 	const weekBefore = $derived.by(() => {
 		if (!date || !weekStart || (firstDate && weekStart <= firstDate)) return null;
@@ -586,9 +597,12 @@
 		const event = shownEvent;
 		if (!event) return;
 		confirming = true;
+		unsaid = null;
 		try {
 			const r = await api.review(event.id, 'yes', requestId());
 			event.status = r.status as BirdEvent['status'];
+		} catch (e) {
+			unsaid = { id: event.id, text: e instanceof ApiError ? e.message : 'That didn’t work. Try again.' };
 		} finally {
 			confirming = false;
 		}
@@ -801,7 +815,7 @@
 		<h2 class="section-title">{firstDate && date && date < firstDate ? 'The station wasn’t listening yet' : 'A silent day'}</h2>
 		<p>
 			{#if firstDate && date && date < firstDate}
-				Listening began on {longDate(firstDate)}.
+				Listening began on {longDate(firstDate)}{today && firstDate.slice(0, 4) !== today.slice(0, 4) ? `, ${firstDate.slice(0, 4)}` : ''}.
 			{:else if date === today}
 				Nothing heard yet today. Birds appear here the moment they’re heard.
 			{:else}
@@ -996,6 +1010,7 @@
 					</a>
 					<button class="dock-close" type="button" onclick={putAway} aria-label="Put this away" title="Put this away (Esc)"><Icon name="x" size={16} /></button>
 				</div>
+				{#if unsaid && unsaid.id === shownEvent?.id}<p class="dets-note" role="alert">{unsaid.text}</p>{/if}
 				{#if visitOpen}
 					<div id="visit-detections">
 						{#if visitEvents === null}
