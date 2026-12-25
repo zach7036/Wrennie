@@ -43,19 +43,18 @@ npm run build      # writes build/, which `wrennie serve` and `wrennie up` pick 
 | `src/routes/display/` | Display mode: the station on a wall, with nothing of the app around it: the bird last heard, large, and the day's birds in a band along the foot |
 | `src/lib/csv.ts` | A spreadsheet (CSV) made in the browser from what a page shows: quoting, timestamps on the station's clock, the download |
 | `src/lib/components/ComingOver.svelte` | Coming from BirdNET-Pi, in the setup wizard and in Settings → Advanced: the ways in (a BirdNET-Pi on the same computer, its backup file, its files one at a time), with `HistoryImport` for what is being brought in and `MovingOver` for its settings, looked through before any is taken |
-| `src/routes/+page.svelte` | Today: the date line, the headline and one sentence; the latest bird beside live activity; "The day so far" with one chart of the last 24 hours; "Worth a look"; "Heard today" as one table, shown as a list or a heatmap |
-| `src/lib/components/LastDayChart.svelte` | Today's chart of the last 24 hours: a thin bar for each quarter hour up to now, yesterday's paler than today's, the nights shaded and the sun's rising and setting marked; read by pointing or with the arrow keys, with a table for a screen reader |
-| `src/lib/components/LastDaySpark.svelte` | One bird's last 24 hours in the width of a table cell, in each line of "Heard today" |
+| `src/routes/+page.svelte` | Today: the date line, the headline and one sentence; the day's news on pills; the latest bird beside live activity; "The day so far" with one chart of the day; "Heard today" as one table, shown as a list or a heatmap |
+| `src/lib/components/DayChart.svelte` | Today's chart of the day, midnight to midnight: a thin bar for each quarter hour (each half hour on a phone), a line where now is, the nights shaded and the sun's rising and setting marked; read by pointing or with the arrow keys, with a table for a screen reader |
+| `src/lib/components/DaySpark.svelte` | One bird's day, midnight to midnight, in the width of a table cell, in each line of "Heard today" |
 | `src/lib/components/HourGrid.svelte` | "Heard today" as a heatmap: a table of birds by the day's hours, the count in every square |
 | `src/routes/journal/` | The Journal: the days of the chosen day's week, the day's story with "Play the day", and the day hour by hour, a line for each bird and a bar for each visit. A picked visit plays in the player at the foot and comes up in a slim bar under the chart, where it opens to each of its detections; the day's other sounds are last |
-| `src/lib/components/HourBars.svelte` | A day's hours as small bars: each day of the Journal's week, each of a day's other sounds, and in "Heard today" a bird's hours from midnight where its last 24 hours aren't known |
+| `src/lib/components/HourBars.svelte` | A day's hours as small bars: each day of the Journal's week, each of a day's other sounds, and in "Heard today" a bird's hours from midnight where its quarter hours aren't known |
 | `src/routes/detections/` | A detection's own page: what was heard and when, what can be done with it at the top (a note, download, share, pin), the question about it in a card, the recording's picture, the visit it belongs to, the facts, the answers and notes, and deleting last and apart |
 | `src/routes/recordings/` | Recordings: a list narrowed with pills and a line of filters, each line playable and opening to its picture and what can be done with that one; a bar at the foot of the window when lines are checked; By bird and By day. `deleted/` is Recently deleted: what waits thirty days, to put back or remove for good |
 | `src/lib/components/DeleteChoice.svelte` | Asking what to delete, on Recordings and on a detection's page: the detection with its recording, or only the recording. Either waits thirty days in Recently deleted |
-| `src/lib/components/insights/Finding.svelte` | One finding, read from the top: the finding as a sentence, the plain words under it, its chart or photo (`FindingFigure`) and a recording to hear, then how sure it is, with "How we know" opening in place. The same finding is drawn large as a page's lead, as a card, or as a line in a list |
-| `src/lib/components/insights/InsightsTabs.svelte` | The tabs across the top of every Insights page (`routes/insights/+layout.svelte`): the overview, each topic, Reports and Explore the data. The list of them is `INSIGHTS_PAGES` in `src/lib/insights.ts` |
-| `src/lib/components/insights/TopicLead.svelte` | What a topic's page leads with: its strongest finding, large, with what else it has found beside it |
-| `src/routes/insights/+page.svelte` | The overview: the week's strongest finding first and largest, the next two side by side under it, the rest smaller, then where each topic stands. `src/routes/insights/news/` leads here |
+| `src/lib/components/insights/InsightsTabs.svelte` | The tabs across the top of every Insights page (`routes/insights/+layout.svelte`): This week, Seasons, Daily song, Year & records and Reports, then the way into Research. The lists are `INSIGHTS_TABS` and `RESEARCH_PAGES` in `src/lib/insights.ts` |
+| `src/lib/components/insights/TopicHeader.svelte` | The top of an Insights page, under the tabs: its name, one line saying what it answers, and anything that acts on the whole page |
+| `src/routes/insights/+page.svelte` | This week: the week's strongest finding first and largest, with up to three more under it, each a sentence with a link to the page that has the rest. `src/routes/insights/news/` leads here |
 | `src/lib/connectivity.svelte.ts` | Whether the station is answering: the banner when it isn't, the knock that finds it back, and the new version waiting |
 | `src/lib/components/Logo.svelte` | The mark (the wren, in the color of the words around it), with the name beside it in `Wordmark.svelte`; the same bird is `static/favicon.svg` and, cream on a forest tile, the app icons in `static/icons` |
 | `src/lib/note.ts` | Reads a station's note (plain text with a little Markdown) into parts that `Note.svelte` draws; never HTML |
@@ -63,11 +62,18 @@ npm run build      # writes build/, which `wrennie serve` and `wrennie up` pick 
 
 ## Screen tests
 
-With a station running (the demo: `uv run wrennie demo --data ../.data/demo` then `wrennie serve`):
+With the web app built and a demo station running. From `engine/`, in a terminal of its own:
 
 ```bash
-PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci   # no browser download: tests use the one you have
-WRENNIE_BROWSER=msedge npm run test:e2e      # or chrome
+uv run wrennie demo --data ../.data/screens --days 120 --no-photos
+uv run wrennie serve --data ../.data/screens
+```
+
+Then, from `web/`:
+
+```bash
+npm run test:e2e                          # in Chrome, as you have it: no browser is downloaded
+WRENNIE_BROWSER=msedge npm run test:e2e   # or in Edge
 ```
 
 Every screen (the setup wizard's too) at 1440 px, in dark mode and at 375 px: nothing runs off the side, nothing errors in

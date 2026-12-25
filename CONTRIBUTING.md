@@ -16,8 +16,11 @@ it is built and why. Before you send a change:
 
 ```bash
 cd engine && uv run ruff check src tests scripts && uv run ruff format --check src tests scripts && uv run pytest
-cd ../web && npm run check && npm run build && npx playwright test
+cd ../web && npm run check && npm run build
 ```
+
+If you changed what is on a screen, run the [screen tests](web/README.md#screen-tests) too: they need
+Chrome, and a demo station running.
 
 - A fix comes with a test that fails without it.
 - Words on the screen are short, plain and in American spelling. Say what is measured and what is a

@@ -9,18 +9,18 @@ does with what it hears.
 USB mic · RTSP camera · network mic
           │ raw PCM
           ▼
-┌─────────────────── wrennie-engine ───────────────────┐
+┌───────────────────── listening ──────────────────────┐
 │ capture ─► ring buffer (minutes of audio per source)│
 │   ─► sliding windows ─► model runtime (LiteRT)      │
 │   ─► event builder (merge windows into one event)   │
-│   ─► filters: range · privacy · noise · rules       │
+│   ─► filters: range · privacy · rules               │
 │   ─► calibration ─► counted, asked or set aside     │
 │   ─► SQLite (WAL) + Opus clips ─► outbox            │
-│   ─► event stream (local socket)                    │
+│   ─► a bell for the app's live feed                 │
 └─────────────────────────────────────────────────────┘
           │                         │
           ▼                         ▼
-┌──── wrennie-web ────┐     ┌──── outbox worker ────┐
+┌────── the app ──────┐     ┌──── outbox worker ────┐
 │ REST /api/v2       │     │ BirdWeather · MQTT/HA │
 │ SSE  /api/v2/stream│     │ push · Apprise · hooks│
 │ static web app     │     └───────────────────────┘
@@ -30,23 +30,26 @@ USB mic · RTSP camera · network mic
 Installable web app — phone · desktop · TV · e-ink
 ```
 
-Two supervised services instead of today’s twelve: **wrennie-engine** (capture, analysis, storage)
-and **wrennie-web** (API, live events, the app). If the web side crashes, recording never stops.
+One service instead of BirdNET-Pi’s dozen: `wrennie.service` runs `wrennie up`, which is all of this in
+one process (capture and analysis, storage, the API, live events, the app and the background jobs), and
+systemd starts it again if it stops. Listening that ends by itself is started again within that process
+(see "Nothing ends the listening" below). For work on Wrennie, `wrennie run` only listens and
+`wrennie serve` only serves the app.
 
 ## Stack
 
 | Layer | Choice | Why |
 |---|---|---|
-| Engine and API | Python 3.12+, FastAPI, uvicorn | The machine-learning ecosystem (calibration, embeddings, small custom classifiers) is Python-native; inference itself runs in native code, so speed is fine on a Pi |
+| Engine and API | Python 3.11+, FastAPI, uvicorn | The machine-learning ecosystem (calibration, embeddings, small custom classifiers) is Python-native; inference itself runs in native code, so speed is fine on a Pi |
 | Model runtime | LiteRT (TFLite), which BirdNET+ V3.0 ships as; ONNX Runtime or OpenVINO later for models that need them | Proven on a Pi, arm64 wheels exist, and one runtime keeps installs small |
 | Data | SQLite in WAL mode, numbered migrations, rollup tables | Zero administration, fast, safe for many years of data |
 | Web app | SvelteKit (static build) + TypeScript + design tokens | Small and fast on phones; the Pi serves only JSON and files |
-| Charts and audio | Custom SVG, uPlot for long time series, Web Audio for playback | Light, themeable, accessible |
-| Packaging | Pinned lockfile (uv), signed release bundles, SD-card image, Docker image | Reproducible installs, no dependency drift |
+| Charts and audio | Custom SVG and canvas, Web Audio for playback | Light, themeable, accessible |
+| Packaging | Pinned lockfile (uv), signed release bundles. (No SD-card image and no Docker image yet) | Reproducible installs, no dependency drift |
 
 ## The engine
 
-**Capture.** Each source is a child process that emits raw PCM: `arecord` or PipeWire for local
+**Capture.** Each source is a child process that emits raw PCM: `arecord` (ALSA) for local
 microphones, `ffmpeg` for RTSP and network microphones (the system's, or the one the `ffmpeg` extra
 brings on a computer without it). HTTP streams reconnect by themselves, any stream that stalls for 15
 seconds is restarted, and a stream's known delay (a BirdNET-Pi's Icecast stream runs a few seconds
@@ -95,7 +98,7 @@ row per 3-second chunk; visits group events further for the UI.
   nowhere within about 1,500 miles of the station (`likely.NEAR_KM`, 2,400 km) in *any* week of
   the year is **not listened for** at all (`settings.detection.leave_out_absent`, on as a
   station comes; `likely.absent`): no detection, no recording, nothing set aside. V3.0 names
-  some twelve thousand birds from all the world, and most of what a station set aside was a bird
+  nearly ten thousand birds from all the world, and most of what a station set aside was a bird
   of another continent, named in the wind or in another bird (in eight days, one station in North
   America set aside 1,034 recordings of 299 birds, a Tawny Owl, a Common Quail and an Australian
   Boobook among the commonest). Those aren't worth filing, but a bird from a few states away
@@ -116,9 +119,12 @@ row per 3-second chunk; visits group events further for the UI.
   everything heard before is gone through again a bird at a time (`likely.look_again`, the
   `likely` job): history brought over from BirdNET-Pi Enhanced included. Raising the first line
   leaves the birds on the list there; lowering it counts what waited between the two.
-- *Privacy gate.* When human speech is detected, the surrounding audio is discarded and never stored or
-  uploaded. The speech classifier is separate from the species model, so it works with any model.
-- *Noise gate* for wind, rain and clipping, reported as station health.
+- *Privacy gate* (on as a station comes; Settings → Detection → "Leave out recordings with voices").
+  BirdNET itself scores people's voices beside the birds (`models.base.HUMAN_CLASSES`). A window where one
+  scores `detection.privacy_threshold` (0.1) or more, and the window either side of it, gives no
+  detection and no recording, and a recording made near it is cut short of it. It is as good as BirdNET's
+  ear for voices: a faint one can be missed. Turned off, voices are left out of nothing. It says nothing
+  of Live, which plays the microphone as it is.
 - *Rules*, one per bird (`species_prefs`): **never** counted; **always** counted, however unlikely it is here
   (always listened for, never set aside, never made to wait); or one of the birds the station listens **only** for (with any such bird, every other is
   ignored, and "never" still wins). A bird can also be counted from a score of its own in place of
@@ -257,7 +263,7 @@ bird among its answers), the list has it near the top, and its page says so.
 Settings → Detection). Review asks about the doubtful detections, so the share of its answers that
 are "yes" can't say how often the station is right. Each night the station picks a few of the
 detections it counted the day before, each as likely as any other among those with a recording and
-no answer, and asks about them at the end of a round (two at most, and none older than two weeks).
+no answer, and asks about them at the end of a round (five at most, and none older than two weeks).
 From twenty answers, Insights gives the share that were right with its likely range (see
 [INSIGHTS.md](INSIGHTS.md)).
 
@@ -444,7 +450,7 @@ Reviewed false positives are excluded through one shared query layer, so every p
 ## API and live updates
 
 - **REST** under `/api/v2`, described by an OpenAPI document generated from the code, with a typed
-  client generated for the web app. One error envelope, cursor pagination everywhere. The routes live
+  client for the web app written by hand beside it (`web/src/lib/api.ts`). One error envelope, cursor pagination everywhere. The routes live
   in `engine/src/wrennie/api/routes/`, one module per part of the app, sharing an `AppContext` (the
   station's settings, the clock, a small pool of database connections, the Insights caches).
 - **Server-sent events** at `/api/v2/stream`, resuming via `Last-Event-ID`; today they carry
@@ -986,8 +992,8 @@ looked through first.
   visit is linked (the clearest plays), the very one someone locked or crowned pinned; an answer
   given on BirdNET-Pi decides that recording alone, keeping its note and its date; a bird a person
   named there is their own identification; a bird the station's model names otherwise comes under
-  its name, and two it counts as one are read as the one bird (`lined_up` in
-  `importers/renamed.py`; V3.0's table is `models/birdnet3_names.json`), as BirdNET-Pi's lists of
+  its name, and two it counts as one are read as the one bird (`models/birdnet3.py`,
+  from the table `models/birdnet3_names.json`), as BirdNET-Pi's lists of
   birds do in the settings review; sounds that aren't birds never count as birds. Done again, it adds only
   what is new (a visit heard since grows, a chunk deleted here stays deleted), and leaves alone what
   was changed here since: a note isn't brought twice, and a bird's favorite and alerts come the
@@ -1206,8 +1212,8 @@ For whoever runs the station, from the Station page (`routes/tools.py`). Nothing
   `#software`). Under them the settings are a list on the left, a line for each settings page
   saying what is set there (`SettingsList.svelte`); on the right, for whoever runs the station,
   restarting and shutting down stand apart from everything else and ask first, above what stays
-  private and what leaves the station, and the way to display mode. "Run a check-up", "Logs" and
-  "Compare the models" are at the top of the page, and the credits at its foot.
+  private and what leaves the station, and the way to display mode. "Run a check-up" and "Logs"
+  are at the top of the page, and the credits at its foot.
 - **The settings pages** share one frame (`routes/station/settings/+layout.svelte`): a trail
   (Station › Settings › the page), the page's name with one line about it, and on a wide screen the
   list of pages down the side, so moving between them needs no going back. Settings itself is that
@@ -1283,7 +1289,7 @@ jump in the wall clock replans every job.
 | `backup` | 03:15 | The nightly backup (weekly on Sundays); see Storage, retention and backups |
 | `tidy` | 04:00 | Thins old recordings when tidying is on, and applies the limit for each bird when one is set |
 | `trash` | 04:10 | Removes for good what was deleted more than thirty days ago, converted copies nobody used for two weeks, recordings of other sounds older than 30 days, and notes of other sounds older than 400 days |
-| `spot_checks` | 00:20, and 3 seconds after they're turned on | Picks yesterday's spot checks, when the station asks about everything and is set to pick them (see Standing and calibration) |
+| `spot_checks` | 00:20, and 3 seconds after they're turned on | Picks yesterday's spot checks, when the station is set to pick any (see Standing and calibration) |
 | `sound_check` | Hourly, 3 seconds after an answer or when asked, on a thread of its own | Has the recordings nobody has checked yet listened to again in a process of its own, and works the labels out from what was heard and answered (see The sound check). Does nothing while the check is off |
 | `sound_alikes` | 00:40 | Looks through the last year for birds BirdNET may be naming in place of another (see Standing and calibration) |
 | `space` | Every 5 minutes | Looks at the free space; when it is short and the station is set to thin old recordings, makes room now |
@@ -1423,8 +1429,9 @@ comes: a photo of each bird, and the weather at its place. Each has its switch.)
   (heard on 3 days or fewer in all; alerts wait until the station has a month of days behind it),
   *unusual here this week*, each bird's *first of the day*, and *repeats*. "Back" and "rare" are the
   station's own (`settings.counting`). *Unusual here* asks BirdNET's location model: a bird it gives
-  under 2% in every week of the year, or under 5% this week and under a quarter of its own best
-  week; the lines BirdNET-Pi Enhanced drew. Only counted, live detections are news: imported
+  under 10 (on its scale of 0 to 100) in every week of the year, or under 20 this week and under a
+  quarter of its own best week, and that hasn't been heard here on more than ten days around this time
+  of year (`news.unusual_here`). Only counted, live detections are news: imported
   history never alerts.
 - **Who hears what.** Each target hears only what is news (new, rare and returning birds); or
   news and each bird's first visit of the day; or every visit; or no birds, only the summary or
@@ -1494,8 +1501,9 @@ comes: a photo of each bird, and the weather at its place. Each has its switch.)
 (`wrennie/weather.py`), and the row remembers which gave what.
 
 - **Open-Meteo** (on as a station comes, so the record starts with its first birds; asked for
-  nothing until the station has a place, nor, while it is being set up, until its owner has had
-  the switch in front of them; Settings → Station turns it off; a demo's weather is
+  nothing until the station has a place, nor, when the place is given while it is being set up, until
+  its owner has had the switch in front of them; a station installed beside a BirdNET-Pi has its place
+  from there, and asks from the start; Settings → Station turns it off; a demo's weather is
   made up, so a demo asks for none; a station that comes from a BirdNET-Pi has it on whatever
   `WEATHER_ENABLED` said there, and the review of what came over says so, with where to turn it
   off): each hour, the last two days at the station's place,
@@ -1541,9 +1549,10 @@ and says what came back, or what is wrong, in plain words, and keeps nothing.
   doesn't write request addresses to its logs.
 - **An audit log** records sign-ins (and failed ones), people, links, tokens and settings changes.
 - Services run as a dedicated unprivileged user with systemd hardening. The few things only root
-  can do go through two small helpers that systemd starts as root when the app leaves a request:
-  the updater, and `wrennie/power.py` (restart Wrennie, restart or shut down the computer, set a
-  clock that isn't kept right). Each does only what it lists. Neither trusts what it finds in the
+  can do go through three small helpers that systemd starts as root when the app leaves a request:
+  the updater, `wrennie/power.py` (restart Wrennie, restart or shut down the computer, set a
+  clock that isn't kept right) and `wrennie/switch.py` (take the place of a BirdNET-Pi on the same
+  computer, and give it back). Each does only what it lists. None trusts what it finds in the
   station's folder, which isn't root's: a request is read only when it is a small ordinary file, a
   status is put in place whole over whatever is there and never written through a link
   (`wrennie/asroot.py`), and an update request can name nothing but a version.
@@ -1755,9 +1764,12 @@ with a season of history (220,000 detections) answers every screen in 2–15 ms.
 
 - **No Pi needed day to day.** The engine accepts recorded audio files and network streams as sources,
   and a seeded demo database drives the app.
-- **Tests at every layer.** Golden-audio tests with pinned models, property tests for the event builder
-  and for time boundaries (midnight, daylight saving, the 48-week calendar), migration tests against
-  real snapshots, end-to-end browser tests against a seeded server, and screenshot tests of every
-  screen in light, dark and phone widths.
-- **CI as the reviewer.** Every pull request is linted and tested in every language, on arm64 as well
-  as x86, including a fresh install, an upgrade from the previous release and a forced rollback.
+- **Tests at every layer.** Golden-audio tests with pinned models; tests of the event builder, of time
+  boundaries (midnight, daylight saving, the 48-week calendar) and of databases from before a change;
+  and tests in a real browser of every screen, in light, dark and at a phone's width, against a demo
+  station.
+- **CI as the reviewer.** A pull request runs the checks of the parts it touches (`.github/workflows`):
+  the engine's, the web app's, the screens', and a fresh install and removal. An upgrade, a
+  forced rollback and an install on 64-bit ARM under emulation run on `main`, once a change to the
+  installer, the updater or the dependencies is merged, and weekly (`upgrade.yml`: it can also be
+  started by hand).

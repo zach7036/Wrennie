@@ -19,7 +19,7 @@ uv run wrennie demo --live --data ../.data/demo
 ```
 
 Then open <http://localhost:8390> for the app (build it first in `web/`) or
-<http://localhost:8390/api/docs> for the interactive API. `demo --live` feeds the real engine from a
+<http://localhost:8390/api/docs> for the interactive API (sign in to the app first). `demo --live` feeds the real engine from a
 simulated microphone; plain `wrennie demo` only creates the station, and `wrennie serve` opens it
 without listening.
 
@@ -45,7 +45,7 @@ fetches them, or on the station itself:
 
 ```bash
 uv run wrennie models            # what's here and what's missing
-uv run wrennie models install    # fetch the rest (41 MB, from a pinned copy, each file checked)
+uv run wrennie models install    # fetch the rest (about 200 MB, from their makers, each file checked)
 ```
 
 Until then `wrennie up` serves the app and reports what it's waiting for, and starts listening by
