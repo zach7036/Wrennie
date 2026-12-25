@@ -715,7 +715,7 @@ def test_a_history_that_cannot_be_read_leaves_wrennie_running(tmp_path):
     Wrennie stayed stopped."""
     if not (bash := shutil.which("bash")):
         pytest.skip("no bash here")
-    ended = INSTALLER[INSTALLER.index("PAUSED=0\nended() {") :]
+    ended = INSTALLER[INSTALLER.index("PAUSED=0 ") :]
     ended = ended[: ended.index("trap ended EXIT\n") + len("trap ended EXIT\n")]
     history = INSTALLER[
         INSTALLER.index("HISTORY_CAME=0\n") : INSTALLER.index("# BirdNET itself: downloaded now")
@@ -801,3 +801,34 @@ echo "$TOTAL $USED $FREE"
     total, used, free = map(int, done.stdout.split())
     here = shutil.disk_usage(tmp_path)
     assert abs(total - here.total / 1024**2) <= 1 and used <= total and free <= total
+
+
+def test_packages_that_cannot_be_fetched_are_said_and_leave_nothing_behind(tmp_path):
+    """With the internet gone for a minute, or the disk full, it ended with pip's own words and nothing of
+    what to do, and left the half of a release it had put on the disk (on a full disk, still full)."""
+    if not (bash := shutil.which("bash")) or sys.platform == "win32":
+        pytest.skip("needs a Linux shell")
+    ended = INSTALLER[
+        INSTALLER.index("PAUSED=0 ") : INSTALLER.index("# Where a release goes: a folder named")
+    ]
+    places = INSTALLER[
+        INSTALLER.index("place() {") : INSTALLER.index("# Whether Wrennie is here already, whole")
+    ]
+    fresh = INSTALLER[INSTALLER.index('    make_way\n    TARGET="$(place') :]
+    fresh = fresh[: fresh.index("  fi\n  REMOVER=")]
+    script = f"""set -euo pipefail
+ROOT=$PWD/opt WORK=$PWD/work VERSION=1.0.0 SAID_WHY=0 AGAIN="run this again"; export TARGET=$PWD/elsewhere
+mkdir -p "$ROOT/releases/0.9.0" "$WORK" "$TARGET"; ln -s "$ROOT/releases/0.9.0" "$ROOT/current"
+note() {{ :; }}; progress() {{ :; }}; fail() {{ SAID_WHY=1; echo "Stopped: $*"; exit 1; }}
+python3() {{ mkdir -p "$3/bin"; printf '#!/bin/sh\\nexit 1\\n' > "$3/bin/pip"; chmod 755 "$3/bin/pip"; }}
+{ended}{places}[[ -z ${{1:-}} ]] || exit 1
+{fresh}"""
+    done = subprocess.run([bash, "-c", script], cwd=tmp_path, capture_output=True, text=True)
+    assert done.returncode == 1 and "Stopped: Wrennie's Python packages couldn't be installed" in done.stdout
+    assert "then run this again." in done.stdout
+    left = tmp_path / "opt" / "releases"
+    assert [p.name for p in left.iterdir()] == ["0.9.0"]  # what runs is untouched, and nothing else is there
+    # Stopped before it had chosen a folder, it removes none (whatever TARGET means to whoever runs it).
+    shutil.rmtree(tmp_path / "opt")
+    subprocess.run([bash, "-c", script, "bash", "early"], cwd=tmp_path, capture_output=True)
+    assert (tmp_path / "elsewhere").is_dir() and (left / "0.9.0").is_dir()

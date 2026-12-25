@@ -838,10 +838,14 @@ if [[ ${#NEED_APT[@]} -gt 0 ]]; then printf '%s\n' "${NEED_APT[@]}" >> "$ROOT/ap
 WORK="$(mktemp -d)"
 # (Stopped by something nobody foresaw, it still says so to whatever is showing how it goes. And a
 # Wrennie it had stopped for a while listens again, however it ends.)
-PAUSED=0
+PAUSED=0 TARGET=""
 ended() {
   local status=$?
   rm -rf "$WORK"
+  # (Half a release takes hundreds of MB, on a disk that may be full because of it.)
+  if [[ $status != 0 && -n $TARGET && "$(readlink -f "$ROOT/current" 2>/dev/null || true)" != "$TARGET" ]]; then
+    rm -rf "${TARGET:?}"
+  fi
   if [[ $status != 0 && $PAUSED == 1 ]]; then systemctl start wrennie.service || true; fi
   if [[ $status != 0 && $status != 4 && $SAID_WHY == 0 ]]; then
     progress failed "" "The installer stopped before it was done. What it said last is in its log."
@@ -925,7 +929,8 @@ sys.exit(main(sys.argv[1:]))' "$WORK/engine" --bundle "$BUNDLE" --signature "$SI
     python3 -m venv "$TARGET/venv"
     note "fetching its Python packages: a few minutes, with nothing said meanwhile"
     # (pip keeps no copies of what it fetched: they would stay in root's home when Wrennie is removed.)
-    "$TARGET/venv/bin/pip" install -q --no-cache-dir --no-deps --require-hashes -r "$WORK/requirements.txt"
+    "$TARGET/venv/bin/pip" install -q --no-cache-dir --no-deps --require-hashes -r "$WORK/requirements.txt" \
+      || fail "Wrennie's Python packages couldn't be installed (why is said above). Check that this computer is online and has room on its disk, then $AGAIN."
     "$TARGET/venv/bin/pip" install -q --no-cache-dir --no-deps "$WORK"/wrennie_engine-*.whl
     cp -r "$WORK/web" "$TARGET/web"
     cp "$WORK/manifest.json" "$TARGET/manifest.json"
