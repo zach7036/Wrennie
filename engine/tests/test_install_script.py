@@ -858,3 +858,30 @@ called() {{ printf %s "$1"; }}
     now = json.loads(kept.read_text())
     assert (now["state"], now["step"], now["from"]) == ("running", "setup", "the page")
     assert kept.stat().st_mode & 0o777 == 0o640 and not kept.is_symlink()
+
+
+def test_installed_again_it_stays_where_it_is(tmp_path):
+    """A station installed with ``--data /mnt/disk/station``, and later the plain one line, as for any
+    update: a new, empty station was begun in the usual place and the service pointed at it, and its
+    history seemed gone."""
+    if not (bash := shutil.which("bash")):
+        pytest.skip("no bash here")
+    from wrennie import units
+
+    usual = INSTALLER[INSTALLER.index("ROOT=/opt/wrennie\n") : INSTALLER.index('BUNDLE=""')]
+    reads = INSTALLER[INSTALLER.index("says() {") : INSTALLER.index("while [[ $# -gt 0 ]]; do\n  case")]
+    script = f"""set -euo pipefail
+{usual}{reads.replace("/etc/systemd/system/", "")}echo "$ROOT $DATA $PORT"
+"""
+
+    def goes() -> str:
+        done = subprocess.run([bash, "-c", script], cwd=tmp_path, capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+        return done.stdout.strip()
+
+    assert goes() == "/opt/wrennie /var/lib/wrennie 8390"
+    where = {"root": "/srv/wrennie", "data": "/mnt/disk/station", "port": 8402, "user": "wrennie"}
+    units.install(tmp_path, run=None, **where)
+    assert goes() == "/srv/wrennie /mnt/disk/station 8402"
+    # (What is said now still counts for more: the options are read after this.)
+    assert INSTALLER.index(reads) < INSTALLER.index('--data) DATA="$2"; shift 2 ;;')

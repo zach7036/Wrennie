@@ -234,6 +234,13 @@ ask() {  # ask "question" -> 0 for yes
   [[ $answer =~ ^[Yy]$ ]]
 }
 
+# Where Wrennie is already, as its service says (the remover reads it the same way): installed again with
+# nothing said of that, it stays there. It would begin a new, empty station in the usual place otherwise.
+says() { sed -nE "/$1/{s//\\1/p;q;}" /etc/systemd/system/wrennie.service 2>/dev/null || true; }
+WAS="$(says '^Environment=WRENNIE_INSTALL_ROOT=([^ ]+).*')"; ROOT="${WAS:-$ROOT}"
+WAS="$(says '^ExecStart=.* --data ([^ ]+).*')"; DATA="${WAS:-$DATA}"
+WAS="$(says '^ExecStart=.* --port ([0-9]+).*')"; PORT="${WAS:-$PORT}"
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --bundle) BUNDLE="$2"; shift 2 ;;
