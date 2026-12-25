@@ -154,13 +154,14 @@ def clip(
     except recordings.Unavailable as exc:
         raise HTTPException(415, str(exc)) from exc
     headers = {"Cache-Control": "private, max-age=31536000, immutable"}
+    name = None
     if download:
         suffix = file.suffix or CODEC_SUFFIX.get(row["codec"], "")
         name = recordings.download_name(row, ctx.tz(), suffix)
         if pitch:
             name = name[: -len(suffix)] + "_lowered" + suffix if suffix else name + "_lowered"
-        headers["Content-Disposition"] = f'attachment; filename="{name}"'
-    return FileResponse(file, media_type=media_type, headers=headers)
+    # (Handed over by itself: a header holds a name in Japanese or in Russian only in another form.)
+    return FileResponse(file, media_type=media_type, headers=headers, filename=name)
 
 
 # -- one detection -------------------------------------------------------------------------------

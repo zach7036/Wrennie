@@ -8,6 +8,7 @@ import io
 import os
 import zipfile
 from pathlib import Path
+from urllib.parse import unquote
 
 import numpy as np
 import pytest
@@ -464,6 +465,22 @@ def test_lowering_the_pitch_keeps_the_speed():
         assert loud == pytest.approx(0.4 / np.sqrt(2), rel=0.2)  # about as loud as it was
     assert np.array_equal(lower_pitch(high, RATE, 0), high)
     assert len(lower_pitch(high[:100], RATE, -12)) == 100  # too short to work on: left as it is
+
+
+@pytest.mark.parametrize("name", ["スズメ", "Большая синица", "Sýkora modřinka"])
+def test_a_recording_is_downloaded_whatever_language_its_bird_is_named_in(yard, name):
+    """The file is named after the bird, and a header can't hold most of the world's letters as they are."""
+    y = yard
+    event = y.cardinals[1]
+    y.con.execute(
+        "UPDATE species SET common_name = ? WHERE id = (SELECT species_id FROM events WHERE id = ?)",
+        (name, event),
+    )
+    got = client_for(y, "viewer").get(f"/api/v2/clips/{event}", params={"download": True})
+    assert got.status_code == 200
+    form, _, said = got.headers["content-disposition"].partition("''")
+    assert form.lower() == "attachment; filename*=utf-8"
+    assert unquote(said) == f"{day(-1)}_061200_{name.replace(' ', '-')}_97.flac"
 
 
 def test_a_recording_in_other_forms(yard):
