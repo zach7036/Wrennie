@@ -1033,3 +1033,43 @@ def test_two_birds_with_one_name_heard_at_one_moment_both_come(repo, tmp_path):
         ("Cyanocitta cristata", ms(DAY, "08:00:00"), 1),
     ]
     assert import_birdnetpi(old, repo, TZ).events == 0 and len(events(repo)) == 3
+
+
+def test_a_recordings_number_given_to_another_takes_nothing_from_it(repo, data, tmp_path):
+    """The number of a recording that was deleted goes to the next one the station makes. What is
+    then said on BirdNET-Pi of the first one's detection leaves the new recording where it is."""
+    rows = [row(DAY, f"07:00:{s:02d}", *CARDINAL, 0.8 + s / 100) for s in (0, 3, 6)]
+    old = old_station(tmp_path / "birds.db", rows)
+    folder = tmp_path / "Extracted" / "By_Date" / DAY / "Northern_Cardinal"
+    folder.mkdir(parents=True)
+    (folder / rows[0][-1]).write_bytes(b"sound")
+    import_birdnetpi(old, repo, TZ, clips_root=tmp_path / "Extracted")
+    [cardinal] = events(repo)
+    recordings.delete_recordings(data, repo.con, [cardinal["id"]], user_id=None, now_ms=ms(DAY, "09:00:00"))
+    jay = repo.insert_event(
+        species_id=repo.ensure_species(*JAY),
+        source_id=repo.ensure_source("Yard", "alsa"),
+        model_id=cardinal["model_id"],
+        start_ms=ms(DAY, "10:00:00"),
+        end_ms=ms(DAY, "10:00:03"),
+        stamp=local_stamp(ms(DAY, "10:00:00"), zone(TZ)),
+        max_conf=0.9,
+        mean_conf=0.9,
+        hits=2,
+    )
+    repo.add_clip(
+        jay, "jay.opus", codec="opus", sample_rate=48000, duration_ms=6000, size_bytes=4, start_offset_ms=-900
+    )
+    con = sqlite3.connect(old)
+    con.execute(
+        "INSERT INTO detection_reviews (file_name, sci_name, com_name, date, time, status, reviewed_via) "
+        "VALUES (?, ?, ?, ?, '07:00:00', 'false_positive', 'guided_clip')",
+        (rows[0][-1], *CARDINAL, DAY),
+    )
+    con.commit()
+    con.close()
+    import_birdnetpi(old, repo, TZ, clips_root=tmp_path / "Extracted")
+    assert [e["hits"] for e in events(repo)] == [1, 2, 2]  # (the answer is about its own recording)
+    assert [tuple(c) for c in repo.con.execute("SELECT event_id, path, start_offset_ms FROM clips")] == [
+        (jay, "jay.opus", -900)
+    ]

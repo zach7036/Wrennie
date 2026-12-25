@@ -1289,10 +1289,10 @@ class _Run:
         )
         moved = [c.file for c in mine]
         marks = ",".join("?" * len(moved))
-        self.con.execute(
-            "UPDATE clips SET event_id = ? WHERE id IN (SELECT clip_id FROM legacy_detections "
+        self.con.execute(  # (the event's own: a deleted recording's number may be another's by now)
+            "UPDATE clips SET event_id = ? WHERE event_id = ? AND id IN (SELECT clip_id FROM legacy_detections "
             f"WHERE file_name IN ({marks}) AND clip_id IS NOT NULL)",
-            (new_id, *moved),
+            (new_id, event_id, *moved),
         )
         self.con.execute(
             f"UPDATE legacy_detections SET event_id = ? WHERE file_name IN ({marks})", (new_id, *moved)
@@ -1350,8 +1350,8 @@ class _Run:
             strong=self._strong(evidence),
         )
         self.con.executemany(
-            "UPDATE clips SET start_offset_ms = ? WHERE id = ?",
-            [(r[1] - self.old.lead_ms - start, r[3]) for r in rows if r[3] is not None],
+            "UPDATE clips SET start_offset_ms = ? WHERE id = ? AND event_id = ?",
+            [(r[1] - self.old.lead_ms - start, r[3], event_id) for r in rows if r[3] is not None],
         )
         return True
 
@@ -1677,8 +1677,8 @@ class _Run:
             if crowned:
                 self.report.pinned += bool(
                     self.con.execute(
-                        "UPDATE clips SET pinned = 1 WHERE pinned = 0 AND id > ? AND id = "
-                        "(SELECT clip_id FROM legacy_detections WHERE file_name = ?)",
+                        "UPDATE clips SET pinned = 1 WHERE pinned = 0 AND id > ? AND (id, event_id) = "
+                        "(SELECT clip_id, event_id FROM legacy_detections WHERE file_name = ?)",
                         (clips_after or 0, crowned),
                     ).rowcount
                 )
