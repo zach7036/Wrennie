@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import io
 import os
+import threading
+import time
 import zipfile
 from pathlib import Path
 
@@ -518,6 +520,43 @@ def _link_folder(link, target) -> None:
         import _winapi
 
         _winapi.CreateJunction(str(target), str(link))
+
+
+def test_a_recording_asked_for_twice_at_once_comes_whole_both_times(yard, monkeypatch):
+    y = yard
+    event = y.cardinals[1]
+    path, codec = y.con.execute("SELECT path, codec FROM clips WHERE event_id = ?", (event,)).fetchone()
+    source = y.data.clips / path
+    length = sf.info(str(source)).frames
+    first_half = threading.Event()
+
+    def slowly(file, samples, rate, **kw):  # the second comes while the first is half written
+        half = len(samples) // 2
+        with sf.SoundFile(file, "w", rate, 1, **kw) as out:
+            out.write(samples[:half])
+            if not first_half.is_set():
+                first_half.set()
+                time.sleep(0.3)
+            out.write(samples[half:])
+
+    monkeypatch.setattr(recordings.sf, "write", slowly)
+    got = []
+
+    def ask():
+        try:
+            file, _ = recordings.rendered(y.data, source, event, codec, fmt="wav")
+            got.append(sf.info(str(file)).frames)
+        except Exception as exc:
+            got.append(exc)
+
+    one, two = threading.Thread(target=ask), threading.Thread(target=ask)
+    one.start()
+    assert first_half.wait(5)
+    two.start()
+    one.join(10)
+    two.join(10)
+    assert got == [length, length]
+    assert [p.name for p in (y.data.cache / "clips").iterdir()] == [f"{event}.wav"]
 
 
 def test_a_birdnet_pi_recording_plays_however_it_was_kept(yard, tmp_path):
