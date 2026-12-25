@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import tarfile
+from pathlib import Path
 
 import pytest
 
@@ -494,3 +495,23 @@ def test_two_updates_never_run_at_once(tmp_path, installed):
     assert len(refused) == 1 and (installed.current / "web" / "index.html").is_file()
     # Once it is done, the next may.
     assert "already installed" in update.apply(good, None, layout=installed, system=machine.system())
+
+
+@needs_symlinks
+def test_a_release_is_on_the_card_before_it_is_switched_to(tmp_path, installed, monkeypatch):
+    """The system puts new files on the card in its own time, and a link sooner. Unplugged some seconds
+    after an update, a station came back with ``current`` at a release whose files were all empty."""
+    update.point_current(installed, installed.releases / "0.1.0")
+    good = bundle(tmp_path / "wrennie-0.2.0.tar.gz", "0.2.0")
+    (tmp_path / "wrennie-0.2.0.tar.gz.sig").write_text("sig")
+    put = []
+
+    def sync():
+        whole = (installed.releases / "0.2.0" / "manifest.json").is_file()
+        put.append((installed.current.resolve().name, whole))
+
+    monkeypatch.setattr(update.os, "sync", sync)
+    update.apply(good, None, layout=installed, system=Machine("0.2.0").system())
+    assert put == [("0.1.0", True)] and installed.current.resolve().name == "0.2.0"
+    installer = (Path(__file__).resolve().parents[2] / "deploy" / "install.sh").read_text(encoding="utf-8")
+    assert installer.index("\nsync  # ") < installer.index('\nln -sfn "$TARGET" "$ROOT/current.new"')

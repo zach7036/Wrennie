@@ -232,7 +232,11 @@ def _keep_remover(layout: Layout, target: Path) -> None:
 
 
 def point_current(layout: Layout, target: Path) -> None:
-    """Switch ``current`` to ``target`` in one step (a new link renamed over the old)."""
+    """Switch ``current`` to ``target`` in one step (a new link renamed over the old). What it is to
+    point at is put on the card first: left to the system, that takes half a minute, and with the
+    power gone meanwhile the link was there and every file of the release was empty."""
+    if hasattr(os, "sync"):
+        os.sync()
     temp = layout.root / ".current-new"
     if temp.is_symlink() or temp.exists():
         temp.unlink()

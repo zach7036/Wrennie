@@ -942,6 +942,7 @@ else
   cp -r "$SOURCE/web/build" "$TARGET/web"
   REMOVER="$SOURCE/deploy/uninstall.sh"
 fi
+sync  # (its files are on the card before anything points at them: the power may go)
 ln -sfn "$TARGET" "$ROOT/current.new" && mv -T "$ROOT/current.new" "$ROOT/current"
 # The remover comes with the release, and is kept beside the releases, where an update leaves it.
 [[ -f $REMOVER ]] || REMOVER="$HERE/uninstall.sh"
