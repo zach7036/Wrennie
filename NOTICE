@@ -8,9 +8,11 @@ using it in a business or a paid product or service) needs its owner's permissio
 
 Required Notice: Copyright 2026 Zach Waddle (https://zach7036.github.io/wrennie/)
 
-Wrennie works with the material below, which belongs to others and keeps its own license. None of
-the models, photos or weather data are part of this repository: a station fetches them itself, and
-only after its owner turns them on or agrees to the download.
+Wrennie works with the material below, which belongs to others and keeps its own license. The
+models, the weather data and the photos and words a station shows of its birds are not part of this
+repository: a station fetches them itself. The models come once its owner agrees to the download (the
+installer says so before it asks). The photos, the words and the weather are on as a station comes,
+and each can be turned off in its settings.
 
 
 BirdNET+ V3.0 (bird identification)
@@ -49,7 +51,7 @@ appears in Wrennie only to say which model a station runs.
 
 Bird photos
 -----------
-When turned on, a station fetches bird photos from Wikipedia and Wikimedia Commons, keeping only
+Unless this is turned off, a station fetches bird photos from Wikipedia and Wikimedia Commons, keeping only
 freely licensed ones (CC0, public domain, CC BY, CC BY-SA). Each photo's author, license and source
 page are stored with it and shown wherever it appears. The photos keep their own licenses.
 
@@ -82,8 +84,9 @@ Each is licensed under the SIL Open Font License, Version 1.1; the full texts ar
 Code included in the web app
 ----------------------------
 Svelte (Copyright (c) 2016-2025 Svelte Contributors), SvelteKit (Copyright (c) 2020 SvelteKit
-contributors) and Vite's client helpers (Copyright (c) 2019-present, VoidZero Inc. and Vite
-contributors), each under the MIT License; the full texts are in licenses/.
+contributors), Vite's client helpers (Copyright (c) 2019-present, VoidZero Inc. and Vite
+contributors) and clsx, which Svelte uses (Copyright (c) Luke Edwards), each under the MIT License;
+the full texts are in licenses/.
 
 
 Software installed with Wrennie
