@@ -313,9 +313,15 @@ class Listener:
 
         ended = 0  # how many times in a row the engine has ended by itself
         while not stop.is_set():
-            settings = self.data.load()
-            problem = model_problem(settings, self.data)
             engine = None
+            try:
+                settings = self.data.load()
+                problem = model_problem(settings, self.data)
+            except Exception as exc:  # broken by hand, or a disk in trouble: it may be put right
+                settings, problem = (
+                    Settings(),
+                    ("settings", f"The station's settings couldn't be read: {exc}"),
+                )
             if problem is None:
                 try:
                     engine = build_engine(settings, self.data, self.repo, bus=self.bus)
@@ -326,20 +332,22 @@ class Listener:
                 stop.wait(WAIT_S)
                 continue
             self.engine = engine
-            sources = live_sources(settings, engine.classifier.info.sample_rate, SecretStore(self.data.root))
-            if sources:
-                log.info("listening on %s", ", ".join(s.name for s in sources))
-            elif paused(settings):
-                log.info("listening on nothing (listening is paused)")
-            elif settings.sources:
-                log.info("listening on nothing (every microphone and stream is turned off)")
-            else:
-                log.warning(
-                    "listening on nothing: no microphone or stream is set up, and Wrennie doesn't take the "
-                    "microphone from the BirdNET-Pi beside it (add its live stream in Settings → Listening)"
-                )
             began = time.monotonic()
             try:
+                sources = live_sources(
+                    settings, engine.classifier.info.sample_rate, SecretStore(self.data.root)
+                )
+                if sources:
+                    log.info("listening on %s", ", ".join(s.name for s in sources))
+                elif paused(settings):
+                    log.info("listening on nothing (listening is paused)")
+                elif settings.sources:
+                    log.info("listening on nothing (every microphone and stream is turned off)")
+                else:
+                    log.warning(
+                        "listening on nothing: no microphone or stream is set up, and Wrennie doesn't take the "
+                        "microphone from the BirdNET-Pi beside it (add its live stream in Settings → Listening)"
+                    )
                 engine.run_live(sources, stop)
             except Exception:
                 log.exception("listening ended by itself")

@@ -192,6 +192,37 @@ def test_an_engine_that_ends_by_itself_is_started_again(repo, data, monkeypatch)
     assert not thread.is_alive()
 
 
+def test_files_that_cant_be_read_for_a_while_dont_end_the_listening(repo, data, monkeypatch):
+    """The engine starts again after it has ended, and just then the settings can't be read, or the
+    streams' passwords can't: it looked once, gave up, and nothing listened until a restart."""
+    broken = {"settings": 2, "passwords": 2}
+
+    def failing(what, real):
+        def read(*a, **k):
+            if broken[what]:
+                broken[what] -= 1
+                raise ValueError("Expecting value: line 1 column 1 (char 0)")
+            return real(*a, **k)
+
+        return read
+
+    monkeypatch.setattr(runtime, "WAIT_S", 0.05)
+    data.save(Settings.model_validate({"detection": {"model": "fake", "gap_seconds": 1}}))
+    monkeypatch.setattr(runtime, "AGAIN_S", (0.1,))
+    monkeypatch.setattr(runtime, "live_sources", failing("passwords", lambda *a, **k: [Microphone()]))
+    monkeypatch.setattr(type(data), "load", failing("settings", type(data).load))
+    stop = threading.Event()
+    thread = threading.Thread(target=Listener(data, repo).run, args=(stop,), daemon=True)
+    thread.start()
+    try:
+        assert until(lambda: len(starts(repo)) >= 1), "it never listened"
+        assert not any(broken.values())
+    finally:
+        stop.set()
+        thread.join(15)
+    assert not thread.is_alive()
+
+
 def test_a_transaction_that_ended_by_itself_leaves_the_store_usable(repo):
     """A full disk makes SQLite end the transaction itself: undoing it again is an error of its own,
     which used to hide the first."""
