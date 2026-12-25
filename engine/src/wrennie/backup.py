@@ -96,6 +96,23 @@ def listing(data: DataDir) -> list[dict]:
     return sorted(out, key=lambda b: (b["created_utc_ms"], b["name"]), reverse=True)
 
 
+def holds_passwords(path: Path) -> bool:
+    """Whether a backup has the station's secrets in it, by its manifest (the first thing in it). Those
+    made before an update or a restore always do, whatever the station's setting: so that the app can
+    say so where they are downloaded. One that can't be read is taken to."""
+    if not NAME.match(path.name):
+        return False  # (a copy of the database alone)
+    try:
+        with tarfile.open(path, "r:gz") as tar:
+            first = tar.next()
+            manifest = (
+                json.loads(tar.extractfile(first).read(1 << 20)) if first.name == "manifest.json" else {}
+            )
+        return bool(manifest.get("secrets", True))
+    except (tarfile.TarError, OSError, EOFError, ValueError, AttributeError):
+        return True
+
+
 def prune(data: DataDir) -> list[str]:
     """Remove backups beyond what's kept for each reason; returns the names removed."""
     removed = []

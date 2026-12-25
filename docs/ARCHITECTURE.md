@@ -408,8 +408,8 @@ Reviewed false positives are excluded through one shared query layer, so every p
   Converted copies are kept in `<data>/cache/clips/` for two weeks (300 MB at most), and
   `/recordings.zip?ids=` streams several recordings with a list of what they are.
 - **Backups** (`wrennie/backup.py`): nightly at 03:15 (weekly on Sundays), a consistent copy of the
-  database made with `VACUUM INTO` while listening carries on, plus the settings and, only if asked,
-  `secrets.json`, in one `.tar.gz` readable only by the station's user, with a manifest listing each
+  database made with `VACUUM INTO` while listening carries on, plus the settings and, only if asked
+  (or before an update or a restore, always: the app says which have it), `secrets.json`, in one `.tar.gz` readable only by the station's user, with a manifest listing each
   file's SHA-256. Kept: 3 nightly, 2 weekly, 2 before updates, 2 before upgrades (the copies
   migrations make), 5 made by hand. A backup that won't fit is skipped and the Station page says so.
 - **Restoring** checks every hash and the database's `integrity_check` first, refuses a backup
