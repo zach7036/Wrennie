@@ -382,7 +382,7 @@ def test_a_browser_alert_carries_the_photos_address(station):
     delivery.follow(s.con, t.all(), NOW, TZ, s.data.load().location)
     sent = []
 
-    def webpush(subscription_info, data, vapid_private_key, vapid_claims, ttl):
+    def webpush(subscription_info, data, vapid_private_key, vapid_claims, ttl, timeout):
         sent.append(json.loads(data))
 
     send = delivery.sender(s.data, "Oak Hill", TZ, webpush=webpush)
