@@ -46,6 +46,11 @@ def everything(data: DataDir) -> dict[str, bytes]:
     return {name: path.read_bytes() for name, path in fullbackup.carried(data)}
 
 
+def birds(held: dict[str, bytes]) -> int:
+    """How many of these are recordings of birds (those of other sounds lie apart)."""
+    return sum(n.startswith("clips/") and not n.startswith("clips/sounds/") for n in held)
+
+
 def count(data: DataDir, table: str = "events") -> int:
     con = connect(data.db_path)
     try:
@@ -85,7 +90,7 @@ def test_a_full_backup_is_an_ordinary_tar_with_everything_in_it(station):
         assert set(listed["files"]) == set(held) == set(names[3:-1]) and listed["count"] == len(held)
         for name, body in held.items():
             assert tar.extractfile(name).read() == body
-    assert count(station, "clips") == sum(n.startswith("clips/") for n in held)
+    assert count(station, "clips") == birds(held)
     # A file lying in the folder that the database knows nothing of is not the station's recording.
     (station.clips / "stray.opus").write_bytes(b"left behind by something else")
     assert "clips/stray.opus" not in everything(station)
@@ -108,7 +113,7 @@ def test_a_full_backup_put_into_another_station_brings_everything(station, tmp_p
         incoming.feed(data[at : at + 7919])
     summary = incoming.finish()
     assert summary["kind"] == "full" and summary["station"] == "Maple Lane" and summary["secrets"]
-    assert summary["recordings"] == sum(n.startswith("clips/") for n in held)
+    assert summary["recordings"] == birds(held)
     assert fullbackup.staged(there) == summary and count(there) != heard
     assert (there.clips / "old" / "theirs.opus").exists()
 
@@ -161,6 +166,21 @@ def without_revision(held: dict[str, bytes]) -> dict:
     settings = json.loads(held["wrennie.json"])
     settings.pop("revision")
     return {**held, "wrennie.json": settings}
+
+
+def test_recordings_of_sounds_that_arent_birds_come_back_too(station, tmp_path):
+    con = connect(station.db_path)
+    kept = [r[0] for r in con.execute("SELECT clip_path FROM other_sounds WHERE clip_path IS NOT NULL")]
+    con.close()
+    heard = {path: (station.clips / path).read_bytes() for path in kept}
+    assert heard  # (the demo keeps a few: a dog, an engine)
+    there = other(tmp_path)
+    data = whole(station)
+    incoming = fullbackup.Incoming(there, len(data))
+    incoming.feed(data)
+    assert incoming.finish()["recordings"] == count(station, "clips")  # (birds', as it is said)
+    fullbackup.apply(there, now_ms=NOW)
+    assert {path: (there.clips / path).read_bytes() for path in kept} == heard
 
 
 @pytest.fixture(scope="module")
@@ -449,7 +469,7 @@ def test_the_app_downloads_a_full_backup_and_takes_one_back(station, tmp_path):
     assert taken["staged"]["kind"] == "full" and "will be replaced" in taken["message"]
     listing = admin2.get("/api/v2/backups").json()
     assert listing["restore_pending"] == "full" and listing["restore_full"]["station"] == "Maple Lane"
-    assert listing["restore_full"]["recordings"] == sum(n.startswith("clips/") for n in held)
+    assert listing["restore_full"]["recordings"] == birds(held)
     assert "restore_staged" in [e["action"] for e in admin2.get("/api/v2/audit").json()["items"]]
 
     # Thought better of: nothing is restored, and the staged files are gone.
