@@ -8,7 +8,9 @@ import hashlib
 import io
 import json
 import os
+import signal
 import subprocess
+import sys
 import tarfile
 from pathlib import Path
 
@@ -515,3 +517,32 @@ def test_a_release_is_on_the_card_before_it_is_switched_to(tmp_path, installed, 
     assert put == [("0.1.0", True)] and installed.current.resolve().name == "0.2.0"
     installer = (Path(__file__).resolve().parents[2] / "deploy" / "install.sh").read_text(encoding="utf-8")
     assert installer.index("\nsync  # ") < installer.index('\nln -sfn "$TARGET" "$ROOT/current.new"')
+
+
+@needs_symlinks
+def test_what_an_update_cut_short_left_is_cleared_by_the_next(tmp_path, installed):
+    """Killed while it worked (the power gone, or its half hour over on a slow line, night after night),
+    an update leaves the release it had fetched and unpacked. Nothing ever took those away."""
+    update.point_current(installed, installed.releases / "0.1.0")
+    code = """
+import os, signal, sys, pathlib
+sys.path.insert(0, sys.argv[1])
+from tests.test_update import Layout, Machine, System, update
+root, good = pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
+killed = System(run=lambda command, **kw: os.kill(os.getpid(), signal.SIGTERM))
+update._python_ok = lambda *_: None
+update.apply(good, None, layout=Layout(root=root, data=root.parent / "var"), system=killed, require_signature=False)
+"""
+    good = bundle(tmp_path / "wrennie-0.2.0.tar.gz", "0.2.0")
+    tests = Path(__file__).resolve().parents[1]
+    done = subprocess.run([sys.executable, "-c", code, str(tests), str(installed.root), str(good)])
+    assert done.returncode == -signal.SIGTERM
+    left = [p for p in installed.root.iterdir() if (p / "manifest.json").is_file()]
+    assert len(left) == 1
+    # What is being installed now, fetched into such a folder itself, stays while it is.
+    fetched = installed.root / f"{update.WORK}now"
+    fetched.mkdir()
+    good = good.rename(fetched / good.name)
+    good.with_name(good.name + ".sig").write_text("sig")
+    assert update.apply(good, None, layout=installed, system=Machine("0.2.0").system()).startswith("Updated")
+    assert not left[0].exists() and good.is_file()

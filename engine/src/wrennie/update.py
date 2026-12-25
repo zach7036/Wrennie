@@ -51,6 +51,7 @@ HEALTH_WAIT_S = 180  # (BirdNET's model alone takes a slow memory card a good pa
 UP = ("ok", "paused", "waiting", "idle")  # what /health says of a station that came up well
 AT_WORK = ("ok", "paused")  # and of one that listens, or holds off because it was told to
 KEEP_RELEASES = 2
+WORK = ".update-"  # how the folders an update works in are called, beside the releases
 REMOVER = "uninstall.sh"  # the remover a release carries, kept beside the releases (deploy/uninstall.sh)
 
 
@@ -331,7 +332,7 @@ def _alone(layout: Layout) -> Iterator[None]:
     except ImportError:  # (Windows, where nothing is installed)
         yield
         return
-    with open(layout.root / ".update-lock", "w") as lock:  # (let go of however this ends)
+    with open(layout.root / ".lock", "w") as lock:  # (let go of however this ends)
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
@@ -347,7 +348,10 @@ def _apply(bundle: Path, signature: Path | None, layout: Layout, system: System,
         )
     previous = layout.current.resolve() if layout.current.exists() else None
     before = version_of(previous) if previous is not None else ""
-    with tempfile.TemporaryDirectory(dir=layout.root) as work:
+    for left in layout.root.glob(f"{WORK}*"):  # (by an update cut short: the power gone, or its time up)
+        if left.is_dir() and left != bundle.parent:
+            shutil.rmtree(left, ignore_errors=True)
+    with tempfile.TemporaryDirectory(dir=layout.root, prefix=WORK) as work:
         manifest = unpack(bundle, Path(work))
         version = manifest["version"]
         if fetched_as is not None and version != fetched_as:
@@ -534,7 +538,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise UpdateError("The update request couldn't be read, so nothing changed.")
             _status(layout, state="downloading", version=wanted)
             # (On the disk: /tmp is kept in memory on newer systems.)
-            with tempfile.TemporaryDirectory(dir=layout.root if layout.root.is_dir() else None) as work:
+            on = layout.root if layout.root.is_dir() else None
+            with tempfile.TemporaryDirectory(dir=on, prefix=WORK) as work:
                 bundle, signature = fetch_release(str(wanted), Path(work))
                 version = bundle.name.removeprefix("wrennie-").removesuffix(".tar.gz")
                 print(apply(bundle, signature, layout=layout, fetched_as=version))
