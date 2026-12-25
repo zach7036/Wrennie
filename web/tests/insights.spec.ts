@@ -224,3 +224,14 @@ test('Research: the numbers, a page each, and one view of every page', async ({ 
 	// The chart's title is what it measures, never a "Loading…" left behind.
 	await expect(page.locator('.chart-panel h2')).not.toHaveText(/Loading/);
 });
+
+test('Station accuracy: the hours the station missed are told on the reader’s clock', async ({ page }) => {
+	const topic = await get(page, '/api/v2/insights/station');
+	const gaps = [
+		{ from: '2026-10-12 13:00', to: '2026-10-12 18:00', hours: 5 },
+		{ from: '2026-10-08 22:00', to: '2026-10-09 00:00', hours: 2 }
+	];
+	await page.route('**/api/v2/insights/station', (route) => route.fulfill({ json: { ...topic, listening: { ...topic.listening, gaps } } }));
+	await page.goto('/insights/station');
+	await expect(page.locator('.gaps li > span:first-child')).toHaveText(['Monday, October 12, 1:00 PM to 6:00 PM', 'Thursday, October 8, 10:00 PM to Oct 9 12:00 AM']);
+});

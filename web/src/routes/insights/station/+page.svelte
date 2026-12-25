@@ -13,7 +13,7 @@
 	import TopicHeader from '$components/insights/TopicHeader.svelte';
 	import ShowMore, { capped } from '$components/ShowMore.svelte';
 	import { choices } from '$lib/address.svelte';
-	import { fixed, longDate, number, plural, shortDate } from '$lib/format';
+	import { clockTime, fixed, longDate, number, plural, shortDate } from '$lib/format';
 	import { insights, type StationTopic } from '$lib/insights';
 	import { tips } from '$lib/tip';
 
@@ -52,9 +52,11 @@
 		}))
 	);
 	const gapText = (g: StationTopic['listening']['gaps'][number]) => {
-		const [day, hour] = g.from.split(' ');
-		const until = g.to ? (g.to.slice(0, 10) === day ? ` to ${g.to.slice(11)}` : ` to ${shortDate(g.to.slice(0, 10))} ${g.to.slice(11)}`) : ', still going';
-		return `${longDate(day)}, ${hour}${until}`;
+		// (Given as "2026-12-12 13:00", on the station's clock: said on the reader's.)
+		const at = (moment: string) => clockTime(Number(moment.slice(11, 13)) * 60);
+		const day = g.from.slice(0, 10);
+		const until = g.to ? (g.to.slice(0, 10) === day ? ` to ${at(g.to)}` : ` to ${shortDate(g.to.slice(0, 10))} ${at(g.to)}`) : ', still going';
+		return `${longDate(day)}, ${at(g.from)}${until}`;
 	};
 	const pct = (v: number | null) => (v === null ? 'Not known' : `${Math.round(v * 100)}%`);
 	const spot = $derived(data?.reviews.spot);
