@@ -839,9 +839,12 @@ make_way() {  # the releases that aren't in use go before another comes, so ther
   done
 }
 # Whether Wrennie is here already, whole and set up: then the new release comes as an update does.
+# (Whole: it still runs. One that doesn't, its files lost in a power cut or its Python gone with a
+# newer system, can't make the backup an update begins with, and is put right by installing afresh.)
 UPDATES=0
 if [[ $SYSTEMD == 1 && -n $BUNDLE && -x $ROOT/current/venv/bin/wrennie && -f $DATA/wrennie.db ]] \
-  && [[ -f /etc/systemd/system/wrennie.service ]]; then
+  && [[ -f /etc/systemd/system/wrennie.service ]] \
+  && as_station "$ROOT/current/venv/bin/wrennie" --version >/dev/null 2>&1; then
   UPDATES=1
 fi
 

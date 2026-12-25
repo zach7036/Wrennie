@@ -9,6 +9,8 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -107,3 +109,20 @@ def test_a_release_carries_the_remover():
     )
     assert 'install -m 0755 "$REMOVER" "$ROOT/uninstall.sh"' in installer
     assert "sudo bash $ROOT/uninstall.sh" in installer
+
+
+def test_a_wrennie_that_cannot_go_back_is_said_to_need_installing_again(tmp_path):
+    """Before it goes back to BirdNET-Pi, the remover sees whether Wrennie's programs still run. One
+    whose Python is there and whose files aren't was told to try the very same thing by itself."""
+    if not (bash := shutil.which("bash")):
+        pytest.skip("no bash here")
+    step = REMOVER[REMOVER.index('    PYTHON="$ROOT/current/venv/bin/python"') :]
+    step = step[: step.index('    "$PYTHON" -m wrennie.switch back')]
+    python = tmp_path / "current" / "venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    script = f'set -euo pipefail\nROOT="$PWD"\nfail() {{ echo "$*"; exit 1; }}\n{step}echo "goes back"\n'
+    for runs, says in ((True, "goes back"), (False, "Install Wrennie again, then run this again.")):
+        python.write_text(f"#!/bin/sh\nexit {0 if runs else 1}\n")
+        python.chmod(0o755)
+        done = subprocess.run([bash, "-c", script], cwd=tmp_path, capture_output=True, text=True)
+        assert done.stdout.strip().endswith(says), done.stdout + done.stderr

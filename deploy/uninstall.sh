@@ -243,8 +243,8 @@ main() {
   if [[ -n $TAKEN ]]; then
     say "Going back to BirdNET-Pi"
     PYTHON="$ROOT/current/venv/bin/python"
-    [[ -x $PYTHON ]] \
-      || fail "nothing was removed: Wrennie's programs aren't all there to go back to BirdNET-Pi with ($PYTHON is missing). Install the same release of Wrennie again, then run this again."
+    "$PYTHON" -c 'import wrennie.switch' >/dev/null 2>&1 \
+      || fail "nothing was removed: Wrennie's programs aren't all there to go back to BirdNET-Pi with ($PYTHON is missing, or doesn't run). Install Wrennie again, then run this again."
     "$PYTHON" -m wrennie.switch back --data "$DATA" --user "$USER_NAME" 2>&1 | sed 's/^/  /' \
       || fail "nothing was removed: going back to BirdNET-Pi didn't work. Try it by itself: sudo $PYTHON -m wrennie.switch back"
     if [[ -e $SWITCH/state.json ]] || grep -q '^#wrennie-paused ' "$CRONTAB" 2>/dev/null; then

@@ -644,3 +644,28 @@ def test_it_never_goes_on_without_the_packages_it_needs():
     without = _packages(lists=False, there=False)
     assert without.returncode == 1 and "went on" not in without.stdout
     assert "Stopped: ffmpeg alsa-utils couldn't be installed" in without.stdout
+
+
+def test_a_wrennie_that_no_longer_runs_is_installed_afresh(tmp_path):
+    """An update begins with a backup, made by the Wrennie that is there. One that doesn't run (files lost
+    in a power cut, or its Python gone with a newer system) can't make one, so installing again was
+    refused, the remover couldn't go back to BirdNET-Pi either, and there was no way out."""
+    if not (bash := shutil.which("bash")):
+        pytest.skip("no bash here")
+    told = INSTALLER[
+        INSTALLER.index("UPDATES=0\n") : INSTALLER.index('if [[ -n $BUNDLE ]]; then\n  say "Inst')
+    ]
+    told = told.replace("/etc/systemd/system/wrennie.service", "wrennie.service")
+    wrennie = tmp_path / "opt" / "current" / "venv" / "bin" / "wrennie"
+    wrennie.parent.mkdir(parents=True)
+    for name in ("wrennie.db", "wrennie.service"):
+        (tmp_path / name).touch()
+    script = (
+        "set -euo pipefail\nSYSTEMD=1 BUNDLE=wrennie-1.0.0.tar.gz ROOT=$PWD/opt DATA=$PWD\n"
+        f'as_station() {{ "$@"; }}\n{told}echo "$UPDATES"\n'
+    )
+    for runs, updates in ((True, "1"), (False, "0")):
+        wrennie.write_text(f"#!/bin/sh\n{'exit 0' if runs else 'nothing-of-the-kind'}\n")
+        wrennie.chmod(0o755)
+        done = subprocess.run([bash, "-c", script], cwd=tmp_path, capture_output=True, text=True)
+        assert (done.returncode, done.stdout.strip()) == (0, updates), done.stderr
