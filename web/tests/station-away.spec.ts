@@ -73,3 +73,33 @@ test('a page opened while the station is away opens by itself when it is back', 
 	await expect(page.getByRole('heading', { name: 'Explore the data' })).toBeVisible({ timeout: 20_000 });
 	await expect(page.locator('.chart-panel h2')).not.toHaveText(/Loading/, { timeout: 15_000 });
 });
+
+test('a gateway that answers in the station’s place isn’t taken for the station', async ({ page, context }) => {
+	// Over Tailscale's https address, or behind a proxy, a station that is restarting is a "502" with
+	// nothing in it. It was taken for the station's own answer: Today stayed on its placeholder and
+	// no page said why, and an app opened just then never opened by itself.
+	const gateway = (route: Route) => route.fulfill({ status: 502, body: '' });
+	await page.goto('/');
+	await settled(page);
+	const away = page.getByRole('status').filter({ hasText: 'Can’t reach the station.' });
+	await context.route('**/api/**', gateway);
+	await page.goto('/more');
+	// (A page opened while it is away says so, and opens by itself when the station is back.)
+	await expect(page.getByRole('heading', { name: 'The station isn’t answering' })).toBeVisible();
+	await context.unroute('**/api/**', gateway);
+	await expect(page.getByRole('heading', { name: 'More' })).toBeVisible({ timeout: 20_000 });
+
+	// One that was open says so too.
+	await context.route('**/api/**', gateway);
+	await page.locator('main').getByRole('link', { name: /^Insights/ }).click();
+	await expect(away).toBeVisible();
+	await expect(page.locator('main')).toContainText('The station isn’t answering right now');
+	await context.unroute('**/api/**', gateway);
+	await expect(page.getByRole('status').filter({ hasText: 'The station is answering again.' })).toBeVisible({ timeout: 15_000 });
+
+	// The station's own refusal of that kind has its reason with it, and is still the station answering.
+	await context.route('**/api/v2/insights', (route) => route.fulfill({ status: 503, json: { detail: 'Busy just now.' } }));
+	await page.reload();
+	await expect(page.locator('main')).toContainText('Busy just now.');
+	await expect(away).toHaveCount(0);
+});

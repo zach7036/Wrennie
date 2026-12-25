@@ -20,6 +20,13 @@ const KNOCK_EVERY_MS = 5000;
 const AFRESH_EVERY_MS = 10 * 60 * 1000;
 const AFRESH_KEY = 'wrennie.afresh';
 
+/**
+ * Whether this is a gateway saying there is nothing behind it: something else answering in the
+ * station's place while it restarts (Tailscale's https address, a proxy). The station has refusals of
+ * its own with these numbers, and says why in JSON.
+ */
+export const isGateway = (res: Response): boolean => res.status >= 502 && res.status <= 504 && !res.headers.get('Content-Type')?.includes('json');
+
 class Connectivity {
 	/** When the answers on screen were fetched, while the station can't be reached. */
 	keptAt = $state<number | null>(null);
@@ -63,8 +70,7 @@ class Connectivity {
 	async knock(): Promise<boolean> {
 		try {
 			const res = await fetch('/api/v2/health', { cache: 'no-store', headers: { Accept: 'application/json' } });
-			// A gateway's "nothing behind me" is something else answering in the station's place.
-			if (res.status >= 502 && res.status <= 504) return false;
+			if (isGateway(res)) return false;
 		} catch {
 			return false;
 		}
