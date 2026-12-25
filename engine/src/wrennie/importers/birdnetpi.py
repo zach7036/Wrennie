@@ -59,6 +59,7 @@ import sqlite3
 import stat
 import tempfile
 import time
+import unicodedata
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
@@ -233,10 +234,11 @@ def _key(name: str) -> str:
     """A recording's name with only its letters, digits, dots and dashes, for finding it whatever
     became of the colons in its time of day on the way (a copy made on Windows, say). (Asked for
     every detection of a history, a million times and more: it is done in one go, not letter by
-    letter, and a name in plain letters, as nearly all are, by the quickest way there is.)"""
+    letter, and a name in plain letters, as nearly all are, by the quickest way there is. An accent
+    written as a letter of its own, as a Mac may leave it, is put back on its letter first.)"""
     if name.isascii():
         return name.translate(_PLAIN_KEY).casefold()
-    return _NOT_IN_KEY.sub("", name).casefold()
+    return _NOT_IN_KEY.sub("", unicodedata.normalize("NFC", name)).casefold()
 
 
 # -- a copy of a database that may be in use -----------------------------------------------------------

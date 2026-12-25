@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import sqlite3
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -1089,3 +1090,16 @@ def test_detections_that_cant_be_read_are_said(repo, tmp_path):
         "2 of BirdNET-Pi’s detections couldn’t be read, and were left out: a date, time, score, bird or "
         "recording’s name is missing or damaged." in said
     )
+
+
+def test_a_name_with_accents_is_found_however_they_are_written(repo, tmp_path):
+    """A recording that has been on a Mac can come back with each accent as a letter of its own."""
+    heard = row(DAY, "07:00:00", "Cyanistes caeruleus", "Mésange bleue", 0.9)
+    folder = tmp_path / "Extracted" / "By_Date" / DAY / "Mesange_bleue"
+    folder.mkdir(parents=True)
+    apart = unicodedata.normalize("NFD", heard[-1])
+    assert apart != heard[-1]
+    (folder / apart).write_bytes(b"sound")
+    old = old_station(tmp_path / "birds.db", [heard])
+    report = import_birdnetpi(old, repo, TZ, clips_root=tmp_path / "Extracted")
+    assert (report.clips_linked, report.recordings_left) == (1, 0)
