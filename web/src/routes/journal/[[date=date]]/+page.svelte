@@ -8,7 +8,7 @@
 	import Meter from '$components/Meter.svelte';
 	import PlayButton from '$components/PlayButton.svelte';
 	import { choices } from '$lib/address.svelte';
-	import { api, requestId, type BirdEvent, type DayJournal, type OtherSound, type SoundHour, type Visit } from '$lib/api';
+	import { api, ApiError, requestId, type BirdEvent, type DayJournal, type OtherSound, type SoundHour, type Visit } from '$lib/api';
 	import { auth } from '$lib/auth.svelte';
 	import { confidenceWord, dayWord, fixed, fold, hourLabel, localMinutes, longDate, number, plural, shiftDate, time, timeSeconds } from '$lib/format';
 	import { hourSpan } from '$lib/tip';
@@ -40,6 +40,8 @@
 	const selected = $derived(birdId && visitStart ? { species_id: birdId, start: visitStart } : null);
 	let detail = $state<BirdEvent | null>(null);
 	let confirming = $state(false);
+	/** "It's right" couldn't be saved: of which detection, and why. */
+	let unsaid = $state<{ id: number; text: string } | null>(null);
 	let picker = $state<HTMLInputElement | null>(null);
 	let scroller = $state<HTMLDivElement | null>(null);
 	let strip = $state<HTMLElement | null>(null);
@@ -595,9 +597,12 @@
 		const event = shownEvent;
 		if (!event) return;
 		confirming = true;
+		unsaid = null;
 		try {
 			const r = await api.review(event.id, 'yes', requestId());
 			event.status = r.status as BirdEvent['status'];
+		} catch (e) {
+			unsaid = { id: event.id, text: e instanceof ApiError ? e.message : 'That didn’t work. Try again.' };
 		} finally {
 			confirming = false;
 		}
@@ -1005,6 +1010,7 @@
 					</a>
 					<button class="dock-close" type="button" onclick={putAway} aria-label="Put this away" title="Put this away (Esc)"><Icon name="x" size={16} /></button>
 				</div>
+				{#if unsaid && unsaid.id === shownEvent?.id}<p class="dets-note" role="alert">{unsaid.text}</p>{/if}
 				{#if visitOpen}
 					<div id="visit-detections">
 						{#if visitEvents === null}

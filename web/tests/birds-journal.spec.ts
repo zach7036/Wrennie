@@ -1066,3 +1066,21 @@ test('Journal: the hour marked in today’s bars is the hour it is, however long
 	await expect(page).toHaveURL(/\/journal$/);
 	await expect(today.locator('i.future')).toHaveCount(23 - hour(later));
 });
+
+test('Journal: “It’s right” that couldn’t be saved says so', async ({ page }) => {
+	const broken: string[] = [];
+	page.on('pageerror', (e) => broken.push(String(e)));
+	const today = (await get(page, '/api/v2/station')).local_date;
+	const lanes = (await get(page, `/api/v2/days/${today}`)).lanes as { species_id: number; visits: { start_utc_ms: number; clip_event_id: number | null; best_event_id: number }[] }[];
+	test.skip(!lanes.length, 'nothing heard yet today');
+	const visit = lanes[0].visits[0];
+	const event = await get(page, `/api/v2/events/${visit.clip_event_id ?? visit.best_event_id}`);
+	await page.route(`**/api/v2/events/${event.id}`, (route) => route.fulfill({ json: { ...event, status: 'confirmed' } }));
+	await page.route('**/api/v2/reviews', (route) => route.fulfill({ status: 404, json: { detail: 'That detection was deleted.' } }));
+	await page.goto(`/journal?bird=${lanes[0].species_id}&visit=${visit.start_utc_ms}`);
+	const dock = page.getByRole('region', { name: 'The visit you picked' });
+	await dock.getByRole('button', { name: 'It’s right' }).click();
+	await expect(dock.getByRole('alert')).toHaveText('That detection was deleted.');
+	await expect(dock.getByRole('button', { name: 'It’s right' })).toBeEnabled();
+	expect(broken).toEqual([]);
+});
