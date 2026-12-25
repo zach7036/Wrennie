@@ -6,6 +6,7 @@ asked. (CI installs for real on such a disk, and moves a station: .github/script
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import sqlite3
@@ -832,3 +833,28 @@ python3() {{ mkdir -p "$3/bin"; printf '#!/bin/sh\\nexit 1\\n' > "$3/bin/pip"; c
     shutil.rmtree(tmp_path / "opt")
     subprocess.run([bash, "-c", script, "bash", "early"], cwd=tmp_path, capture_output=True)
     assert (tmp_path / "elsewhere").is_dir() and (left / "0.9.0").is_dir()
+
+
+def test_how_far_it_has_got_is_never_written_through_a_link(tmp_path):
+    """The file a page has it kept in lies in that page's own folder, not root's. A link put there under
+    the name it writes first was followed: root wrote over what it pointed at, and gave it away."""
+    if not (bash := shutil.which("bash")) or sys.platform == "win32":
+        pytest.skip("needs a Linux shell")
+    function = INSTALLER[INSTALLER.index("progress() {") : INSTALLER.index("checked() {")]
+    kept, system = tmp_path / "progress.json", tmp_path / "shadow"
+    system.write_text("root's own")
+    system.chmod(0o600)
+    kept.write_text('{"code": "", "from": "the page"}')
+    kept.chmod(0o640)
+    (tmp_path / "progress.json.new").symlink_to(system)
+    script = f"""set -euo pipefail
+PROGRESS=$1 PORT=8390
+called() {{ printf %s "$1"; }}
+{function}progress running install; progress running setup
+"""
+    done = subprocess.run([bash, "-c", script, "bash", str(kept)], capture_output=True, text=True)
+    assert done.returncode == 0 and done.stderr == ""
+    assert system.read_text() == "root's own" and system.stat().st_mode & 0o777 == 0o600
+    now = json.loads(kept.read_text())
+    assert (now["state"], now["step"], now["from"]) == ("running", "setup", "the page")
+    assert kept.stat().st_mode & 0o777 == 0o640 and not kept.is_symlink()

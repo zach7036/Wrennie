@@ -164,15 +164,19 @@ if e["P_STEP"]:
     now["step"] = e["P_STEP"]
 if "code" in now and e["P_CODE"] != "-":  # the code Wrennie really expects, once that is known
     now["code"] = e["P_CODE"]
-with open(path + ".new", "w", encoding="utf-8") as f:
+# (The folder it is in may be someone else's: a link waiting there under this name isn't written through.)
+new = path + ".new"
+if os.path.lexists(new):
+    os.unlink(new)
+with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
     json.dump(now, f)
-try:
-    was = os.stat(path)
-    os.chmod(path + ".new", was.st_mode & 0o777)
-    os.chown(path + ".new", was.st_uid, was.st_gid)
-except OSError:
-    pass
-os.replace(path + ".new", path)
+    try:
+        was = os.stat(path)
+        os.chown(f.fileno(), was.st_uid, was.st_gid)
+        os.chmod(f.fileno(), was.st_mode & 0o777)
+    except OSError:
+        os.chmod(f.fileno(), 0o644)
+os.replace(new, path)
 PY
 }
 checked() {  # checked true|false WHY : the answer to --check, as one line of JSON
