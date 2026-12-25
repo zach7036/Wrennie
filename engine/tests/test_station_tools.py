@@ -1306,3 +1306,68 @@ def test_station_tools_in_the_app(tmp_path, monkeypatch):
         "started_over",
     ):
         assert expected in actions, expected
+
+
+# What ffmpeg says of a camera that doesn't answer, word for word.
+SILENT_CAMERAS = [
+    "ffmpeg stopped (exit 145): [tcp @ 0x55c09722f540] Connection to tcp://192.168.77.9:554?timeout=15000000 "
+    "failed: Connection refused; Error opening input file rtsp://….",
+    "ffmpeg stopped (exit 251): [tcp @ 0x5616d9cec340] Failed to resolve hostname oak-yard.example.org: Name "
+    "or service not known; Error opening input file rtsp://….",
+]
+
+
+def test_a_diagnostics_file_names_no_address_when_a_camera_or_an_alert_fails(tmp_path):
+    """That is when one is sent: ffmpeg names the camera's address by itself, and Apprise the mail's."""
+    s = Station(tmp_path)
+    s.data.save(
+        s.data.load().model_copy(
+            update={
+                "station_name": "12 Elm Street",
+                "sources": [
+                    Source(name="Feeder", kind="stream", url="rtsp://192.168.77.9:554/live"),
+                    Source(name="Gate", kind="stream", url="rtsp://Oak-Yard.example.org/live"),
+                    Source(name="Pi", kind="stream", url="http://127.0.0.1:8000/stream"),
+                ],
+                "front_page": FrontPage(note="Our yard at 12 Elm Street", caption="Elm Street, in May"),
+            }
+        )
+    )
+    targets = Targets(s.con, SecretStore(s.data.root))
+    targets.add(
+        "apprise", "Mail", now_ms=1, secret={"urls": "mailto://ann:pw12@smtp.example.net?to=a@b.example"}
+    )
+    targets.add("mqtt", "Broker", now_ms=1, config={"host": "broker.example.com"})
+    _engine_says(
+        s,
+        sources=[
+            {"name": name, "kind": "stream", "state": "error", "message": said}
+            for name, said in zip(("Feeder", "Gate"), SILENT_CAMERAS, strict=True)
+        ],
+    )
+    s.data.logs.mkdir(parents=True, exist_ok=True)
+    (s.data.logs / "wrennie.log").write_text(
+        "\n".join(
+            [
+                *SILENT_CAMERAS,
+                "Failed to resolve hostname old-camera.example.org: Name or service not known",
+                'WARNING apprise: Connection error while submitting email to "smtp.example.net"',
+                "WARNING apprise: ann@b.example was turned away",
+                "ERROR broker.example.com didn't answer",
+                "http://127.0.0.1:8000/stream: Server returned 404 Not Found",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    app = create_app(s.data, clock=lambda: NOW, run_jobs=False)
+    got = signed_in(app, s.data).get("/api/v2/diagnostics.zip")
+    bundle = zipfile.ZipFile(io.BytesIO(got.content))
+    for name in bundle.namelist():
+        text = bundle.read(name).decode()
+        for private in ("192.168.77.9", "example", "Elm"):
+            assert private not in text, (name, private)
+    # What went wrong is still said, and so is an address of this computer's own.
+    assert "Connection to tcp://… failed: Connection refused" in bundle.read("about.txt").decode()
+    kept = bundle.read("logs.txt").decode()
+    assert "hostname …: Name or service not known" in kept
+    assert "http://127.0.0.1:8000/stream: Server returned 404" in kept

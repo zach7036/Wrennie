@@ -22,8 +22,10 @@ from pydantic import BaseModel, Field
 
 from ... import PRODUCT, __version__, checkup, fmt, jobs, logs, power, runtime, startover, system
 from ...auth import AuthStore, client_address
-from ...config import public_settings, redact
+from ...config import public_settings, redact, without_addresses
 from ...engine import RESTART_KEY
+from ...notify.channels import apprise_addresses
+from ...notify.targets import Targets
 from ...oldapp import named, named_all
 from ...store import Repository, schema_version
 from ...timeutil import day_bounds_utc_ms, from_utc_ms
@@ -198,13 +200,15 @@ def _shareable_settings(ctx: AppContext) -> dict:
     body.pop("applied_revision", None)
     place = body.get("location") or {}
     body["location"] = {"set": place.get("latitude") is not None, "timezone": place.get("timezone")}
+    body.pop("station_name", None)  # (many are called after their street)
     for source in body.get("sources") or []:
         if source.get("url"):
             source["url"] = source["url"].split("://", 1)[0] + "://…"
         source.pop("username", None)
     front = body.get("front_page") or {}
     if front:
-        front["camera_url"] = bool(front.get("camera_url"))
+        for key in ("camera_url", "note", "caption"):
+            front[key] = bool(front.get(key))
         front.pop("camera_username", None)
     assistant = body.get("home_assistant") or {}
     body["home_assistant"] = {
@@ -216,17 +220,42 @@ def _shareable_settings(ctx: AppContext) -> dict:
     return body
 
 
-def _shareable_logs(ctx: AppContext) -> str:
+def _hosts(ctx: AppContext, con) -> set[str]:
+    """Every computer the station was told of: its cameras and streams, Home Assistant, where its
+    alerts go, and where people open it. (They say where on a network, or on the internet, it is.)"""
+    s = ctx.settings
+    cameras = [s.front_page.camera_url, *(src.url for src in s.sources)]
+    others = [s.home_assistant.url, s.web_address, s.classic_url]
+    for target in Targets(con, ctx.settings_store.secrets).all():
+        others += [target.config.get("host"), target.secret.get("url")]
+        others += apprise_addresses(target.secret.get("urls") or "")[0]
+    hosts = set()
+    for told, camera in [*((a, True) for a in cameras), *((a, False) for a in others)]:
+        try:
+            host = urlsplit(told if "://" in (told or "") else f"//{told or ''}").hostname or ""
+        except ValueError:
+            continue
+        # (A word alone may be any word of a log, a topic of ntfy's say: only a camera's is looked for.)
+        if "." in host or (camera and len(host) > 3):
+            hosts.add(host)
+    return hosts - {"localhost", "127.0.0.1"}
+
+
+def _shareable(value, hosts: set[str]):
+    """What the station says of itself (strings inside dicts and lists), without any address."""
+    if isinstance(value, str):
+        return without_addresses(value, hosts)
+    if isinstance(value, dict):
+        return {k: _shareable(v, hosts) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_shareable(v, hosts) for v in value]
+    return value
+
+
+def _shareable_logs(ctx: AppContext, hosts: set[str]) -> str:
     """The latest lines, without the address of any camera or stream (older lines may name one)."""
     text = "".join(logs.text(ctx.data.logs).splitlines(keepends=True)[-3000:])
-    addresses = [s.url for s in ctx.settings.sources if s.url] + [ctx.settings.front_page.camera_url]
-    for address in sorted(filter(None, addresses), key=len, reverse=True):
-        text = text.replace(address, address.split("://", 1)[0] + "://…")
-        # (the host alone, too: it says where on their network, or on the internet, the camera is)
-        host = urlsplit(address).hostname
-        if host and len(host) > 3 and host not in ("localhost", "127.0.0.1"):
-            text = text.replace(host, "…")
-    return redact(text)
+    return without_addresses(redact(text), hosts)
 
 
 @router.get("/diagnostics.zip")
@@ -239,7 +268,8 @@ def diagnostics(request: Request, ctx: App, con: Db, identity: Me) -> Response:
     details = system.info()
     for private in ("hostname", "addresses"):
         details.pop(private, None)
-    result = fmt.fill_deep(_checkup(ctx, con), formats)
+    hosts = _hosts(ctx, con)
+    result = _shareable(fmt.fill_deep(_checkup(ctx, con), formats), hosts)
     state, engine = checkup.engine_state(con, now)
     usage = shutil.disk_usage(ctx.data.root)
     counts = ctx.counts(con)
@@ -276,10 +306,11 @@ def diagnostics(request: Request, ctx: App, con: Db, identity: Me) -> Response:
         bundle.writestr("system.json", json.dumps(details, indent=2))
         bundle.writestr("checkup.json", json.dumps(result, indent=2, ensure_ascii=False))
         bundle.writestr(
-            "health.json", json.dumps(fmt.fill_deep(health, formats), indent=2, ensure_ascii=False)
+            "health.json",
+            json.dumps(_shareable(fmt.fill_deep(health, formats), hosts), indent=2, ensure_ascii=False),
         )
         bundle.writestr("settings.json", json.dumps(_shareable_settings(ctx), indent=2, ensure_ascii=False))
-        bundle.writestr("logs.txt", _shareable_logs(ctx))
+        bundle.writestr("logs.txt", _shareable_logs(ctx, hosts))
     _audit(ctx, con, request, identity, "diagnostics_made")
     stamp = from_utc_ms(now, ctx.tz()).strftime("%Y%m%d-%H%M")
     return Response(
