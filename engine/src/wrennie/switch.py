@@ -66,6 +66,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -479,6 +480,8 @@ def _write_root_file(path: Path, text: str, mode: int) -> None:
             left = memoryview(text.encode("utf-8", "surrogateescape"))
             while left:  # (a disk that fills up takes part of it and says so only at the next write)
                 left = left[os.write(fd, left) :]
+            if hasattr(os, "fchmod"):
+                os.fchmod(fd, mode)  # (whatever root's umask is)
             os.fsync(fd)
         finally:
             os.close(fd)
@@ -500,8 +503,8 @@ def _crontab(host: Host, change: Callable[[str], tuple[str, int]]) -> int:
     except FileNotFoundError:
         return 0
     changed, count = change(text)
-    if count:
-        _write_root_file(host.crontab, changed, 0o644)
+    if count:  # (read by whoever could read it: some keep passwords in theirs, closed to others)
+        _write_root_file(host.crontab, changed, stat.S_IMODE(host.crontab.stat().st_mode))
     return count
 
 
