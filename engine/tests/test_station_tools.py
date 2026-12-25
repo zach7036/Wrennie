@@ -1360,6 +1360,16 @@ def test_a_diagnostics_file_names_no_address_when_a_camera_or_an_alert_fails(tmp
         encoding="utf-8",
     )
     app = create_app(s.data, clock=lambda: NOW, run_jobs=False)
+    # On the Station page an admin reads all of it; anyone else, all but where the camera is.
+    said = {
+        role: [
+            x["message"]
+            for x in signed_in(app, s.data, role).get("/api/v2/health").json()["engine"]["sources"]
+        ]
+        for role in ("admin", "viewer")
+    }
+    assert said["admin"] == SILENT_CAMERAS
+    assert "tcp://… failed: Connection refused" in said["viewer"][0] and "hostname …:" in said["viewer"][1]
     got = signed_in(app, s.data).get("/api/v2/diagnostics.zip")
     bundle = zipfile.ZipFile(io.BytesIO(got.content))
     for name in bundle.namelist():
