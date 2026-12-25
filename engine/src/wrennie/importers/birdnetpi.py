@@ -1958,6 +1958,13 @@ class _Run:
                     f"{'It counts' if faint == 1 else 'They count'} here as on BirdNET-Pi; if you know "
                     f"{'it' if faint == 1 else 'one'} isn’t around, its own page can leave it out."
                 )
+        if report.unreadable:
+            one = report.unreadable == 1
+            report.warnings.append(
+                f"{report.unreadable:,} of BirdNET-Pi’s detections couldn’t be read, and "
+                f"{'was' if one else 'were'} left out: a date, time, score, bird or recording’s name is "
+                "missing or damaged."
+            )
         if self.hidden:
             report.remarks.append(
                 f"{self.hidden:,} recordings hidden from the statistics on BirdNET-Pi came over as “not a "
@@ -2057,7 +2064,7 @@ def in_words(report: ImportReport) -> list[str]:
     ]
     came = [part for part in came if part]
     lines = [
-        f"{_some(report.detections, 'detection', 'detections')} of "
+        f"{_some(report.detections - report.unreadable, 'detection', 'detections')} of "
         f"{_some(report.kinds, 'bird', 'birds')} came over, in {_took(report.seconds)}"
         + (f", with {_listing(came)}" if came else "")
         + "."

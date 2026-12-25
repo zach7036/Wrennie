@@ -1073,3 +1073,19 @@ def test_a_recordings_number_given_to_another_takes_nothing_from_it(repo, data, 
     assert [tuple(c) for c in repo.con.execute("SELECT event_id, path, start_offset_ms FROM clips")] == [
         (jay, "jay.opus", -900)
     ]
+
+
+def test_detections_that_cant_be_read_are_said(repo, tmp_path):
+    rows = [
+        row(DAY, "07:00:00", *CARDINAL, 0.9),
+        row(DAY, "7 o'clock", *CARDINAL, 0.9),
+        (*row(DAY, "07:10:00", *CARDINAL, 0.9)[:-1], ""),  # no recording's name
+    ]
+    report = import_birdnetpi(old_station(tmp_path / "birds.db", rows), repo, TZ)
+    assert report.unreadable == 2 and len(events(repo)) == 1
+    said = birdnetpi.in_words(report)
+    assert said[0].startswith("1 detection of 1 bird came over")
+    assert (
+        "2 of BirdNET-Pi’s detections couldn’t be read, and were left out: a date, time, score, bird or "
+        "recording’s name is missing or damaged." in said
+    )
