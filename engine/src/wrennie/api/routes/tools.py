@@ -224,19 +224,20 @@ def _hosts(ctx: AppContext, con) -> set[str]:
     """Every computer the station was told of: its cameras and streams, Home Assistant, where its
     alerts go, and where people open it. (They say where on a network, or on the internet, it is.)"""
     s = ctx.settings
-    cameras = [s.front_page.camera_url, *(src.url for src in s.sources)]
-    others = [s.home_assistant.url, s.web_address, s.classic_url]
+    told = [s.front_page.camera_url, s.home_assistant.url, s.web_address, s.classic_url]
+    told += [src.url for src in s.sources]
+    services: list[str] = []
     for target in Targets(con, ctx.settings_store.secrets).all():
-        others += [target.config.get("host"), target.secret.get("url")]
-        others += apprise_addresses(target.secret.get("urls") or "")[0]
+        told += [target.config.get("host"), target.secret.get("url")]
+        services += apprise_addresses(target.secret.get("urls") or "")[0]
     hosts = set()
-    for told, camera in [*((a, True) for a in cameras), *((a, False) for a in others)]:
+    for address in filter(None, [*told, *services]):
         try:
-            host = urlsplit(told if "://" in (told or "") else f"//{told or ''}").hostname or ""
+            host = urlsplit(address if "://" in address else f"//{address}").hostname or ""
         except ValueError:
             continue
-        # (A word alone may be any word of a log, a topic of ntfy's say: only a camera's is looked for.)
-        if "." in host or (camera and len(host) > 3):
+        # (Of Apprise's, only what is plainly a computer: a topic of ntfy's may be any word of a log.)
+        if "." in host or (len(host) > 3 and address not in services):
             hosts.add(host)
     return hosts - {"localhost", "127.0.0.1"}
 

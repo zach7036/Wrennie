@@ -45,7 +45,7 @@ from wrennie.jobs import tasks
 from wrennie.notify import delivery
 from wrennie.notify.targets import Targets
 from wrennie.runtime import beside_birdnet_pi, birdnet_pi_stream, build_engine, live_sources, not_listening
-from wrennie.settings import Detection, FrontPage, Pause, Settings, Source
+from wrennie.settings import Detection, FrontPage, HomeAssistant, Pause, Settings, Source
 from wrennie.store import Repository, connect
 
 DAY_MS = 24 * 3600 * 1000
@@ -1329,7 +1329,14 @@ def test_a_diagnostics_file_names_no_address_when_a_camera_or_an_alert_fails(tmp
                     Source(name="Gate", kind="stream", url="rtsp://Oak-Yard.example.org/live"),
                     Source(name="Pi", kind="stream", url="http://127.0.0.1:8000/stream"),
                 ],
-                "front_page": FrontPage(note="Our yard at 12 Elm Street", caption="Elm Street, in May"),
+                "front_page": FrontPage(
+                    note="Our yard at 12 Elm Street",
+                    caption="Elm Street, in May",
+                    picture="camera",
+                    camera_url="http://porch-cam/snap.jpg",
+                ),
+                "home_assistant": HomeAssistant(url="https://elmhouse:8123", temperature="sensor.garden"),
+                "web_address": "http://elm-street.example.org:8390",
             }
         )
     )
@@ -1345,6 +1352,13 @@ def test_a_diagnostics_file_names_no_address_when_a_camera_or_an_alert_fails(tmp
             for name, said in zip(("Feeder", "Gate"), SILENT_CAMERAS, strict=True)
         ],
     )
+    # (As Home Assistant's certificate is refused: the check-up says it, and so does the job's own row.)
+    refused = "Home Assistant couldn’t be reached: certificate is not valid for 'elmhouse'"
+    s.con.execute(
+        "INSERT INTO job_state (name, next_run_utc_ms, last_run_utc_ms, last_status, last_message) "
+        "VALUES ('sensors', ?, ?, 'failed', ?)",
+        (NOW, NOW, refused),
+    )
     s.data.logs.mkdir(parents=True, exist_ok=True)
     (s.data.logs / "wrennie.log").write_text(
         "\n".join(
@@ -1354,6 +1368,7 @@ def test_a_diagnostics_file_names_no_address_when_a_camera_or_an_alert_fails(tmp
                 'WARNING apprise: Connection error while submitting email to "smtp.example.net"',
                 "WARNING apprise: ann@b.example was turned away",
                 "ERROR broker.example.com didn't answer",
+                "WARNING porch-cam gave no picture; people open http://elm-street.example.org:8390",
                 "http://127.0.0.1:8000/stream: Server returned 404 Not Found",
             ]
         ),
@@ -1374,10 +1389,12 @@ def test_a_diagnostics_file_names_no_address_when_a_camera_or_an_alert_fails(tmp
     bundle = zipfile.ZipFile(io.BytesIO(got.content))
     for name in bundle.namelist():
         text = bundle.read(name).decode()
-        for private in ("192.168.77.9", "example", "Elm"):
-            assert private not in text, (name, private)
+        for private in ("192.168.77.9", "example", "elm", "porch"):
+            assert private not in text.lower(), (name, private)
     # What went wrong is still said, and so is an address of this computer's own.
     assert "Connection to tcp://… failed: Connection refused" in bundle.read("about.txt").decode()
+    assert "certificate is not valid for '…'" in bundle.read("checkup.json").decode()
+    assert "certificate is not valid for '…'" in bundle.read("health.json").decode()
     kept = bundle.read("logs.txt").decode()
     assert "hostname …: Name or service not known" in kept
     assert "http://127.0.0.1:8000/stream: Server returned 404" in kept
