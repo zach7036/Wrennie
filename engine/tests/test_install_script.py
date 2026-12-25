@@ -617,3 +617,30 @@ def test_a_wrennie_that_does_not_answer_gives_the_station_back():
     gives_back = INSTALLER[at : INSTALLER.index("  else\n", at)]
     assert gives_back.index("wrennie.switch back") < gives_back.index("was started again as it was")
     assert gives_back.count("fail ") == 2  # (and if even that didn't work, how to do it by hand)
+
+
+def _packages(*, lists: bool, there: bool) -> subprocess.CompletedProcess:
+    """What the installer does about packages it needs, run by the shell itself with a stand-in for apt."""
+    if not (bash := shutil.which("bash")):
+        pytest.skip("no bash here")
+    step = INSTALLER[INSTALLER.index('if [[ ${#NEED_APT[@]} -gt 0 ]]; then\n  say "Installing') :]
+    step = step[: step.index("\nfi\n") + 4]
+    script = (
+        "set -euo pipefail\nAGAIN='run this again'\nNEED_APT=(ffmpeg alsa-utils)\n"
+        'say() { echo "$*"; }\nnote() { echo "$*"; }\nfail() { echo "Stopped: $*"; exit 1; }\n'
+        f'apt-get() {{ if [[ " $* " == *" update "* ]]; then return {0 if lists else 100}; fi; '
+        f'echo "asked for ${{*: -2}}"; return {0 if there else 100}; }}\n{step}echo "went on"\n'
+    )
+    return subprocess.run([bash, "-c", script], capture_output=True, text=True)
+
+
+def test_it_never_goes_on_without_the_packages_it_needs():
+    """With the lists of packages not all to be had (no network for a minute, or one old source that is
+    gone), the packages were never asked for, and it went on without a word: a station with no
+    ffmpeg, or no arecord to find its microphone with."""
+    assert _packages(lists=True, there=True).stdout.endswith("asked for ffmpeg alsa-utils\nwent on\n")
+    tried = _packages(lists=False, there=True)
+    assert tried.returncode == 0 and "asked for ffmpeg alsa-utils\nwent on" in tried.stdout
+    without = _packages(lists=False, there=False)
+    assert without.returncode == 1 and "went on" not in without.stdout
+    assert "Stopped: ffmpeg alsa-utils couldn't be installed" in without.stdout

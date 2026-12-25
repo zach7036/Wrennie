@@ -786,7 +786,10 @@ if [[ ${#NEED_APT[@]} -gt 0 ]]; then
   note "This can take a few minutes."
   # A download that stalls is tried again, and a computer busy with updates of its own is waited for.
   APT=(-qq -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o DPkg::Lock::Timeout=300)
-  apt-get "${APT[@]}" update && DEBIAN_FRONTEND=noninteractive apt-get "${APT[@]}" install -y "${NEED_APT[@]}"
+  # (A list that can't be fetched, of a source someone added once, say, needn't be in the way of these.)
+  apt-get "${APT[@]}" update || note "(The lists of packages couldn't all be fetched: trying with what is there.)"
+  DEBIAN_FRONTEND=noninteractive apt-get "${APT[@]}" install -y "${NEED_APT[@]}" \
+    || fail "${NEED_APT[*]} couldn't be installed (why is said above), and Wrennie needs it. Check that this computer is online, then $AGAIN."
 fi
 
 if ! id "$USER_NAME" >/dev/null 2>&1; then
