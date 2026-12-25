@@ -738,3 +738,15 @@ systemctl() {{ echo "systemctl $*"; }}
     assert any("Stopped: " in line and "--no-import" in line for line in lines)
     fine = subprocess.run([bash, "-c", script, "bash", "true"], cwd=tmp_path, capture_output=True, text=True)
     assert fine.returncode == 0 and fine.stdout.splitlines()[-1] == "went on"
+
+
+def test_a_strict_umask_doesnt_keep_wrennie_from_its_own_programs(tmp_path):
+    """Run by someone whose umask is 077 (a hardened computer; sudo keeps it), the programs were made for
+    root alone, and Wrennie's user couldn't start them."""
+    if not (bash := shutil.which("bash")) or sys.platform == "win32":
+        pytest.skip("needs a shell with permissions")
+    head = INSTALLER[INSTALLER.index("set -euo pipefail\n") : INSTALLER.index("ROOT=/opt/wrennie\n")]
+    subprocess.run([bash, "-c", f"umask 077\n{head}mkdir venv\n"], cwd=tmp_path, check=True)
+    assert (tmp_path / "venv").stat().st_mode & 0o777 == 0o755
+    # (What is made in the station's own folder is still for its user alone.)
+    assert "as_station() { ( umask 077;" in INSTALLER and "( umask 077; cd / && setpriv" in INSTALLER

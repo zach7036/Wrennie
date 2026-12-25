@@ -53,6 +53,7 @@
 #
 # To remove Wrennie again: sudo bash /opt/wrennie/uninstall.sh
 set -euo pipefail
+umask 022  # (what it installs is run by Wrennie's own user, however strict the one is of whoever runs this)
 
 ROOT=/opt/wrennie
 DATA=/var/lib/wrennie
