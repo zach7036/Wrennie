@@ -458,3 +458,25 @@ test.describe('on a screen set to 125%', () => {
 		await expect(full).toBeVisible();
 	});
 });
+
+test('A share link opens again in a browser that has opened it before, and leaves someone with an account signed in', async ({ page, browser }) => {
+	// A television switched on again, or the same message tapped twice: the browser was still signed in
+	// by the link, and the station's answer read as though the link had stopped working.
+	const made = await (
+		await page.request.post('/api/v2/share-links', { data: { label: 'A test’s wall display', can_listen: false }, headers: { 'X-CSRF-Token': csrf } })
+	).json();
+	await page.goto('/more');
+	const wall = await browser.newContext({ baseURL: new URL(page.url()).origin, viewport: page.viewportSize() ?? undefined });
+	const tv = await wall.newPage();
+	for (const time of ['first', 'second', 'third']) {
+		await tv.goto(`${made.path}?to=display`);
+		await expect(tv, `the ${time} time`).toHaveURL(/\/display$/);
+		await expect(tv.locator('.display .clock')).toBeVisible();
+	}
+	await wall.close();
+
+	// Whoever made it tries it in their own browser: they see the display, and are still themselves.
+	await page.goto(`${made.path}?to=display`);
+	await expect(page).toHaveURL(/\/display$/);
+	expect((await get(page, '/api/v2/auth/me')).kind).toBe('user');
+});

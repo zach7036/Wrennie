@@ -10,7 +10,11 @@
 
 	onMount(async () => {
 		try {
-			await auth.openShareLink(page.params.token ?? '');
+			// Who is here already is asked first. A browser that has opened the link before (a television
+			// switched on again) is still signed in by it, and then the station takes no request that
+			// doesn't show it knows so. Someone signed in with an account goes in as themselves.
+			await auth.load();
+			if (auth.me?.kind !== 'user') await auth.openShareLink(page.params.token ?? '');
 			// "?to=display" opens the wall display; anything else opens the station's front page.
 			await goto(page.url.searchParams.get('to') === 'display' ? '/display' : '/', { replaceState: true });
 		} catch (err) {
