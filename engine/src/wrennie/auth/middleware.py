@@ -16,6 +16,7 @@ from collections.abc import Callable
 from http.cookies import SimpleCookie
 
 import anyio
+from fastapi import HTTPException
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -26,6 +27,7 @@ from .store import ANONYMOUS, EXTEND_AFTER_MS, SESSION_MS, AuthStore, Identity
 COOKIE = "wrennie_session"
 UNSAFE = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 CACHE_S = 30.0
+OPEN_BYTES = 64 * 1024  # what may be sent to a route open to anyone: a name and a password are far less
 
 
 def session_cookie(token: str, *, secure: bool, max_age_s: int = SESSION_MS // 1000) -> str:
@@ -64,6 +66,22 @@ async def _reply(send: Send, status: int, detail: str) -> None:
         }
     )
     await send({"type": "http.response.body", "body": body})
+
+
+def _at_most(receive: Receive, most: int) -> Receive:
+    """What is sent, refused once it is more than ``most`` bytes. (A body is read whole into memory
+    before anyone asks who sent it: a huge one could use up the station's, and stop the listening.)"""
+    got = 0
+
+    async def counted() -> Message:
+        nonlocal got
+        message = await receive()
+        got += len(message.get("body", b""))
+        if got > most:
+            raise HTTPException(413, "That is far more than signing in takes.")
+        return message
+
+    return counted
 
 
 class AuthMiddleware:
@@ -134,6 +152,8 @@ class AuthMiddleware:
                 await _reply(send, 403, "Your account can't do this.")
             return
         if method in UNSAFE:
+            if level == "public":
+                receive = _at_most(receive, OPEN_BYTES)
             if identity.read_only and level != "public":
                 await _reply(send, 403, "This token can only read.")
                 return

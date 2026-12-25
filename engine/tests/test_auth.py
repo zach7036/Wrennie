@@ -336,3 +336,18 @@ def test_guessing_the_password_on_the_change_page_is_slowed_down_too(tmp_path):
     assert codes[:5] == [403] * 5 and codes[-1] == 429
     # It locks nobody out of signing in.
     assert signed_in(app, data, "member").get("/api/v2/auth/me").status_code == 200
+
+
+def test_someone_not_signed_in_can_not_fill_the_memory(tmp_path):
+    """What is sent to a route open to anyone was read whole before it was looked at: 200 MB of it
+    took 600 MB of memory, on a computer that may have 2 GB and has birds to listen to."""
+    client = TestClient(create_app(new_station(tmp_path), run_jobs=False))
+    for route in ("login", "setup", "share"):
+        for sent in (b" " * 70_000, iter([b" " * 40_000] * 2)):  # (said how long it is beforehand, or not)
+            got = client.post(
+                f"/api/v2/auth/{route}", content=sent, headers={"content-type": "application/json"}
+            )
+            assert got.status_code == 413, route
+    # The longest name and password there may be still get an answer of their own.
+    longest = {"name": "é" * 60, "password": "é" * 1024}
+    assert client.post("/api/v2/auth/login", json=longest).status_code == 401
