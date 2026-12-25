@@ -18,7 +18,7 @@ body:
     id: version
     attributes:
       label: Wrennie's version
-      description: At the foot of the Station page.
+      description: On the Station page, under Updates.
       placeholder: "1.0.0"
     validations:
       required: true

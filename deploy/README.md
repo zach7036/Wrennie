@@ -16,6 +16,10 @@ Its last lines have a link to open, on any computer or phone on the same network
 station's setup code in it, so there is no code to copy: only a name and a password to choose. (The code
 is also on the station until then: `sudo cat /var/lib/wrennie/setup-code`.)
 
+The link has the computer's name in it (`http://raspberrypi.local:8390/…`), which some phones, computers
+and networks can't find. Then put its address in place of the name: `hostname -I`, typed on the station,
+gives it (the first one, like `192.168.1.20`).
+
 By hand, with the files of a release downloaded into one folder (`install.sh`, `allowed_signers`, the
 bundle and its `.sig`):
 
@@ -53,6 +57,8 @@ sudo bash install.sh --bundle wrennie-1.0.0.tar.gz
   computer with no BirdNET-Pi it does nothing.
 - Keeps the remover the release brings as `/opt/wrennie/uninstall.sh`, and says so in its last lines
   (see Removing).
+- Puts a short name for the station's own commands at `/usr/local/bin/wrennie`: `sudo wrennie user passwd
+  NAME` sets a forgotten password. It runs them as the `wrennie` user.
 
 No helper trusts what is in the data folder, which belongs to the `wrennie` user and not to
 root: a request is read only as a small ordinary file, and what a helper writes there replaces
@@ -281,7 +287,7 @@ away, and nowhere else.
 From the app (Station → Software → Update), or by hand:
 
 ```bash
-sudo /opt/wrennie/current/venv/bin/python -m wrennie.update --bundle wrennie-0.2.0.tar.gz
+sudo /opt/wrennie/current/venv/bin/python -m wrennie.update --bundle wrennie-1.0.1.tar.gz
 ```
 
 After an update, each person who opens the app is told once what changed, in a few lines
@@ -305,7 +311,7 @@ its service, shows what it will do, and asks before doing it.
 
 - It stops Wrennie, takes its services out of systemd (`wrennie.service`, `wrennie-update` and
   `wrennie-power`, the helper that switches over from BirdNET-Pi, and anything added to them) and
-  removes its programs (`/opt/wrennie`).
+  removes its programs (`/opt/wrennie`, and the short name for them, `/usr/local/bin/wrennie`).
 - The station's data (`/var/lib/wrennie`: its history, recordings, settings and accounts) is kept,
   with the `wrennie` user that owns it, unless you say to delete it. That is asked separately
   ("Also delete the station's data…? It can't be undone."), and anything but a yes is a no. Data

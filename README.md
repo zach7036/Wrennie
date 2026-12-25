@@ -64,8 +64,11 @@ On the Pi itself, over SSH, or in your browser with
 curl -fsSL https://zach7036.github.io/wrennie/get.sh | sudo bash
 ```
 
-It shows what it will do and asks before doing it. When it is done it gives you a link to open, with
-your setup code already in it, and the setup takes a few minutes there. New to this? Follow it
+It shows what it will do and asks before doing it (type `y`, then Enter). When it is done it gives you a
+link to open on your phone or computer, on the same network as the Pi. Your setup code is already in it,
+and the setup takes a few minutes there. If the link doesn't open, your device may not find the Pi by its
+name: type `hostname -I` on the Pi, and put the first number it answers in place of the name in the link
+(like `http://192.168.1.20:8390/…`). New to this? Follow it
 [step by step](https://zach7036.github.io/wrennie/install.html), or read
 [everything the installer does](deploy/README.md).
 
@@ -88,7 +91,9 @@ doesn't start well is taken back by itself.
 ## Privacy
 
 - What it hears is worked out on the Pi, and stays there unless you share it.
-- A moment with a voice in it isn't recorded, unless you turn that off.
+- A moment in which it hears a voice isn't recorded, unless you turn that off. (It goes by BirdNET's
+  ear, which can miss a faint one. Live plays the microphone as it is, to the people you let in, unless
+  you turn that off too.)
 - It looks a few things up: photos and a few words about each bird (Wikipedia), the weather at your
   place (Open-Meteo, told your place to about a kilometer), and whether a new version is out
   (GitHub). Each has its own switch.
