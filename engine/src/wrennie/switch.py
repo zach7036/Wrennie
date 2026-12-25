@@ -476,7 +476,7 @@ def _write_root_file(path: Path, text: str, mode: int) -> None:
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), mode)
     try:
         try:
-            left = memoryview(text.encode("utf-8"))
+            left = memoryview(text.encode("utf-8", "surrogateescape"))
             while left:  # (a disk that fills up takes part of it and says so only at the next write)
                 left = left[os.write(fd, left) :]
             os.fsync(fd)
@@ -488,9 +488,15 @@ def _write_root_file(path: Path, text: str, mode: int) -> None:
         raise
 
 
+def _read_crontab(host: Host) -> str:
+    """The computer's crontab. (A note in it may be in another alphabet than UTF-8, by someone's old
+    editor: those bytes are carried along, and written back as they were.)"""
+    return host.crontab.read_text(encoding="utf-8", errors="surrogateescape")
+
+
 def _crontab(host: Host, change: Callable[[str], tuple[str, int]]) -> int:
     try:
-        text = host.crontab.read_text(encoding="utf-8")
+        text = _read_crontab(host)
     except FileNotFoundError:
         return 0
     changed, count = change(text)
@@ -781,7 +787,7 @@ def over(host: Host, microphone: str | None) -> list[str]:
     _station_must(host, "Looking for BirdNET's files", "birdnet", "--data", str(host.data))
     original = None
     try:
-        original = host.crontab.read_text(encoding="utf-8")
+        original = _read_crontab(host)
     except OSError:
         pass
     state = {"switched": False, "started_utc_ms": round(host.clock() * 1000), "units": units, "masked": []}

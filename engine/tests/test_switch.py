@@ -270,6 +270,22 @@ def test_switching_over_and_back_leaves_birdnet_pi_as_it_was(tmp_path):
     assert going_back[-1] == ["systemctl", "start", "wrennie.service"]
 
 
+def test_a_note_in_another_alphabet_doesnt_stand_in_the_way(tmp_path):
+    """/etc/crontab with a note saved by an old editor (Latin-1, not UTF-8). Reading it failed: such a
+    station couldn't be moved, and with one added after the move, going back ended there, with
+    BirdNET-Pi still held back and Wrennie stopped."""
+    pc = Computer(tmp_path)
+    before, note = pc.standing(), "# sauvegarde d\u00e9marr\u00e9e la nuit\n".encode("latin-1")
+    jobs = note + CRONTAB.encode()
+    pc.host.crontab.write_bytes(jobs)
+    switch.over(pc.host, MIC)
+    assert pc.host.crontab.read_bytes().startswith(note + b"# /etc/crontab")
+    assert pc.host.crontab.read_bytes().count(switch.PAUSED.encode()) == 6
+    pc.host.crontab.write_bytes(pc.host.crontab.read_bytes() + note)
+    switch.back(pc.host)
+    assert pc.host.crontab.read_bytes() == jobs + note and pc.standing() == before
+
+
 def test_a_microphone_that_gives_no_sound_changes_nothing(tmp_path):
     pc = Computer(tmp_path, sound=False)
     before, sources = pc.standing(), pc.sources()
