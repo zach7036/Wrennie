@@ -313,3 +313,28 @@ test('a bird’s page pins a recording and lists its recent visits', async ({ pa
 	await same.locator('button.pin').click();
 	await expect(same.locator('button.pin')).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('Undo that didn’t work says so, and can be pressed again', async ({ page }) => {
+	const broken: string[] = [];
+	page.on('pageerror', (e) => broken.push(String(e)));
+	// (Nothing is deleted here: the station's answers are made up.)
+	await page.route('**/api/v2/recordings/delete', (route) => route.fulfill({ json: { deleted: 1, deleted_utc_ms: 1, days: 30 } }));
+	let tries = 0;
+	await page.route('**/api/v2/deleted/recordings/restore', (route) => {
+		tries += 1;
+		return tries === 1 ? route.fulfill({ status: 503, json: { detail: 'The station is busy. Try again in a moment.' } }) : route.fulfill({ json: { restored: 1 } });
+	});
+	await page.goto(`/detections/${items[0].id}`);
+	await settled(page);
+	await page.getByRole('button', { name: /^Delete/ }).first().click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByText('Only the recording').click();
+	await dialog.getByRole('button', { name: /^Delete/ }).click();
+	const tray = page.locator('.tray .notice');
+	await expect(tray).toContainText('Recording deleted');
+	await tray.getByRole('button', { name: 'Undo' }).click();
+	await expect(tray).toContainText('The station is busy. Try again in a moment.');
+	await tray.getByRole('button', { name: 'Undo' }).click();
+	await expect(tray).toContainText('Recording put back.');
+	expect(broken).toEqual([]);
+});
