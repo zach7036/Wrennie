@@ -29,3 +29,16 @@ test('cards side by side hold what is in them, in a narrower window', async ({ p
 		expect(over, `Birds, ${width} wide`).toEqual([]);
 	}
 });
+
+test('a page shorter than a phone’s window starts right under the bar, like any other', async ({ page, isMobile }) => {
+	test.skip(!isMobile, 'a wide window has no bar over its pages');
+	expect((await page.request.post('/api/v2/auth/login', { data: DEMO })).ok(), 'signing in to the demo station').toBeTruthy();
+	// (The room left over was shared out between the bar and the page, which stood lower for it.)
+	const under = async (path: string) => {
+		await page.goto(path);
+		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+		await page.waitForTimeout(400);
+		return page.evaluate(() => Math.round(document.querySelector('main')!.getBoundingClientRect().top - document.querySelector('.mobilebar')!.firstElementChild!.getBoundingClientRect().bottom));
+	};
+	expect(await under('/more')).toBe(await under('/recordings'));
+});

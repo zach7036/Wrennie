@@ -315,6 +315,7 @@
 	@media (max-width: 1023px) {
 		.shell {
 			grid-template-columns: minmax(0, 1fr);
+			align-content: start; /* (a page shorter than the window starts right under the bar) */
 		}
 		.sidebar,
 		.topbar {
