@@ -96,20 +96,30 @@ def listing(data: DataDir) -> list[dict]:
     return sorted(out, key=lambda b: (b["created_utc_ms"], b["name"]), reverse=True)
 
 
-def prune(data: DataDir) -> list[str]:
-    """Remove backups beyond what's kept for each reason; returns the names removed."""
+def prune(data: DataDir, *, keep: str | None = None) -> list[str]:
+    """Remove backups beyond what's kept for each reason; returns the names removed. The one being
+    restored (``keep``) stays however old it is, and so does one waiting for Wrennie to start."""
     removed = []
+    needed = (keep, pending(data))
     seen: dict[str, int] = {}
     for item in listing(data):
         seen[item["reason"]] = seen.get(item["reason"], 0) + 1
-        if seen[item["reason"]] > KEEP[item["reason"]]:
+        if seen[item["reason"]] > KEEP[item["reason"]] and item["name"] not in needed:
             (data.backups / item["name"]).unlink(missing_ok=True)
             removed.append(item["name"])
     return removed
 
 
-def make(data: DataDir, reason: str = "manual", *, secrets: bool = False, now_ms: int | None = None) -> Path:
-    """Back the station up now. Raises BackupError when there isn't room."""
+def make(
+    data: DataDir,
+    reason: str = "manual",
+    *,
+    secrets: bool = False,
+    now_ms: int | None = None,
+    keep: str | None = None,
+) -> Path:
+    """Back the station up now. Raises BackupError when there isn't room. ``keep`` is a backup that
+    is not to make way for this one."""
     from .store import connect, schema_version
 
     if reason not in KEEP:
@@ -166,7 +176,7 @@ def make(data: DataDir, reason: str = "manual", *, secrets: bool = False, now_ms
             for name, path in files.items():
                 tar.add(path, arcname=name)
         os.replace(partial, target)
-    prune(data)
+    prune(data, keep=keep)
     return target
 
 
@@ -280,7 +290,7 @@ def restore(
     manifest = check(path, data)
     before = None
     if data.db_path.exists() and not resumed:
-        before = make(data, "restore", secrets=True, now_ms=now_ms)
+        before = make(data, "restore", secrets=True, now_ms=now_ms, keep=path.name)
     with tarfile.open(path, "r:gz") as tar, tempfile.TemporaryDirectory(dir=data.root) as work:
         for name in manifest["files"]:
             tar.extract(name, work, filter="data")
