@@ -669,3 +669,41 @@ def test_a_wrennie_that_no_longer_runs_is_installed_afresh(tmp_path):
         wrennie.chmod(0o755)
         done = subprocess.run([bash, "-c", script], cwd=tmp_path, capture_output=True, text=True)
         assert (done.returncode, done.stdout.strip()) == (0, updates), done.stderr
+
+
+def test_wrennie_goes_only_into_folders_of_its_own(tmp_path):
+    """Everything in the data folder is made its user's, and the remover deletes both folders whole: with
+    ``--data /mnt/usb``, all else on that disk. And a path with a space in it can't be put in a unit:
+    it was found out at the very end, by a Wrennie that didn't answer."""
+    if not (bash := shutil.which("bash")):
+        pytest.skip("no bash here")
+    path = next(line for line in INSTALLER.splitlines() if line.startswith("plain_path() {"))
+    step = INSTALLER[
+        INSTALLER.index("# Where Wrennie goes: two folders") : INSTALLER.index("# Room on the disk. A")
+    ]
+    assert INSTALLER.index(path) < INSTALLER.index(step) < DOING
+
+    def goes(root: Path | str, data: Path | str) -> str:
+        script = (
+            "set -euo pipefail\nUSER_NAME=wrennie ROOT=$1 DATA=$2\n"
+            f'fail() {{ echo "$*"; exit 1; }}\n{path}\n{step}echo fine\n'
+        )
+        done = subprocess.run(
+            [bash, "-c", script, "bash", str(root), str(data)], capture_output=True, text=True
+        )
+        assert (done.returncode == 0) is (done.stdout == "fine\n"), done.stderr
+        return done.stdout
+
+    new, empty, usb, disk, station, programs = (
+        tmp_path / n for n in ["new", "empty", "usb", "disk", "station", "programs"]
+    )
+    for folder in (empty, usb / "photos", disk / "lost+found", station, programs / "releases"):
+        folder.mkdir(parents=True)
+    (station / "wrennie.json").touch()
+    for root, data in ((new, new), (programs, station), (empty, empty), (new, disk)):
+        assert goes(root, data) == "fine\n", (root, data)
+    assert f"--data, like {usb}/wrennie" in goes(new, usb)
+    assert f"--root, like {usb}/wrennie" in goes(usb, new)
+    for odd in ("/media/pi/My Passport/wrennie", "wrennie", "/", "/srv/../etc"):
+        assert "a folder's whole path, with no spaces in it" in goes(new, odd), odd
+        assert "a folder's whole path, with no spaces in it" in goes(odd, new), odd

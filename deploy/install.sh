@@ -420,6 +420,26 @@ if [[ $SYSTEMD == 1 ]]; then
   REASON=""
 fi
 
+# Where Wrennie goes: two folders of its own, by names a systemd unit can hold as they are. The data
+# folder becomes its user's with all that is in it, and the remover takes either away whole: so never
+# one that holds anything else (a USB disk itself, say, instead of a folder on it).
+for folder in "$ROOT" "$DATA"; do
+  plain_path "$folder" || fail "--root and --data take a folder's whole path, with no spaces in it, like /mnt/disk/wrennie (not \"$folder\"). Nothing was changed."
+done
+holds_others() {  # holds_others FOLDER NAME... -> 0 when there are things in it, and none is a NAME of Wrennie's
+  local at=$1 name
+  shift
+  [[ -n "$(ls -A -I lost+found "$at" 2>/dev/null || true)" ]] || return 1
+  for name in "$@"; do if [[ -e $at/$name || -L $at/$name ]]; then return 1; fi; done
+}
+if holds_others "$ROOT" releases current; then
+  fail "there are other things in $ROOT, and Wrennie needs a folder of its own for its programs: give it one with --root, like $ROOT/wrennie. Nothing was changed."
+fi
+# (One an install that was cut short made is its user's already.)
+if holds_others "$DATA" wrennie.json wrennie.db && [[ "$(stat -L -c %U "$DATA" 2>/dev/null || true)" != "$USER_NAME" ]]; then
+  fail "there are other things in $DATA, and Wrennie needs a folder of its own for the station's data: give it one with --data, like $DATA/wrennie. Nothing was changed."
+fi
+
 # Room on the disk. A folder's disk, as "device total used free" (MB), from the nearest folder there is.
 disk() {
   local at="$1"
