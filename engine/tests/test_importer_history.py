@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from wrennie import recordings
 from wrennie.importers import birdnetpi
 from wrennie.importers.birdnetpi import (
     NOTIFY_TO_ALERTS,
@@ -26,7 +27,7 @@ from wrennie.importers.birdnetpi import (
 from wrennie.importers.job import check_upload
 from wrennie.store import queries as q
 from wrennie.sun import sun_times
-from wrennie.timeutil import computer_zone, local_to_utc_ms, zone
+from wrennie.timeutil import computer_zone, local_stamp, local_to_utc_ms, zone
 
 TZ = "America/Chicago"
 HERE = (38.63, -90.2)  # (the demo station's made-up place)
@@ -854,8 +855,6 @@ def test_the_library_plays_each_of_a_detections_recordings(tmp_path):
 def test_a_detection_with_several_recordings_comes_back_whole(repo, data, tmp_path):
     """Deleted and put back after its number was taken, a detection's recordings keep names of
     their own, and stay known as the recordings of its chunks."""
-    from wrennie import recordings
-    from wrennie.timeutil import local_stamp
 
     theirs = tmp_path / "Extracted"
     visit = [row(DAY, "07:00:00", *CARDINAL, 0.8), row(DAY, "07:00:03", *CARDINAL, 0.95)]
@@ -1010,3 +1009,27 @@ def test_a_live_database_is_counted_at_once(tmp_path):
         1,
         2,
     )  # about how many: its last row's number
+
+
+# -- odd rows, and what must not go astray ------------------------------------------------------------------
+
+
+def test_two_birds_with_one_name_heard_at_one_moment_both_come(repo, tmp_path):
+    """Two birds can have one name in the old station's language: heard as surely at one moment,
+    BirdNET-Pi gave both the same recording. The history comes all the same, and only once."""
+    same = name_of("Weißbauchamazilie", 0.8, DAY, "07:00:00")
+    rows = [
+        row(DAY, "07:00:00", "Avis prima", "Weißbauchamazilie", 0.8, file=same),
+        row(DAY, "07:00:00", "Avis secunda", "Weißbauchamazilie", 0.8, file=same),
+        row(DAY, "07:00:03", "Avis secunda", "Weißbauchamazilie", 0.9),
+        row(DAY, "08:00:00", *JAY, 0.9),
+    ]
+    old = old_station(tmp_path / "birds.db", rows)
+    assert import_birdnetpi(old, repo, TZ).events == 3
+    held = [(e["sci_name"], e["start_utc_ms"], e["hits"]) for e in events(repo)]
+    assert held == [
+        ("Avis prima", ms(DAY, "07:00:00"), 1),
+        ("Avis secunda", ms(DAY, "07:00:00"), 2),
+        ("Cyanocitta cristata", ms(DAY, "08:00:00"), 1),
+    ]
+    assert import_birdnetpi(old, repo, TZ).events == 0 and len(events(repo)) == 3

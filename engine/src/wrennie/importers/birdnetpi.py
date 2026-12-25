@@ -1168,22 +1168,27 @@ class _Run:
         species_id = self.species(ev.model_bird) if ev.model_bird else self.species(ev.sci, ev.com)
         stamp = local_stamp(start, self.tz)
         status, mark = self._judged(self._strong(evidence))
-        event_id = self.repo.insert_event(
-            species_id=species_id,
-            source_id=self.source_id(ev.source),
-            model_id=self.model_id,
-            start_ms=start,
-            end_ms=max(c.at for c in ev.chunks) + self.old.chunk_ms,
-            stamp=stamp,
-            max_conf=round(evidence.max_conf, 4),
-            mean_conf=round(evidence.mean_conf, 4),
-            hits=evidence.hits,
-            best_offset_ms=evidence.best.at - start,
-            status=status,
-            flags=mark,
-            origin="import",
-            legacy_ref=min(ev.chunks, key=lambda c: c.at).file,
-        )
+        what = {
+            "species_id": species_id,
+            "source_id": self.source_id(ev.source),
+            "model_id": self.model_id,
+            "start_ms": start,
+            "end_ms": max(c.at for c in ev.chunks) + self.old.chunk_ms,
+            "stamp": stamp,
+            "max_conf": round(evidence.max_conf, 4),
+            "mean_conf": round(evidence.mean_conf, 4),
+            "hits": evidence.hits,
+            "best_offset_ms": evidence.best.at - start,
+            "status": status,
+            "flags": mark,
+            "origin": "import",
+        }
+        try:
+            event_id = self.repo.insert_event(**what, legacy_ref=min(ev.chunks, key=lambda c: c.at).file)
+        except sqlite3.IntegrityError:
+            # Two birds with one name in the old station's language, heard as surely at one moment:
+            # BirdNET-Pi gave both the same recording. It is the first one's; this one is kept without.
+            event_id = self.repo.insert_event(**what)
         self.con.executemany(
             "INSERT OR IGNORE INTO legacy_detections (file_name, event_id, at_utc_ms, conf) VALUES (?, ?, ?, ?)",
             [(c.file, event_id, c.at, round(c.conf, 4)) for c in ev.chunks],
