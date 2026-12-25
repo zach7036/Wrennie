@@ -202,10 +202,14 @@ def install_release(
         if done.returncode != 0:
             shutil.rmtree(target, ignore_errors=True)
             raise UpdateError(f"Installing the release failed: {(done.stderr or done.stdout).strip()[-300:]}")
-    shutil.copytree(staged / "web", target / "web")
-    if (staged / REMOVER).is_file():  # (releases carry the remover that knows what they set up)
-        shutil.copyfile(staged / REMOVER, target / REMOVER)
-    (target / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    try:
+        shutil.copytree(staged / "web", target / "web")
+        if (staged / REMOVER).is_file():  # (releases carry the remover that knows what they set up)
+            shutil.copyfile(staged / REMOVER, target / REMOVER)
+        (target / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    except OSError as exc:  # (a full disk, which half a release would keep full)
+        shutil.rmtree(target, ignore_errors=True)
+        raise UpdateError(f"Installing the release failed: {str(exc)[-300:]}") from exc
     return target
 
 

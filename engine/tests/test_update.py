@@ -424,3 +424,21 @@ def test_a_unit_is_never_left_half_written(tmp_path):
     assert {p.name: p.read_text() for p in tmp_path.iterdir()} == before
     assert update.units.install(tmp_path, port=8400, run=None, **values) == ["wrennie.service"]
     assert update.units.installed(tmp_path)["port"] == 8400
+
+
+@needs_symlinks
+def test_a_release_the_disk_has_no_room_for_is_taken_off_it_again(tmp_path, installed, monkeypatch):
+    """With the disk filled by its last files, the half of a release that fitted stayed there and kept
+    the disk full, and the app said the release couldn't be fetched."""
+    update.point_current(installed, installed.releases / "0.1.0")
+    good = bundle(tmp_path / "wrennie-0.2.0.tar.gz", "0.2.0")
+    (tmp_path / "wrennie-0.2.0.tar.gz.sig").write_text("sig")
+
+    def full(_from, to):
+        to.mkdir()
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(update.shutil, "copytree", full)
+    with pytest.raises(UpdateError, match="Installing the release failed: .*No space left"):
+        update.apply(good, None, layout=installed, system=Machine("0.1.0").system())
+    assert installed.current.resolve().name == "0.1.0" and not (installed.releases / "0.2.0").exists()
