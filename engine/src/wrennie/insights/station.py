@@ -32,6 +32,12 @@ SPOT_MIN = 20  # spot checks answered before they are given as a share
 BAND_EDGES = (0.0, 0.5, 0.6, 0.7, 0.8, 0.9, 1.01)  # the model's confidence, for checking it against answers
 
 
+def _on_the_clock(ctx: Ctx, day: str, hour: int) -> bool:
+    """Whether the day has that hour: the one the clocks skip in spring is no hour to have missed."""
+    there = dt.datetime.combine(dt.date.fromisoformat(day), dt.time(hour, 59), tzinfo=ctx.tz)
+    return there.astimezone(dt.UTC).astimezone(ctx.tz).hour == hour
+
+
 def listening(ctx: Ctx, days: int = 30) -> dict:
     """Hours listened per day, the share of the last ``days`` days covered, and recent gaps."""
     rows = []
@@ -56,6 +62,8 @@ def listening(ctx: Ctx, days: int = 30) -> dict:
             if day == iso(ctx.today) and hour >= ctx.now.hour:
                 break
             quiet = ctx.effort.seconds(day, hour) < GAP_SECONDS
+            if quiet and not _on_the_clock(ctx, day, hour):
+                continue
             if quiet and open_gap is None:
                 open_gap = {"from": f"{day} {hour:02d}:00", "hours": 0}
             if quiet:

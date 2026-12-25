@@ -10,7 +10,7 @@ USB mic · RTSP camera · network mic
           │ raw PCM
           ▼
 ┌───────────────────── listening ──────────────────────┐
-│ capture ─► ring buffer (minutes of audio per source)│
+│ capture ─► ring buffer (a minute of audio a source) │
 │   ─► sliding windows ─► model runtime (LiteRT)      │
 │   ─► event builder (merge windows into one event)   │
 │   ─► filters: range · privacy · rules               │
@@ -54,7 +54,7 @@ microphones, `ffmpeg` for RTSP and network microphones (the system's, or the one
 brings on a computer without it). HTTP streams reconnect by themselves, any stream that stalls for 15
 seconds is restarted, and a stream's known delay (a BirdNET-Pi's Icecast stream runs a few seconds
 behind) is taken off its timestamps. PCM lands in a per-source ring buffer holding a
-few minutes of audio in RAM (about 29 MB for five minutes of 48 kHz mono). Nothing is written to the
+minute of audio in RAM (about 12 MB at 48 kHz). Nothing is written to the
 SD card until there is something worth keeping.
 
 **Windows and inference.** Windows slide over the buffer with overlap (3-second windows every 1.5
@@ -1272,8 +1272,8 @@ For whoever runs the station, from the Station page (`routes/tools.py`). Nothing
 ## Background jobs
 
 The process serving the API also runs the station's background jobs (`engine/src/wrennie/jobs/`), on
-two threads of their own, never on the engine's analysis thread: `jobs` for work that uses the CPU or
-the disk, and `outbox` for work that waits on the network. Only one process runs jobs for a station:
+three threads of their own, never on the engine's analysis thread: `jobs` for work that uses the CPU or
+the disk, `outbox` for work that waits on the network, and `sound` for the sound check. Only one process runs jobs for a station:
 the one holding a lease in the database, renewed every 20 seconds. Each job's schedule and last result
 live in `job_state`, so a restart keeps to the schedule and a job missed while the station was off runs
 once when it is back. A Pi has no clock of its own: nothing runs while the clock is plainly unset, and a

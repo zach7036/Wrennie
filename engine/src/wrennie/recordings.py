@@ -19,6 +19,7 @@ import csv
 import io
 import shutil
 import sqlite3
+import threading
 import time
 import zipfile
 from collections.abc import Iterator
@@ -375,7 +376,8 @@ def _render(source: Path, target: Path, codec: str, pitch: int) -> None:
         mono = lower_pitch(mono, rate, pitch)
     mono = np.clip(mono, -1.0, 1.0)
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(target.name + ".part")
+    # (A file of its own for each: two people, or two presses, can ask for the same copy at once.)
+    tmp = target.with_name(f"{target.name}.{threading.get_ident()}.part")
     kind = {
         "wav": ("WAV", "PCM_16"),
         "flac": ("FLAC", "PCM_16"),

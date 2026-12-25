@@ -10,6 +10,7 @@ from wrennie.api import create_app
 from wrennie.demo import DEMO_LOCATION, seed_demo
 from wrennie.insights import Ctx
 from wrennie.insights.rhythm import mornings
+from wrennie.insights.station import listening
 from wrennie.insights.stats import bootstrap_ratio, chao2, fisher_exact, wilson
 from wrennie.models.base import ModelInfo
 from wrennie.settings import DataDir
@@ -370,6 +371,24 @@ def test_a_brand_new_station_has_insights_without_errors(tmp_path):
     for topic in ("migration", "rhythm", "weather", "records", "trends", "station"):
         assert client.get(f"/api/v2/insights/{topic}").status_code == 200
     assert client.get("/api/v2/explore").json()["series"][0]["points"] == []
+
+
+def test_the_hour_the_clocks_skip_in_spring_is_no_gap(tmp_path):
+    con = connect(tmp_path / "spring.db")
+    migrate(con)
+    repo = Repository(con)
+    yard = repo.ensure_source("yard", "alsa")
+    at = to_utc_ms(dt.datetime(2026, 3, 6, tzinfo=TZ))
+    now = to_utc_ms(dt.datetime(2026, 3, 11, 12, tzinfo=TZ))
+    missed = to_utc_ms(dt.datetime(2026, 3, 9, 14, tzinfo=TZ))
+    while at < now:  # every hour there was, but for one two days on
+        if at != missed:
+            stamp = local_stamp(at, TZ)
+            repo.add_listening([(stamp.local_date, stamp.local_hour, yard, 3600)])
+        at += 3_600_000
+    gaps = listening(Ctx(con, TZ, now))["gaps"]
+    assert gaps == [{"from": "2026-03-09 14:00", "hours": 1, "to": "2026-03-09 15:00"}]
+    con.close()
 
 
 def test_imported_history_estimates_listening_time(year_station, tmp_path):

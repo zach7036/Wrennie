@@ -104,6 +104,23 @@ def test_the_schedule_keeps_across_restarts_and_catches_up_once(db):
     con.close()
 
 
+def test_a_job_put_off_by_a_clock_that_was_ahead_isnt_left_waiting(db):
+    clocks = Clocks(NOW + 4 * 365 * 86_400_000)  # the clock says 2030
+    todo = [Job("backup", lambda: "ok", daily_at=(3, 15)), Job("space", lambda: "ok", every_s=300)]
+    con = connect(db)
+    r = runner(db, todo, clocks)
+    r.load(con, clocks.wall)
+    for job in todo:
+        r.run_job(con, job)
+    clocks.wall = NOW  # switched off, and the clock is right the next time
+    r = runner(db, todo, clocks)
+    r.load(con, clocks.wall)
+    backup_at = dt.datetime.fromtimestamp(r._next["backup"] / 1000, TZ)
+    assert (backup_at.date(), backup_at.hour, backup_at.minute) == (dt.date(2026, 9, 29), 3, 15)
+    assert r._next["space"] == NOW + 300_000
+    con.close()
+
+
 def test_a_failing_job_is_recorded_and_tried_again_later(db):
     clocks = Clocks(NOW)
 
@@ -138,6 +155,46 @@ def test_a_burst_of_pokes_runs_a_job_once_soon(db):
     assert r._next["snapshot"] == clocks.wall + 30_000
     assert con.execute("SELECT count(*) FROM meta WHERE key LIKE 'jobs.poke.%'").fetchone()[0] == 0
     con.close()
+
+
+def test_a_poke_left_while_its_job_runs_is_kept_for_after(db):
+    """An answer given while the snapshot is being worked out asks for another one: the threads all
+    look for pokes, and one that isn't running the job used to take it, and the end of the run to
+    write over it."""
+    clocks = Clocks(NOW)
+    con = connect(db)
+
+    def work():
+        jobs.poke(con, "snapshot", clocks.wall + 1_000)
+        r.take_pokes(con)  # another thread's round
+        return "ok"
+
+    job = Job("snapshot", work, every_s=900)
+    r = runner(db, [job], clocks)
+    r.load(con, clocks.wall)
+    r.run_job(con, job)
+    r.take_pokes(con)
+    assert r._next["snapshot"] == clocks.wall + 1_000
+    con.close()
+
+
+def test_the_schedule_is_read_once_for_all_the_threads(db, monkeypatch):
+    read, ran = [], {"jobs": threading.Event(), "outbox": threading.Event()}
+    real = Runner.load
+    monkeypatch.setattr(Runner, "load", lambda self, con, now: (read.append(now), real(self, con, now)))
+    todo = [Job(kind, lambda kind=kind: ran[kind].set(), every_s=900, thread=kind) for kind in ran]
+    con = connect(db)
+    for job in todo:
+        jobs.poke(con, job.name, 0)
+    con.close()
+    r = Runner(db, todo, tz=lambda: TZ, tick_s=0.05)
+    r.start()
+    try:
+        assert all(done.wait(10) for done in ran.values())
+        time.sleep(0.2)
+    finally:
+        r.stop()
+    assert len(read) == 1
 
 
 def test_a_clock_jump_replans_the_schedule(db):
