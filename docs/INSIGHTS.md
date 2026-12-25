@@ -110,11 +110,11 @@ the migration measures alone (below); the Birds page and each bird's page take t
 - **Gone quiet**: a bird heard on at least 5 days of its stay, then missed on so many listening days
   that chance would explain it less than 1 time in 20.
 - **Gone for now**: a stay of at least 5 days that ended (see Absence) in the last 60 days.
-- **Listen for next** (Seasons): the birds people near the station report most often in the next
-  four weeks that the station hasn't heard in the last 30 days, from BirdNET's location model. Each
-  is said in words by its number on the model's scale: "reported often near here" (50 or more) or
-  "reported now and then" (10 to 49), with the weeks it peaks in. The number itself is never shown
-  bare: it isn't a chance, and "52 of 100" read as one.
+- **Listen for next** (Seasons): the birds that are likely here (50 or more on the scale of
+  BirdNET's location model) now or in one of the next five of its weeks (four to a month), and that
+  the station hasn't heard in the last 14 days, the ones on their way first. Each is said in words:
+  when people near the station usually start to report it, and when they report it most. The number
+  itself is never shown bare: it isn't a chance, and "52 of 100" read as one.
 
 ## Daily song
 
