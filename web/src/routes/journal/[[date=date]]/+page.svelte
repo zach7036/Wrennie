@@ -62,6 +62,8 @@
 	const day = $derived(date ? (days[date] ?? null) : null);
 
 	const asking = new Set<string>();
+	/** The days fetched while they were still going on: over since, they are fetched once more. */
+	const unfinished = new Set<string>();
 
 	// "Other sounds": the hour of one kind of sound that was pressed, and what the station kept of it.
 	const soundLabel = $derived(chosen.value.sound);
@@ -102,9 +104,12 @@
 	async function load(d: string) {
 		if (asking.has(d)) return;
 		asking.add(d);
+		const going = d === today;
 		try {
 			const v = await api.day(d);
 			days = { ...days, [d]: v };
+			if (going) unfinished.add(d);
+			else unfinished.delete(d);
 			if (d === date) error = null;
 		} catch (e) {
 			if (d === date && !days[d]) error = e instanceof Error ? e.message : String(e);
@@ -137,7 +142,7 @@
 			error = null;
 			endDay();
 			// (A day of this week is here already; today may have moved on since it was fetched.)
-			if (!days[d] || d === today) void load(d);
+			if (!days[d] || d === today || unfinished.has(d)) void load(d);
 			else if (!hourly[d]) void loadHours(d);
 		});
 	});
@@ -251,7 +256,10 @@
 		const chosen = date;
 		if (!last) return;
 		untrack(() => {
-			for (const d of dates) if (d !== chosen && d <= last && (!first || d >= first) && !days[d]) void load(d);
+			for (const d of dates) {
+				if (d > last || (first && d < first)) continue;
+				if (unfinished.has(d) ? d !== last : d !== chosen && !days[d]) void load(d);
+			}
 		});
 	});
 
