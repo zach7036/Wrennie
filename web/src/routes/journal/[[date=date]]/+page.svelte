@@ -815,7 +815,7 @@
 		<h2 class="section-title">{firstDate && date && date < firstDate ? 'The station wasn’t listening yet' : 'A silent day'}</h2>
 		<p>
 			{#if firstDate && date && date < firstDate}
-				Listening began on {longDate(firstDate)}.
+				Listening began on {longDate(firstDate)}{today && firstDate.slice(0, 4) !== today.slice(0, 4) ? `, ${firstDate.slice(0, 4)}` : ''}.
 			{:else if date === today}
 				Nothing heard yet today. Birds appear here the moment they’re heard.
 			{:else}

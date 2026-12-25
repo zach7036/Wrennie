@@ -53,6 +53,10 @@
 		error = null;
 		missing = false;
 		visits = [];
+		if (!Number.isInteger(wanted)) {
+			missing = true; // (an address that names no bird: "/birds/robin")
+			return;
+		}
 		api.birdVisits(wanted).then(
 			(v) => {
 				if (wanted !== id) return;

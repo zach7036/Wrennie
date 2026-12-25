@@ -1084,3 +1084,12 @@ test('Journal: “It’s right” that couldn’t be saved says so', async ({ pa
 	await expect(dock.getByRole('button', { name: 'It’s right' })).toBeEnabled();
 	expect(broken).toEqual([]);
 });
+
+test('Links that lead nowhere say so, and an old day says in which year listening began', async ({ page }) => {
+	await page.goto('/birds/robin');
+	await expect(page.getByRole('heading', { name: 'We don’t know that bird' })).toBeVisible();
+	const station = await get(page, '/api/v2/station');
+	test.skip(station.first_listening_date.slice(0, 4) === station.local_date.slice(0, 4), 'this station began this year');
+	await page.goto('/journal/1999-01-01');
+	await expect(page.getByText(/^Listening began on /)).toContainText(`, ${station.first_listening_date.slice(0, 4)}.`);
+});
