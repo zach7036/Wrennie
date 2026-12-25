@@ -104,6 +104,23 @@ def test_the_schedule_keeps_across_restarts_and_catches_up_once(db):
     con.close()
 
 
+def test_a_job_put_off_by_a_clock_that_was_ahead_isnt_left_waiting(db):
+    clocks = Clocks(NOW + 4 * 365 * 86_400_000)  # the clock says 2030
+    todo = [Job("backup", lambda: "ok", daily_at=(3, 15)), Job("space", lambda: "ok", every_s=300)]
+    con = connect(db)
+    r = runner(db, todo, clocks)
+    r.load(con, clocks.wall)
+    for job in todo:
+        r.run_job(con, job)
+    clocks.wall = NOW  # switched off, and the clock is right the next time
+    r = runner(db, todo, clocks)
+    r.load(con, clocks.wall)
+    backup_at = dt.datetime.fromtimestamp(r._next["backup"] / 1000, TZ)
+    assert (backup_at.date(), backup_at.hour, backup_at.minute) == (dt.date(2026, 9, 29), 3, 15)
+    assert r._next["space"] == NOW + 300_000
+    con.close()
+
+
 def test_a_failing_job_is_recorded_and_tried_again_later(db):
     clocks = Clocks(NOW)
 

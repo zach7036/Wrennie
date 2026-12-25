@@ -215,14 +215,15 @@ class Runner:
         return min(options) if options else now_ms + 86_400_000
 
     def load(self, con: sqlite3.Connection, now_ms: int) -> None:
-        """The schedule as stored; a job that has never run starts shortly."""
+        """The schedule as stored; a job that has never run starts shortly. (One stored for later than
+        its own turn was written while the clock was ahead: it isn't left waiting for that day.)"""
         stored = {r[0]: r[1] for r in con.execute("SELECT name, next_run_utc_ms FROM job_state")}
         with self._lock:
             for name, job in self.jobs.items():
                 due = stored.get(name)
                 if due is None:
                     due = now_ms + FIRST_RUN_DELAY_MS if job.every_s else self.next_after(job, now_ms)
-                self._next[name] = due
+                self._next[name] = min(due, self.next_after(job, now_ms))
 
     def replan(self, now_ms: int) -> None:
         """The wall clock jumped: every job's next run is worked out again from the new time."""
