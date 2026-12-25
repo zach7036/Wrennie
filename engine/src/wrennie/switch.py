@@ -78,7 +78,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import asroot
+from . import asroot, units
 from .oldapp import name_of, named, named_all
 
 ACTIONS = ("over", "back")
@@ -1107,6 +1107,7 @@ def main(argv: list[str] | None = None) -> int:
         prog="wrennie.switch", description="Switch over from the BirdNET-Pi beside Wrennie, or go back to it."
     )
     sub = parser.add_subparsers(dest="command")
+    here = units.installed()  # (typed by hand with nothing said of where: the station its service runs)
     for name, text in (
         ("over", "switch over from BirdNET-Pi (as root)"),
         ("back", "go back to BirdNET-Pi (as root)"),
@@ -1114,8 +1115,8 @@ def main(argv: list[str] | None = None) -> int:
         ("handle", "do what the app asked (as root, from wrennie-switch.service)"),
     ):
         p = sub.add_parser(name, help=text)
-        p.add_argument("--data", default="/var/lib/wrennie")
-        p.add_argument("--user", default="wrennie")
+        p.add_argument("--data", default=here.get("data", "/var/lib/wrennie"))
+        p.add_argument("--user", default=here.get("user", "wrennie"))
         p.add_argument("--service", default="wrennie")
         if name == "over":
             p.add_argument(

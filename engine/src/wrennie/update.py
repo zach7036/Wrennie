@@ -511,8 +511,8 @@ def main(argv: list[str] | None = None) -> int:
     source.add_argument("--bundle", help="the release (.tar.gz); its .sig beside it")
     source.add_argument("--request", help="an update request the app wrote (fetches the release it names)")
     parser.add_argument("--signature", help="the release's signature (default: <bundle>.sig)")
-    parser.add_argument("--root", default="/opt/wrennie")
-    parser.add_argument("--data", default="/var/lib/wrennie")
+    parser.add_argument("--root", help="where Wrennie is (default: where its service says)")
+    parser.add_argument("--data", help="the station's folder (default: the one its service has)")
     parser.add_argument(
         "--again", action="store_true", help="install the version that runs already once more"
     )
@@ -521,12 +521,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     here = units.installed()  # (the user and the port the station runs with: asked at another, it seems down)
+    root = Path(args.root or here.get("root", Layout.root))
     layout = Layout(
-        root=Path(args.root),
-        data=Path(args.data),
+        root=root,
+        data=Path(args.data or here.get("data", Layout.data)),
         user=here.get("user", Layout.user),
         port=here.get("port", Layout.port),
-        allowed_signers=Path(args.root) / "allowed_signers",
+        allowed_signers=root / "allowed_signers",
     )
     try:
         if args.request:

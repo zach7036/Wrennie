@@ -546,3 +546,24 @@ update.apply(good, None, layout=Layout(root=root, data=root.parent / "var"), sys
     good.with_name(good.name + ".sig").write_text("sig")
     assert update.apply(good, None, layout=installed, system=Machine("0.2.0").system()).startswith("Updated")
     assert not left[0].exists() and good.is_file()
+
+
+def test_by_hand_it_is_the_station_the_service_runs(tmp_path, monkeypatch):
+    """The commands the guide gives name no folder. For a station kept in one of its own, an update looked
+    for another station's, and going back to BirdNET-Pi left Wrennie on the microphone."""
+    from wrennie import switch
+
+    where = {"root": "/srv/wrennie", "data": "/mnt/disk/station", "port": 8402, "user": "birds"}
+    monkeypatch.setattr(update.units, "installed", lambda: where)
+    seen = {}
+    monkeypatch.setattr(update, "apply", lambda bundle, sig, **kw: seen.update(kw) or "done")
+    assert update.main(["--bundle", str(tmp_path / "x.tar.gz")]) == 0
+    layout = seen["layout"]
+    assert (layout.root, layout.data) == (Path("/srv/wrennie"), Path("/mnt/disk/station"))
+    assert layout.allowed_signers == Path("/srv/wrennie/allowed_signers")
+    asked = []
+    monkeypatch.setattr(switch, "back", lambda host: asked.append((host.data, host.user)) or [])
+    monkeypatch.setattr(switch.os, "geteuid", lambda: 0, raising=False)
+    monkeypatch.setattr(switch.asroot, "leave_word", lambda *_: True)
+    assert switch.main(["back"]) == 0 and switch.main(["back", "--data", "/else", "--user", "me"]) == 0
+    assert asked == [(Path("/mnt/disk/station"), "birds"), (Path("/else"), "me")]
