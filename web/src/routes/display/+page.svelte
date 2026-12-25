@@ -22,6 +22,7 @@
 	import Wordmark from '$components/Wordmark.svelte';
 	import { api, type NowSummary, type Story } from '$lib/api';
 	import { auth } from '$lib/auth.svelte';
+	import { connectivity } from '$lib/connectivity.svelte';
 	import { ago, hourLabel, localMinutes, number, plural, time, weekdayDate } from '$lib/format';
 	import { listen, TAPE_SECONDS } from '$lib/listen.svelte';
 	import { live } from '$lib/live.svelte';
@@ -237,16 +238,24 @@
 	// The bird that stands large isn't repeated among the faces under it.
 	const faces = $derived(birds.filter((b) => b.species_id !== hero?.species_id).slice(0, faceFit));
 
+	// The time shown is the station's: a television's own clock can be minutes out, and a bird heard a
+	// quarter of an hour ago was then "Singing now". (An answer kept from before says an old time.)
+	let ahead = 0;
+	const tell = () => (clock = Date.now() + ahead);
 	const load = () =>
 		api.now().then(
-			(v) => (now = v),
+			(v) => {
+				now = v;
+				if (!connectivity.down) ahead = v.generated_utc_ms - Date.now();
+				tell();
+			},
 			() => {}
 		);
 
 	onMount(() => {
 		load();
 		const refresh = setInterval(load, 60_000);
-		const tick = setInterval(() => (clock = Date.now()), 1000);
+		const tick = setInterval(tell, 1000);
 		const turn = setInterval(() => {
 			if (Date.now() < heldUntil) return;
 			scene = scenes[(scenes.indexOf(scene) + 1) % scenes.length] ?? 'heard';

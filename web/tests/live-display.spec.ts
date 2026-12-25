@@ -529,3 +529,16 @@ test('Live: the detection log, left open, misses nothing heard while the device 
 	await page.getByRole('button', { name: 'Show earlier detections' }).click();
 	await expect.poll(ids).toEqual(upTo(heard, kept.length + 60));
 });
+
+test('Display: the time is the station’s, on a television whose own clock is wrong', async ({ page }) => {
+	const now = await get(page, '/api/v2/now');
+	test.skip(!now.hero, 'nothing has been heard yet');
+	const station = await get(page, '/api/v2/station');
+	const at = now.generated_utc_ms - 15 * 60_000; // the bird last heard: a quarter of an hour ago
+	await page.route('**/api/v2/now', (route) => route.fulfill({ json: { ...now, hero: { ...now.hero, start_utc_ms: at, end_utc_ms: at } } }));
+	await page.clock.setFixedTime(now.generated_utc_ms - 20 * 60_000);
+	await page.goto('/display');
+	const shown = new Intl.DateTimeFormat('en-US', { timeZone: station.timezone, hour: 'numeric', minute: '2-digit' }).format(now.generated_utc_ms);
+	await expect(page.locator('.display .clock')).toHaveText(shown);
+	await expect(page.locator('.heard .when')).not.toHaveText('Singing now');
+});
