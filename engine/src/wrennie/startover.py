@@ -69,8 +69,9 @@ def what_goes(con: sqlite3.Connection, data: DataDir) -> dict:
     }
 
 
-def _set_aside(data: DataDir) -> list[Path]:
-    """Move the folders of recordings out of the way in one step each, and say what to remove.
+def _set_aside(data: DataDir) -> list[tuple[Path, Path]]:
+    """Move the folders of recordings out of the way in one step each: where each was, and what to
+    remove.
 
     The station is listening while this happens. With its folders moved first, a recording saved
     a moment later lands in a fresh folder and belongs to the new history, and one saved a moment
@@ -88,12 +89,32 @@ def _set_aside(data: DataDir) -> list[Path]:
             folder.rename(aside)
         except OSError:
             aside = folder
-        going.append(aside)
+        going.append((folder, aside))
     return going
 
 
+def _put_back(going: list[tuple[Path, Path]]) -> None:
+    """Nothing was removed after all: the recordings go back where they were, beside any the station
+    has saved meanwhile."""
+    for folder, aside in going:
+        if aside == folder:
+            continue
+        try:
+            aside.rename(folder)
+            continue
+        except OSError:
+            pass  # there is a new folder in its place already: one recording at a time, then
+        for path in [p for p in aside.rglob("*") if p.is_file()]:
+            target = folder / path.relative_to(aside)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if not target.exists():
+                path.rename(target)
+        shutil.rmtree(aside, ignore_errors=True)
+
+
 def start_over(data: DataDir) -> dict:
-    """Remove every detection and recording and give the room back. Returns what was removed."""
+    """Remove every detection and recording and give the room back. Returns what was removed. When
+    the detections can't be removed (the database is taken, or the disk is full), nothing is."""
     con = connect(data.db_path)
     try:
         before = what_goes(con, data)
@@ -102,20 +123,22 @@ def start_over(data: DataDir) -> dict:
         # Everything that points at a detection goes with it, so there is nothing for the database
         # to check row by row: with the checks off, each table is emptied in one stroke.
         con.execute("PRAGMA foreign_keys=OFF")
-        con.execute("BEGIN IMMEDIATE")
         try:
+            con.execute("BEGIN IMMEDIATE")
             for table in TABLES:
                 con.execute(f"DELETE FROM {table}")
             con.execute("UPDATE notes SET event_id = NULL WHERE event_id IS NOT NULL")
             con.executemany("DELETE FROM meta WHERE key = ?", [(key,) for key in FORGOTTEN_META])
             con.execute("COMMIT")
         except BaseException:
-            con.execute("ROLLBACK")
+            if con.in_transaction:
+                con.execute("ROLLBACK")
+            _put_back(going)
             raise
         finally:
             con.execute("PRAGMA foreign_keys=ON")
-        for folder in going:
-            shutil.rmtree(folder, ignore_errors=True)
+        for _, aside in going:
+            shutil.rmtree(aside, ignore_errors=True)
         try:
             con.execute("VACUUM")  # hands the database's own room back
             con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
