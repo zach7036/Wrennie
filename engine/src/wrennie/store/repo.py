@@ -768,6 +768,7 @@ class Repository:
                     out["species"].add(r["species_id"])
                     if r["original_species_id"]:
                         out["species"].add(r["original_species_id"])
+                self._numbers_of_their_own(marks, found)
                 self.con.execute(
                     f"INSERT INTO deleted_events (id, deleted_utc_ms, deleted_by, {cols}) "
                     f"SELECT id, ?, ?, {cols} FROM events WHERE id IN ({marks})",
@@ -828,6 +829,29 @@ class Repository:
             if out["events"]:
                 self.bump_meta(INSIGHTS_BASIS)
         return out
+
+    def _numbers_of_their_own(self, marks: str, event_ids: list[int]) -> None:
+        """Before these detections are deleted: a recording or an answer of theirs whose number is that
+        of one waiting in Recently deleted (SQLite hands the newest number out again once its row is
+        gone) gets another, and so do the rest of theirs, which stay in the order they were in."""
+        for table in ("clips", "reviews"):
+            if not self.con.execute(
+                f"SELECT 1 FROM {table} t JOIN deleted_{table} d ON d.id = t.id WHERE t.event_id IN ({marks})",
+                event_ids,
+            ).fetchone():
+                continue
+            above = self.con.execute(
+                f"SELECT (SELECT max(id) FROM {table}) + (SELECT max(id) FROM deleted_{table})"
+            ).fetchone()[0]
+            if table == "clips":
+                self.con.execute(
+                    f"UPDATE legacy_detections SET clip_id = clip_id + ? WHERE event_id IN ({marks}) "
+                    "AND clip_id IN (SELECT id FROM clips c WHERE c.event_id = legacy_detections.event_id)",
+                    (above, *event_ids),
+                )
+            self.con.execute(
+                f"UPDATE {table} SET id = id + ? WHERE event_id IN ({marks})", (above, *event_ids)
+            )
 
     def restore_deleted(self, event_ids: list[int]) -> dict:
         """Put deleted detections back as they were. One whose number has been taken since gets a

@@ -59,6 +59,7 @@ import sqlite3
 import stat
 import tempfile
 import time
+import unicodedata
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
@@ -233,10 +234,11 @@ def _key(name: str) -> str:
     """A recording's name with only its letters, digits, dots and dashes, for finding it whatever
     became of the colons in its time of day on the way (a copy made on Windows, say). (Asked for
     every detection of a history, a million times and more: it is done in one go, not letter by
-    letter, and a name in plain letters, as nearly all are, by the quickest way there is.)"""
+    letter, and a name in plain letters, as nearly all are, by the quickest way there is. An accent
+    written as a letter of its own, as a Mac may leave it, is put back on its letter first.)"""
     if name.isascii():
         return name.translate(_PLAIN_KEY).casefold()
-    return _NOT_IN_KEY.sub("", name).casefold()
+    return _NOT_IN_KEY.sub("", unicodedata.normalize("NFC", name)).casefold()
 
 
 # -- a copy of a database that may be in use -----------------------------------------------------------
@@ -278,6 +280,9 @@ def copy_live(source: Path, target: Path, *, tries: int = 12, pause: float = 0.5
                 return
             spoiled += 1
             if spoiled >= 2:  # the same each time: it's the original
+                if _mended(part):
+                    os.replace(part, target)
+                    return
                 raise CopyFailed("BirdNET-Pi’s database is damaged, so its history can’t be read.")
         raise CopyFailed(
             "BirdNET-Pi kept writing to its database while it was being copied. Try again in a quieter "
@@ -330,6 +335,33 @@ def _whole(path: Path) -> bool:
             con.close()
     except sqlite3.DatabaseError:
         return False
+
+
+def _mended(path: Path) -> bool:
+    """Whether a copy reads through once it is written afresh without its indexes. (On a card that is
+    wearing out it can be an index alone that is damaged, with every detection still there; the
+    import can do without them.)"""
+    try:
+        con = sqlite3.connect(path)
+        try:
+            con.execute("PRAGMA writable_schema=ON")
+            con.execute("DELETE FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL")
+            con.commit()
+        finally:
+            con.close()
+        con = sqlite3.connect(path)  # (which reads what is left of it as if they had never been there)
+        try:
+            # The room the indexes had is all that may be amiss: rows that can't be told to be whole
+            # are never brought in as if they were.
+            wrong = "\n".join(r[0] for r in con.execute("PRAGMA integrity_check(1000000000)")).splitlines()
+            if any("never used" not in line for line in wrong if not line.startswith("***")):
+                return False
+            con.execute("VACUUM")
+        finally:
+            con.close()
+    except sqlite3.DatabaseError:
+        return False
+    return _whole(path)
 
 
 # -- what is read -------------------------------------------------------------------------------------
@@ -1168,22 +1200,27 @@ class _Run:
         species_id = self.species(ev.model_bird) if ev.model_bird else self.species(ev.sci, ev.com)
         stamp = local_stamp(start, self.tz)
         status, mark = self._judged(self._strong(evidence))
-        event_id = self.repo.insert_event(
-            species_id=species_id,
-            source_id=self.source_id(ev.source),
-            model_id=self.model_id,
-            start_ms=start,
-            end_ms=max(c.at for c in ev.chunks) + self.old.chunk_ms,
-            stamp=stamp,
-            max_conf=round(evidence.max_conf, 4),
-            mean_conf=round(evidence.mean_conf, 4),
-            hits=evidence.hits,
-            best_offset_ms=evidence.best.at - start,
-            status=status,
-            flags=mark,
-            origin="import",
-            legacy_ref=min(ev.chunks, key=lambda c: c.at).file,
-        )
+        what = {
+            "species_id": species_id,
+            "source_id": self.source_id(ev.source),
+            "model_id": self.model_id,
+            "start_ms": start,
+            "end_ms": max(c.at for c in ev.chunks) + self.old.chunk_ms,
+            "stamp": stamp,
+            "max_conf": round(evidence.max_conf, 4),
+            "mean_conf": round(evidence.mean_conf, 4),
+            "hits": evidence.hits,
+            "best_offset_ms": evidence.best.at - start,
+            "status": status,
+            "flags": mark,
+            "origin": "import",
+        }
+        try:
+            event_id = self.repo.insert_event(**what, legacy_ref=min(ev.chunks, key=lambda c: c.at).file)
+        except sqlite3.IntegrityError:
+            # Two birds with one name in the old station's language, heard as surely at one moment:
+            # BirdNET-Pi gave both the same recording. It is the first one's; this one is kept without.
+            event_id = self.repo.insert_event(**what)
         self.con.executemany(
             "INSERT OR IGNORE INTO legacy_detections (file_name, event_id, at_utc_ms, conf) VALUES (?, ?, ?, ?)",
             [(c.file, event_id, c.at, round(c.conf, 4)) for c in ev.chunks],
@@ -1284,10 +1321,10 @@ class _Run:
         )
         moved = [c.file for c in mine]
         marks = ",".join("?" * len(moved))
-        self.con.execute(
-            "UPDATE clips SET event_id = ? WHERE id IN (SELECT clip_id FROM legacy_detections "
+        self.con.execute(  # (the event's own: a deleted recording's number may be another's by now)
+            "UPDATE clips SET event_id = ? WHERE event_id = ? AND id IN (SELECT clip_id FROM legacy_detections "
             f"WHERE file_name IN ({marks}) AND clip_id IS NOT NULL)",
-            (new_id, *moved),
+            (new_id, event_id, *moved),
         )
         self.con.execute(
             f"UPDATE legacy_detections SET event_id = ? WHERE file_name IN ({marks})", (new_id, *moved)
@@ -1345,8 +1382,8 @@ class _Run:
             strong=self._strong(evidence),
         )
         self.con.executemany(
-            "UPDATE clips SET start_offset_ms = ? WHERE id = ?",
-            [(r[1] - self.old.lead_ms - start, r[3]) for r in rows if r[3] is not None],
+            "UPDATE clips SET start_offset_ms = ? WHERE id = ? AND event_id = ?",
+            [(r[1] - self.old.lead_ms - start, r[3], event_id) for r in rows if r[3] is not None],
         )
         return True
 
@@ -1672,8 +1709,8 @@ class _Run:
             if crowned:
                 self.report.pinned += bool(
                     self.con.execute(
-                        "UPDATE clips SET pinned = 1 WHERE pinned = 0 AND id > ? AND id = "
-                        "(SELECT clip_id FROM legacy_detections WHERE file_name = ?)",
+                        "UPDATE clips SET pinned = 1 WHERE pinned = 0 AND id > ? AND (id, event_id) = "
+                        "(SELECT clip_id, event_id FROM legacy_detections WHERE file_name = ?)",
                         (clips_after or 0, crowned),
                     ).rowcount
                 )
@@ -1689,8 +1726,13 @@ class _Run:
         created: int | None,
     ) -> None:
         """A note from BirdNET-Pi, known by its number there: brought once, never again (not even
-        after it is deleted here). One an earlier version brought is known by what it says."""
-        if self.con.execute("SELECT 1 FROM legacy_notes WHERE ref = ?", (ref,)).fetchone():
+        after it is deleted here). One an earlier version brought is known by what it says. One
+        that starting over left without its detection is put on it again."""
+        if here := self.con.execute("SELECT note_id FROM legacy_notes WHERE ref = ?", (ref,)).fetchone():
+            if event_id is not None:
+                self.con.execute(
+                    "UPDATE notes SET event_id = ? WHERE id = ? AND event_id IS NULL", (event_id, here[0])
+                )
             return
         same = self.con.execute(
             "SELECT id FROM notes WHERE body = ? AND species_id IS ? AND event_id IS ? AND local_date IS ? "
@@ -1953,6 +1995,13 @@ class _Run:
                     f"{'It counts' if faint == 1 else 'They count'} here as on BirdNET-Pi; if you know "
                     f"{'it' if faint == 1 else 'one'} isn’t around, its own page can leave it out."
                 )
+        if report.unreadable:
+            one = report.unreadable == 1
+            report.warnings.append(
+                f"{report.unreadable:,} of BirdNET-Pi’s detections couldn’t be read, and "
+                f"{'was' if one else 'were'} left out: a date, time, score, bird or recording’s name is "
+                "missing or damaged."
+            )
         if self.hidden:
             report.remarks.append(
                 f"{self.hidden:,} recordings hidden from the statistics on BirdNET-Pi came over as “not a "
@@ -2052,7 +2101,7 @@ def in_words(report: ImportReport) -> list[str]:
     ]
     came = [part for part in came if part]
     lines = [
-        f"{_some(report.detections, 'detection', 'detections')} of "
+        f"{_some(report.detections - report.unreadable, 'detection', 'detections')} of "
         f"{_some(report.kinds, 'bird', 'birds')} came over, in {_took(report.seconds)}"
         + (f", with {_listing(came)}" if came else "")
         + "."

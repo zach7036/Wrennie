@@ -32,6 +32,7 @@ from pathlib import Path
 
 from . import __version__
 from .backup import SPARE, BackupError, _sha256, _stamp
+from .clips import SOUNDS
 from .settings import DataDir
 
 FOLDERS = ("clips", "trash", "media")  # everything a recording, a deleted one or a picture lives in
@@ -62,6 +63,12 @@ def carried(data: DataDir, database: Path | None = None) -> Iterator[tuple[str, 
         con = sqlite3.connect(f"{source.resolve().as_uri()}?mode=ro", uri=True)
         try:
             paths = [r[0] for r in con.execute("SELECT path FROM clips WHERE external = 0 ORDER BY path")]
+            paths += [  # (of a dog or an engine: they are among the station's recordings too)
+                r[0]
+                for r in con.execute(
+                    "SELECT clip_path FROM other_sounds WHERE clip_path IS NOT NULL ORDER BY clip_path"
+                )
+            ]
         except sqlite3.DatabaseError:
             paths = []
         finally:
@@ -412,7 +419,9 @@ class Incoming:
                 "station": self.manifest.get("station"),
                 "wrennie": self.manifest.get("wrennie"),
                 "secrets": "secrets.json" in self.manifest["files"],
-                "recordings": sum(1 for n in carried if n.startswith("clips/")),
+                "recordings": sum(  # (birds', as the station counts them)
+                    n.startswith("clips/") and not n.startswith(f"clips/{SOUNDS}/") for n in carried
+                ),
                 "bytes": self.received,
             }
             (self.staging / READY).write_text(json.dumps(summary), encoding="utf-8")

@@ -366,6 +366,28 @@ def test_a_new_detection_never_takes_a_deleted_ones_number(yard):
     assert y.con.execute("SELECT count(*) FROM events WHERE id IN (?, ?)", (newest, fresh)).fetchone()[0] == 2
 
 
+def test_the_newest_recording_can_be_deleted_again_and_again(yard):
+    y = yard
+    # Each is the newest when it goes, so the next recording and answer get the numbers it had.
+    gone = []
+    for minute in ("10", "20", "30"):
+        event = y.recorded("Cyanocitta cristata", "Blue Jay", at(TODAY, f"08:{minute}"), conf=0.9)
+        y.repo.record_review(event, "no")
+        y.repo.record_review(event, "yes")
+        path = y.con.execute("SELECT path FROM clips WHERE event_id = ?", (event,)).fetchone()[0]
+        assert recordings.delete(y.data, y.con, [event], user_id=None, now_ms=NOW)["deleted"] == 1
+        gone.append((event, path))
+    # Each comes back with its own recording, and with the answer that stood.
+    assert recordings.restore(y.data, y.con, [event for event, _ in gone])["restored"] == 3
+    for event, path in gone:
+        assert y.con.execute("SELECT path FROM clips WHERE event_id = ?", (event,)).fetchone()[0] == path
+        assert (y.data.clips / path).is_file()
+        said = y.con.execute(
+            "SELECT verdict FROM reviews WHERE event_id = ? ORDER BY id", (event,)
+        ).fetchall()
+        assert [r[0] for r in said] == ["no", "yes"]
+
+
 def test_after_thirty_days_deleted_things_go_for_good(yard):
     y = yard
     event = y.cardinals[0]

@@ -10,6 +10,7 @@ import io
 import json
 import logging
 import os
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -909,6 +910,42 @@ def test_starting_over_removes_what_was_heard_and_keeps_the_station(tmp_path, mo
     # And it carries on: the next bird is the first of a new history.
     again = s.heard(*WREN, at(TODAY, "09:00"))
     assert s.con.execute("SELECT count(*) FROM daily_species").fetchone()[0] == 1 and again >= 1
+
+
+def test_starting_over_that_cant_be_done_leaves_the_recordings_where_they_were(tmp_path, monkeypatch):
+    s = Station(tmp_path)
+    wren = s.heard(*WREN, at(TODAY, "07:10"))
+    s.repo.add_clip(wren, "x/1.flac", codec="flac", sample_rate=48000, duration_ms=6000, size_bytes=4)
+    for folder in (s.data.clips, s.data.trash):
+        (folder / "x").mkdir(parents=True)
+        (folder / "x" / "1.flac").write_bytes(b"fLaC")
+    connect = startover.connect
+
+    def in_no_time(path):
+        con = connect(path)
+        con.execute("PRAGMA busy_timeout=1")
+        return con
+
+    set_aside = startover._set_aside
+
+    def and_a_bird_sings(data):
+        going = set_aside(data)
+        (data.clips / "x").mkdir(parents=True)
+        (data.clips / "x" / "2.flac").write_bytes(b"new")
+        return going
+
+    monkeypatch.setattr(startover, "connect", in_no_time)
+    monkeypatch.setattr(startover, "_set_aside", and_a_bird_sings)
+    s.con.execute("BEGIN IMMEDIATE")  # something else is writing, for longer than is waited
+    try:
+        with pytest.raises(sqlite3.OperationalError):
+            startover.start_over(s.data)
+    finally:
+        s.con.execute("ROLLBACK")
+    assert startover.what_goes(s.con, s.data)["recordings"] == 1
+    assert (s.data.clips / "x" / "1.flac").read_bytes() == b"fLaC"
+    assert (s.data.clips / "x" / "2.flac").read_bytes() == b"new"  # saved meanwhile
+    assert (s.data.trash / "x" / "1.flac").exists() and not list(s.data.root.glob("*.removing-*"))
 
 
 # -- a newer version -------------------------------------------------------------------------------

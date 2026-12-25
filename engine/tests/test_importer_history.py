@@ -10,10 +10,12 @@ import json
 import os
 import shutil
 import sqlite3
+import unicodedata
 from pathlib import Path
 
 import pytest
 
+from wrennie import recordings, startover
 from wrennie.importers import birdnetpi
 from wrennie.importers.birdnetpi import (
     NOTIFY_TO_ALERTS,
@@ -26,7 +28,7 @@ from wrennie.importers.birdnetpi import (
 from wrennie.importers.job import check_upload
 from wrennie.store import queries as q
 from wrennie.sun import sun_times
-from wrennie.timeutil import computer_zone, local_to_utc_ms, zone
+from wrennie.timeutil import computer_zone, local_stamp, local_to_utc_ms, zone
 
 TZ = "America/Chicago"
 HERE = (38.63, -90.2)  # (the demo station's made-up place)
@@ -854,8 +856,6 @@ def test_the_library_plays_each_of_a_detections_recordings(tmp_path):
 def test_a_detection_with_several_recordings_comes_back_whole(repo, data, tmp_path):
     """Deleted and put back after its number was taken, a detection's recordings keep names of
     their own, and stay known as the recordings of its chunks."""
-    from wrennie import recordings
-    from wrennie.timeutil import local_stamp
 
     theirs = tmp_path / "Extracted"
     visit = [row(DAY, "07:00:00", *CARDINAL, 0.8), row(DAY, "07:00:03", *CARDINAL, 0.95)]
@@ -1010,3 +1010,154 @@ def test_a_live_database_is_counted_at_once(tmp_path):
         1,
         2,
     )  # about how many: its last row's number
+
+
+# -- odd rows, and what must not go astray ------------------------------------------------------------------
+
+
+def test_two_birds_with_one_name_heard_at_one_moment_both_come(repo, tmp_path):
+    """Two birds can have one name in the old station's language: heard as surely at one moment,
+    BirdNET-Pi gave both the same recording. The history comes all the same, and only once."""
+    same = name_of("Weißbauchamazilie", 0.8, DAY, "07:00:00")
+    rows = [
+        row(DAY, "07:00:00", "Avis prima", "Weißbauchamazilie", 0.8, file=same),
+        row(DAY, "07:00:00", "Avis secunda", "Weißbauchamazilie", 0.8, file=same),
+        row(DAY, "07:00:03", "Avis secunda", "Weißbauchamazilie", 0.9),
+        row(DAY, "08:00:00", *JAY, 0.9),
+    ]
+    old = old_station(tmp_path / "birds.db", rows)
+    assert import_birdnetpi(old, repo, TZ).events == 3
+    held = [(e["sci_name"], e["start_utc_ms"], e["hits"]) for e in events(repo)]
+    assert held == [
+        ("Avis prima", ms(DAY, "07:00:00"), 1),
+        ("Avis secunda", ms(DAY, "07:00:00"), 2),
+        ("Cyanocitta cristata", ms(DAY, "08:00:00"), 1),
+    ]
+    assert import_birdnetpi(old, repo, TZ).events == 0 and len(events(repo)) == 3
+
+
+def test_a_recordings_number_given_to_another_takes_nothing_from_it(repo, data, tmp_path):
+    """The number of a recording that was deleted goes to the next one the station makes. What is
+    then said on BirdNET-Pi of the first one's detection leaves the new recording where it is."""
+    rows = [row(DAY, f"07:00:{s:02d}", *CARDINAL, 0.8 + s / 100) for s in (0, 3, 6)]
+    old = old_station(tmp_path / "birds.db", rows)
+    folder = tmp_path / "Extracted" / "By_Date" / DAY / "Northern_Cardinal"
+    folder.mkdir(parents=True)
+    (folder / rows[0][-1]).write_bytes(b"sound")
+    import_birdnetpi(old, repo, TZ, clips_root=tmp_path / "Extracted")
+    [cardinal] = events(repo)
+    recordings.delete_recordings(data, repo.con, [cardinal["id"]], user_id=None, now_ms=ms(DAY, "09:00:00"))
+    jay = repo.insert_event(
+        species_id=repo.ensure_species(*JAY),
+        source_id=repo.ensure_source("Yard", "alsa"),
+        model_id=cardinal["model_id"],
+        start_ms=ms(DAY, "10:00:00"),
+        end_ms=ms(DAY, "10:00:03"),
+        stamp=local_stamp(ms(DAY, "10:00:00"), zone(TZ)),
+        max_conf=0.9,
+        mean_conf=0.9,
+        hits=2,
+    )
+    repo.add_clip(
+        jay, "jay.opus", codec="opus", sample_rate=48000, duration_ms=6000, size_bytes=4, start_offset_ms=-900
+    )
+    con = sqlite3.connect(old)
+    con.execute(
+        "INSERT INTO detection_reviews (file_name, sci_name, com_name, date, time, status, reviewed_via) "
+        "VALUES (?, ?, ?, ?, '07:00:00', 'false_positive', 'guided_clip')",
+        (rows[0][-1], *CARDINAL, DAY),
+    )
+    con.commit()
+    con.close()
+    import_birdnetpi(old, repo, TZ, clips_root=tmp_path / "Extracted")
+    assert [e["hits"] for e in events(repo)] == [1, 2, 2]  # (the answer is about its own recording)
+    assert [tuple(c) for c in repo.con.execute("SELECT event_id, path, start_offset_ms FROM clips")] == [
+        (jay, "jay.opus", -900)
+    ]
+
+
+def test_detections_that_cant_be_read_are_said(repo, tmp_path):
+    rows = [
+        row(DAY, "07:00:00", *CARDINAL, 0.9),
+        row(DAY, "7 o'clock", *CARDINAL, 0.9),
+        (*row(DAY, "07:10:00", *CARDINAL, 0.9)[:-1], ""),  # no recording's name
+    ]
+    report = import_birdnetpi(old_station(tmp_path / "birds.db", rows), repo, TZ)
+    assert report.unreadable == 2 and len(events(repo)) == 1
+    said = birdnetpi.in_words(report)
+    assert said[0].startswith("1 detection of 1 bird came over")
+    assert (
+        "2 of BirdNET-Pi’s detections couldn’t be read, and were left out: a date, time, score, bird or "
+        "recording’s name is missing or damaged." in said
+    )
+
+
+def test_a_name_with_accents_is_found_however_they_are_written(repo, tmp_path):
+    """A recording that has been on a Mac can come back with each accent as a letter of its own."""
+    heard = row(DAY, "07:00:00", "Cyanistes caeruleus", "Mésange bleue", 0.9)
+    folder = tmp_path / "Extracted" / "By_Date" / DAY / "Mesange_bleue"
+    folder.mkdir(parents=True)
+    apart = unicodedata.normalize("NFD", heard[-1])
+    assert apart != heard[-1]
+    (folder / apart).write_bytes(b"sound")
+    old = old_station(tmp_path / "birds.db", [heard])
+    report = import_birdnetpi(old, repo, TZ, clips_root=tmp_path / "Extracted")
+    assert (report.clips_linked, report.recordings_left) == (1, 0)
+
+
+def test_brought_in_again_after_starting_over_it_is_as_the_first_time(repo, data, tmp_path):
+    """As its report advises when the times were read in the wrong zone: a note is on its
+    detection again, and what came is told once."""
+    rows = [row(DAY, "07:00:00", *CARDINAL, 0.9), row(DAY, "08:00:00", *JAY, 0.9)]
+    old = old_station(
+        tmp_path / "birds.db",
+        rows,
+        reviews=[(rows[1][-1], *JAY, DAY, "08:00:00", "confirmed", None, "By the gate", None)],
+        notes=[(DAY, CARDINAL[0], rows[0][-1], "Pair", None), (DAY, None, None, "Rain", None)],
+    )
+
+    def notes() -> list[tuple]:
+        return [
+            tuple(r)
+            for r in repo.con.execute(
+                "SELECT n.body, s.sci_name FROM notes n LEFT JOIN events e ON e.id = n.event_id "
+                "LEFT JOIN species s ON s.id = e.species_id ORDER BY n.body"
+            )
+        ]
+
+    import_birdnetpi(old, repo, "America/New_York")
+    first, had = birdnetpi.came(repo.con), notes()
+    assert had == [("By the gate", JAY[0]), ("Pair", CARDINAL[0]), ("Rain", None)]
+    startover.start_over(data)
+    import_birdnetpi(old, repo, TZ)
+    assert notes() == had
+    assert birdnetpi.came(repo.con) == first and first["reviews"] == 1
+
+
+def test_a_damaged_index_doesnt_keep_the_history_from_coming(repo, tmp_path):
+    """Of a card that is wearing out, too: what BirdNET-Pi finds its rows by is damaged, and every row
+    is there. The copy is mended, and BirdNET-Pi's own file is left as it is."""
+    rows = [row(DAY, f"{h:02d}:{m:02d}:00", *JAY, 0.9) for h in range(5, 20) for m in range(60)]
+    old = old_station(tmp_path / "birds.db", rows)
+    con = sqlite3.connect(old)
+    con.execute("CREATE INDEX detections_File_Name ON detections (File_Name)")
+    con.commit()
+    tables = dict(con.execute("SELECT name, rootpage FROM sqlite_master").fetchall())
+    size = con.execute("PRAGMA page_size").fetchone()[0]
+    con.close()
+
+    def damage(what: str) -> bytes:
+        raw = bytearray(old.read_bytes())
+        at = (tables[what] - 1) * size
+        raw[at : at + 64] = bytes(64)
+        old.write_bytes(raw)
+        return bytes(raw)
+
+    damaged, copy = damage("detections_File_Name"), tmp_path / "copy.db"
+    copy_live(old, copy, pause=0)
+    assert import_birdnetpi(copy, repo, TZ).events == len(rows)
+    assert old.read_bytes() == damaged
+    damage("detections")  # and where the rows themselves are damaged, that is said
+    with pytest.raises(CopyFailed, match="damaged"):
+        copy_live(old, tmp_path / "again.db", pause=0)
+    assert not list(tmp_path.glob("again.db*"))

@@ -108,6 +108,31 @@ def test_backups_are_kept_in_sensible_numbers(station):
     ]
 
 
+def test_the_backup_being_restored_never_makes_way_for_another(station):
+    count = events(station)
+    # Two restores have been done, each keeping what it replaced; the first of those is wanted back.
+    first = backup.make(station, "restore", now_ms=NOW)
+    second = backup.make(station, "restore", now_ms=NOW + 60_000)
+    con = connect(station.db_path)
+    con.execute("DELETE FROM events")
+    con.close()
+    replaced = backup.restore(station, first, now_ms=NOW + 120_000)
+    assert events(station) == count
+    assert first.exists() and second.exists() and replaced.exists()
+    backup.prune(station)  # and once it is done, the oldest goes as ever
+    assert not first.exists() and second.exists() and replaced.exists()
+
+
+def test_a_backup_waiting_to_be_restored_is_not_tidied_away(station):
+    oldest = backup.make(station, "daily", now_ms=NOW)
+    for i in range(1, 3):
+        backup.make(station, "daily", now_ms=NOW + i * 86_400_000)
+    backup.stage(station, oldest.name)
+    backup.make(station, "daily", now_ms=NOW + 3 * 86_400_000)  # tonight's, before anyone restarted
+    assert oldest.exists()
+    assert backup.apply_staged(station) == oldest.name and backup.problem(station) is None
+
+
 def test_no_room_no_backup(station, monkeypatch):
     usage = namedtuple("usage", "total used free")
     monkeypatch.setattr(backup.shutil, "disk_usage", lambda _p: usage(10**9, 10**9 - 10**6, 10**6))
