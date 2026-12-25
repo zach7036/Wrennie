@@ -297,6 +297,9 @@ class SettingsStore:
         secrets = self.secrets.load()
         stored = secrets.get("sources", {})
         kept: dict[str, dict] = {}
+        # A stream given another name is known by its address: its password stays its own.
+        names = {str(src.get("name", "")) for src in body.get("sources", []) or []}
+        renamed = {s.url: stored[s.name] for s in old.sources if s.name in stored and s.name not in names}
         sources = []
         for src in body.get("sources", []) or []:
             src = dict(src)
@@ -308,7 +311,7 @@ class SettingsStore:
                 username = username or url_user
                 password = url_password if url_password is not None else password
             name = str(src.get("name", ""))
-            previous = stored.get(name, {})
+            previous = stored.get(name) or renamed.get(src.get("url"), {})
             entry = {
                 "username": (username if username is not None else previous.get("username")) or None,
                 "password": previous.get("password") if password is None else (password or None),

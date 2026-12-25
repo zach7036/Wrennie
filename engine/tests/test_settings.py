@@ -125,6 +125,27 @@ def test_saving_keeps_passwords_apart_and_counts_revisions(store):
         store.update(again, 1)  # someone saved revision 2 and 3 since
 
 
+def test_a_renamed_stream_keeps_its_password(store):
+    def camera(name: str, host: str, **more) -> dict:
+        return {"name": name, "kind": "stream", "url": f"rtsp://{host}/live", "username": "me", **more}
+
+    body = _editable(store.current())
+    body["sources"] = [
+        camera("Roof", "10.0.0.9", password="hunter2"),
+        camera("Gate", "10.0.0.8", password="other"),
+    ]
+    store.update(body, 0)
+    # The page isn't sent the password, and says it is saved: a new name alone doesn't lose it.
+    body["sources"] = [camera("Barn", "10.0.0.9", password=None), camera("Gate", "10.0.0.8", password=None)]
+    store.update(body, 1)
+    assert store.secrets.source("Barn") == {"username": "me", "password": "hunter2"}
+    assert store.secrets.source("Gate")["password"] == "other" and store.secrets.source("Roof") == {}
+    # A password is never sent to another address than the one it was given for.
+    body["sources"] = [camera("Shed", "10.0.0.7", password=None)]
+    store.update(body, 2)
+    assert store.secrets.source("Shed") == {"username": "me", "password": None}
+
+
 def test_bad_settings_are_refused_in_plain_words(store):
     body = _editable(store.current())
     body["location"] = {"latitude": 123, "longitude": 0, "timezone": "Mars/Olympus"}
