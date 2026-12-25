@@ -235,3 +235,13 @@ test('Station accuracy: the hours the station missed are told on the reader’s 
 	await page.goto('/insights/station');
 	await expect(page.locator('.gaps li > span:first-child')).toHaveText(['Monday, October 12, 1:00 PM to 6:00 PM', 'Thursday, October 8, 10:00 PM to Oct 9 12:00 AM']);
 });
+
+test('Reports: the birds left out of the table are said to be heard on a day, never on less', async ({ page }) => {
+	const report = await get(page, '/api/v2/insights/reports?period=week');
+	test.skip(!report.birds.length, 'nothing was heard that week');
+	const birds = [...report.birds.slice(0, 3)];
+	birds[birds.length - 1] = { ...birds[birds.length - 1], days: 1 };
+	await page.route('**/api/v2/insights/reports?*', (route) => route.fulfill({ json: { ...report, birds, birds_total: birds.length + 2 } }));
+	await page.goto('/insights/reports');
+	await expect(page.getByText(/^And 2 more birds, /)).toHaveText('And 2 more birds, each heard on 1 day.');
+});

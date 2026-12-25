@@ -245,7 +245,7 @@
 						</tbody>
 					</table>
 					{#if data.birds_total > data.birds.length}
-						<p class="panel-note">And {plural(data.birds_total - data.birds.length, 'more bird')}, each heard on {plural(data.birds[data.birds.length - 1].days, 'day')} or fewer.</p>
+						<p class="panel-note">And {plural(data.birds_total - data.birds.length, 'more bird')}, each heard on {plural(data.birds[data.birds.length - 1].days, 'day')}{data.birds[data.birds.length - 1].days > 1 ? ' or fewer' : ''}.</p>
 					{/if}
 				</section>
 
