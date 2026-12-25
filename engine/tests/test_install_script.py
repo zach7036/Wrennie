@@ -783,3 +783,21 @@ def test_a_move_cut_short_before_is_undone_also_when_the_station_stays(tmp_path)
     assert INSTALLER.index("Putting BirdNET-Pi back as it was") < INSTALLER.index(
         "wrennie.switch over --pick"
     )
+
+
+@pytest.mark.skipif(sys.platform != "linux" or shutil.which("bash") is None, reason="needs Linux's df")
+def test_a_disk_on_the_network_may_have_spaces_in_its_name(tmp_path):
+    """BirdNET-Pi's recordings on a shared folder called "My Bird Share": its name was read as the size of
+    the disk, and the installer ended at its first look, with "Share: unbound variable"."""
+    function = INSTALLER[INSTALLER.index("disk() {\n") :]
+    function = function[: function.index("\n}\n") + 3]
+    script = f"""set -euo pipefail
+df() {{ command df "$@" | sed "s#^[^ ]*[^ 0-9][^ ]* *\\([0-9]\\)#//nas/My Bird Share \\1#"; }}
+{function}read -r _ TOTAL USED FREE <<< "$(disk "$PWD/not/there/yet")"
+echo "$TOTAL $USED $FREE"
+"""
+    done = subprocess.run(["bash", "-c", script], cwd=tmp_path, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    total, used, free = map(int, done.stdout.split())
+    here = shutil.disk_usage(tmp_path)
+    assert abs(total - here.total / 1024**2) <= 1 and used <= total and free <= total

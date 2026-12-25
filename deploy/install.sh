@@ -446,7 +446,8 @@ disk() {
   local at="$1"
   while [[ ! -e $at ]]; do at="$(dirname "$at")"; done
   printf '%s ' "$(stat -c %d "$at")"
-  df -Pm "$at" | awk 'NR == 2 {print $2, $3, $4}'
+  # (Only these: a disk on the network can have spaces in its name, which would be taken for numbers.)
+  df -B1M --output=size,used,avail "$at" | tail -n 1
 }
 size() {  # size FOLDER -> what it takes of the disk, in MB (0 when that can't be told)
   local mb
