@@ -437,7 +437,7 @@
 			control="switch"
 			id="other-sounds"
 			title="Note other sounds"
-			hint="BirdNET also recognizes dogs, engines, sirens, fireworks, gunshots and power tools. Noted, they show in the Journal apart from the birds: never counted as birds. The three clearest of each kind in each hour are recorded, so you can hear what it took for one, and kept for 30 days. Voices are always left out."
+			hint="BirdNET also recognizes dogs, engines, sirens, fireworks, gunshots and power tools. Noted, they show in the Journal apart from the birds: never counted as birds. The three clearest of each kind in each hour are recorded, so you can hear what it took for one, and kept for 30 days. Voices are left out of these too, unless that is turned off above."
 			change={changes.sounds}
 		>
 			<input class="switch" type="checkbox" bind:checked={otherSounds} />
