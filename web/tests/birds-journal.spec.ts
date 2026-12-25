@@ -1046,3 +1046,23 @@ test('Journal: a day fetched while it was still going on is fetched again once i
 	expect(asked.filter((d) => d === day(0))).toHaveLength(2);
 	expect(asked.filter((d) => d === day(-2))).toHaveLength(1);
 });
+
+test('Journal: the hour marked in today’s bars is the hour it is, however long the page has been open', async ({ page }) => {
+	const station = await get(page, '/api/v2/station');
+	const hour = (ms: number) => Number(new Intl.DateTimeFormat('en-US', { timeZone: station.timezone, hour: 'numeric', hourCycle: 'h23' }).format(ms));
+	const start = Date.now();
+	const later = start + 3 * 3_600_000;
+	await page.clock.setFixedTime(start);
+	await page.goto('/journal');
+	await settled(page);
+	// (Drawn faint: the hours still to come, with nothing in them.)
+	const today = page.locator('.week [aria-current="date"]');
+	await expect(today).toContainText('Today');
+	await expect(today.locator('i.future')).toHaveCount(23 - hour(start));
+	await page.clock.setFixedTime(later);
+	await page.keyboard.press('ArrowLeft');
+	await expect(page).toHaveURL(/\/journal\/[\d-]+$/);
+	await page.keyboard.press('ArrowRight');
+	await expect(page).toHaveURL(/\/journal$/);
+	await expect(today.locator('i.future')).toHaveCount(23 - hour(later));
+});

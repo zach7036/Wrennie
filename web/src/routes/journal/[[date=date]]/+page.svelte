@@ -291,7 +291,8 @@
 			};
 		})
 	);
-	const hourNow = $derived(today ? Math.floor(localMinutes(Date.now(), tz) / 60) : -1);
+	// (Worked out again whenever the day is fetched again, as it is with every bird heard.)
+	const hourNow = $derived(today && days[today] ? Math.floor(localMinutes(Date.now(), tz) / 60) : -1);
 
 	const weekBefore = $derived.by(() => {
 		if (!date || !weekStart || (firstDate && weekStart <= firstDate)) return null;
