@@ -70,6 +70,22 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _clear_cut_short(data: DataDir) -> None:
+    """Remove what a backup that was cut short left (Wrennie restarted by an update while it was made, or
+    the power gone): a whole copy of the database, which nothing else would ever take away. One that
+    is under way is younger than a day."""
+    for left in (*data.backups.glob(".work-*"), *data.backups.glob("*.partial")):
+        try:
+            if time.time() - left.stat().st_mtime < 24 * 3600:
+                continue
+            if left.is_dir():
+                shutil.rmtree(left, ignore_errors=True)
+            else:
+                left.unlink()
+        except OSError as exc:
+            log.warning("%s couldn't be removed: %s", left, exc)
+
+
 def listing(data: DataDir) -> list[dict]:
     """The station's backups, newest first."""
     out = []
@@ -115,6 +131,7 @@ def make(data: DataDir, reason: str = "manual", *, secrets: bool = False, now_ms
     if reason not in KEEP:
         raise BackupError(f"unknown kind of backup: {reason}")
     data.backups.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _clear_cut_short(data)
     size = data.db_path.stat().st_size if data.db_path.exists() else 0
     wal = data.db_path.with_name(data.db_path.name + "-wal")
     size += wal.stat().st_size if wal.exists() else 0

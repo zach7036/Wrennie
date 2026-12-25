@@ -184,3 +184,21 @@ def test_a_lease_left_by_a_process_that_is_gone_does_not_count(station):
     con = connect(station.db_path)
     con.execute("DELETE FROM meta WHERE key = ?", (LEASE_KEY,))
     con.close()
+
+
+def test_what_a_backup_cut_short_left_is_cleared_by_a_later_one(station):
+    """An update restarts Wrennie in the night, and may do so while the nightly backup is made: the copy of
+    the database it was packing stayed for good, as large as the database, one for each such night."""
+    station.backups.mkdir(mode=0o700, parents=True, exist_ok=True)
+    left, now = [], time.time()
+    for name, age_h in (("old", 25), ("new", 1)):
+        folder, half = station.backups / f".work-{name}", station.backups / f"wrennie-{name}.tar.gz.partial"
+        folder.mkdir()
+        (folder / "wrennie.db").write_bytes(b"SQLite")
+        half.write_bytes(b"half")
+        for path in (folder, half):
+            os.utime(path, (now - age_h * 3600,) * 2)
+        left.append((folder, half))
+    made = backup.make(station, "daily", now_ms=NOW)
+    assert not any(path.exists() for path in left[0]) and made.exists()
+    assert all(path.exists() for path in left[1])  # (another may be under way just now)
