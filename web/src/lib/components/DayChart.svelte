@@ -36,6 +36,8 @@
 	const total = $derived(bars.reduce((sum, b) => sum + b.n, 0));
 	/** Where now stands, while it is this day. */
 	const nowAt = $derived(now > day.start_utc_ms && now < end ? at(now) : null);
+	/** How far through the day the word "Now" stands before its line: after it there is no room left. */
+	const LATE = 90;
 	/** The bar now is in: where the arrow keys start from. */
 	const current = $derived(Math.max(0, bars.findLastIndex((b) => !b.ahead)));
 
@@ -164,7 +166,7 @@
 				</span>
 			{/each}
 		</div>
-		{#if nowAt !== null}<span class="now" style:left="{nowAt}%" aria-hidden="true"><span>Now</span></span>{/if}
+		{#if nowAt !== null}<span class="now" class:late={nowAt > LATE} style:left="{nowAt}%" aria-hidden="true"><span>Now</span></span>{/if}
 		{#if reading}
 			<div class="tip" style:left="clamp(84px, {(at(reading.from) + at(reading.to)) / 2}%, calc(100% - 84px))" aria-hidden="true">
 				<strong>{count(reading)}</strong>
@@ -246,6 +248,10 @@
 		letter-spacing: 0.02em;
 		color: var(--ink-2);
 		white-space: nowrap;
+	}
+	.now.late span {
+		left: auto;
+		right: 5px;
 	}
 	/* The sun's times are words, in the colour of words: the shading beside them says which is night. */
 	.mark {
