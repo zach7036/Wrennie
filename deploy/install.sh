@@ -1059,6 +1059,14 @@ answers() {  # answers PORT -> 0 once Wrennie answers there (it stops and starts
   done
   return 1
 }
+# (A move that was cut short, by the power going say, left BirdNET-Pi partly stopped and kept from
+# starting, and only the next one put it back. Where there is none now, it is put back here.)
+if [[ $SYSTEMD == 1 && -n $BNP_HOME && $TAKEN == 0 && -f /var/lib/wrennie-switch/state.json ]]; then
+  say "Putting BirdNET-Pi back as it was"
+  note "A move to Wrennie was cut short on this computer before."
+  "$ROOT/current/venv/bin/python" -m wrennie.switch back --data "$DATA" --user "$USER_NAME" >/dev/null 2>&1 \
+    || note "BirdNET-Pi couldn't be put back as it was. To try again: $BACK"
+fi
 if [[ $MOVE == 1 && $MODEL_HERE == 0 ]]; then
   # A station that can't name a bird is no station: BirdNET-Pi goes on until Wrennie can.
   SAID="BirdNET couldn't be downloaded, and without it Wrennie can't name a bird: BirdNET-Pi goes on running the station. Download it in Wrennie (Settings → Advanced), then switch over there."

@@ -750,3 +750,36 @@ def test_a_strict_umask_doesnt_keep_wrennie_from_its_own_programs(tmp_path):
     assert (tmp_path / "venv").stat().st_mode & 0o777 == 0o755
     # (What is made in the station's own folder is still for its user alone.)
     assert "as_station() { ( umask 077;" in INSTALLER and "( umask 077; cd / && setpriv" in INSTALLER
+
+
+def test_a_move_cut_short_before_is_undone_also_when_the_station_stays(tmp_path):
+    """The power went part of the way through the move, and the installer is run again with ``--beside``
+    (or no microphone is found now): BirdNET-Pi, stopped and masked by the first, stayed so, and the
+    installer said that it ran as it did."""
+    if not (bash := shutil.which("bash")):
+        pytest.skip("no bash here")
+    step = INSTALLER[INSTALLER.index("BACK=") : INSTALLER.index("# A station that can't name a bird")]
+    step = step[: step.rindex("if [[ $MOVE == 1")]
+    step = step.replace("/var/lib/wrennie-switch/state.json", "state.json")
+    python = tmp_path / "current" / "venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text('#!/bin/sh\necho "$*" >> ran\n')
+    python.chmod(0o755)
+
+    def ran(taken: int) -> str:
+        (tmp_path / "ran").write_text("")
+        script = (
+            f"set -euo pipefail\nSYSTEMD=1 MOVE=0 TAKEN={taken} BNP_HOME=/home/pi/BirdNET-Pi ROOT=$PWD DATA=data\n"
+            f"USER_NAME=wrennie\nsay() {{ :; }}; note() {{ :; }}\n{step}"
+        )
+        subprocess.run([bash, "-c", script], cwd=tmp_path, check=True)
+        return (tmp_path / "ran").read_text()
+
+    assert ran(0) == ""  # (nothing was begun here)
+    (tmp_path / "state.json").write_text('{"switched": false}')
+    assert ran(0) == "-m wrennie.switch back --data data --user wrennie\n"
+    assert ran(1) == ""  # (Wrennie runs the station: that stays as it is)
+    # Before anything is said of BirdNET-Pi running, and before a new move begins.
+    assert INSTALLER.index("Putting BirdNET-Pi back as it was") < INSTALLER.index(
+        "wrennie.switch over --pick"
+    )
