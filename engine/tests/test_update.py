@@ -403,3 +403,24 @@ def test_the_newest_release_is_wrennies_own(tmp_path, monkeypatch):
     del listing[2:]
     with pytest.raises(update.UpdateError, match="No release of Wrennie has been published yet"):
         update.fetch_release("latest", tmp_path)
+
+
+@needs_symlinks
+def test_a_unit_is_never_left_half_written(tmp_path):
+    """An update writes the units that changed. With the disk full it emptied the one it was writing
+    before it found there was no room: after the next restart Wrennie didn't start any more."""
+    import resource
+
+    values = {"root": "/opt/wrennie", "data": "/var/lib/wrennie", "user": "wrennie"}
+    update.units.install(tmp_path, port=8390, run=None, **values)
+    before = {p.name: p.read_text() for p in tmp_path.iterdir()}
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (100, hard))  # (no file can grow past this, as on a full disk)
+    try:
+        with pytest.raises(OSError):
+            update.units.install(tmp_path, port=8400, run=None, **values)
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+    assert {p.name: p.read_text() for p in tmp_path.iterdir()} == before
+    assert update.units.install(tmp_path, port=8400, run=None, **values) == ["wrennie.service"]
+    assert update.units.installed(tmp_path)["port"] == 8400

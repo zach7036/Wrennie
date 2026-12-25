@@ -144,6 +144,22 @@ def installed(folder: Path = SYSTEM) -> dict:
     return found
 
 
+def _put(path: Path, text: str) -> None:
+    """Put a unit in place whole (a new file, moved over the old one). On a full disk the old one
+    stays as it was: written over, it was left empty, and Wrennie never started again."""
+    fresh = path.with_name(f".{path.name}.new")
+    try:
+        with open(fresh, "w", encoding="utf-8") as out:
+            out.write(text)
+            out.flush()
+            os.fsync(out.fileno())
+        fresh.chmod(0o644)
+        fresh.replace(path)
+    except OSError:
+        fresh.unlink(missing_ok=True)
+        raise
+
+
 def install(
     folder: Path = SYSTEM,
     *,
@@ -177,7 +193,7 @@ def install(
         except OSError:
             same = False
         if not same:
-            path.write_text(text, encoding="utf-8")
+            _put(path, text)
             changed.append(name)
     if run is not None:
         run(["systemctl", "daemon-reload"], capture_output=True)
