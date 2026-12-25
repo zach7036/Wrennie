@@ -834,10 +834,13 @@ fi
 if [[ ${#NEED_APT[@]} -gt 0 ]]; then printf '%s\n' "${NEED_APT[@]}" >> "$ROOT/apt-installed"; fi
 
 WORK="$(mktemp -d)"
-# (Stopped by something nobody foresaw, it still says so to whatever is showing how it goes.)
+# (Stopped by something nobody foresaw, it still says so to whatever is showing how it goes. And a
+# Wrennie it had stopped for a while listens again, however it ends.)
+PAUSED=0
 ended() {
   local status=$?
   rm -rf "$WORK"
+  if [[ $status != 0 && $PAUSED == 1 ]]; then systemctl start wrennie.service || true; fi
   if [[ $status != 0 && $status != 4 && $SAID_WHY == 0 ]]; then
     progress failed "" "The installer stopped before it was done. What it said last is in its log."
   fi
@@ -983,6 +986,7 @@ if [[ $IMPORT == 1 && $HISTORY_ROOM == 1 && $ALREADY == 0 && -n $BNP_HOME && -f 
     # (A Wrennie that runs here already stops meanwhile, so the two don't wait on each other to write
     # the station's database. It is started again below.)
     if [[ $SYSTEMD == 1 ]] && systemctl is-active --quiet wrennie.service 2>/dev/null; then
+      PAUSED=1
       systemctl stop wrennie.service
     fi
     progress running history
@@ -990,7 +994,8 @@ if [[ $IMPORT == 1 && $HISTORY_ROOM == 1 && $ALREADY == 0 && -n $BNP_HOME && -f 
     # moved. Its settings say which model it ran and how its recordings were cut; its times are this
     # computer's.)
     "${READER[@]}" "$WRENNIE" import-birdnetpi --db "$BNP_HOME/scripts/birds.db" --computer-zone --tz "$TZ_NAME" \
-      --data "$DATA" --conf "$BNP_CONF" ${BNP_RECS:+--clips "$BNP_RECS"}
+      --data "$DATA" --conf "$BNP_CONF" ${BNP_RECS:+--clips "$BNP_RECS"} \
+      || fail "BirdNET-Pi's history couldn't be brought in (why is said above), and nothing more was done. BirdNET-Pi goes on as it did. Run this again to try once more, or with --no-import to leave its history, settings and recordings out."
     HISTORY_CAME=1
   fi
 fi
@@ -1032,6 +1037,7 @@ if [[ $SYSTEMD == 1 ]]; then
   systemctl enable --quiet wrennie.service >/dev/null  # (--quiet: the link it makes isn't for the reader)
   # (Started, or started again if it was running: either way it runs this release, with these units.)
   systemctl restart wrennie.service
+  PAUSED=0
   for _ in $(seq 60); do
     curl -fs -m 2 "http://127.0.0.1:$PORT/api/v2/health" >/dev/null && break
     sleep 1

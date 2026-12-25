@@ -707,3 +707,34 @@ def test_wrennie_goes_only_into_folders_of_its_own(tmp_path):
     for odd in ("/media/pi/My Passport/wrennie", "wrennie", "/", "/srv/../etc"):
         assert "a folder's whole path, with no spaces in it" in goes(new, odd), odd
         assert "a folder's whole path, with no spaces in it" in goes(odd, new), odd
+
+
+def test_a_history_that_cannot_be_read_leaves_wrennie_running(tmp_path):
+    """The Wrennie that runs beside a BirdNET-Pi stops while its history is brought in. When that failed
+    (a damaged birds.db, a full disk), the installer ended there, with no word of what to do, and
+    Wrennie stayed stopped."""
+    if not (bash := shutil.which("bash")):
+        pytest.skip("no bash here")
+    ended = INSTALLER[INSTALLER.index("PAUSED=0\nended() {") :]
+    ended = ended[: ended.index("trap ended EXIT\n") + len("trap ended EXIT\n")]
+    history = INSTALLER[
+        INSTALLER.index("HISTORY_CAME=0\n") : INSTALLER.index("# BirdNET itself: downloaded now")
+    ]
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "birds.db").touch()
+    script = f"""set -euo pipefail
+IMPORT=1 HISTORY_ROOM=1 ALREADY=0 MOVE=1 SYSTEMD=1 SAID_WHY=0 BNP_HOME=$PWD BNP_CONF=conf BNP_RECS= DATA=data TZ_NAME=UTC
+READER=(env) WRENNIE=$1 WORK=$PWD/work
+ask() {{ return 0; }}; progress() {{ :; }}; fail() {{ SAID_WHY=1; echo "Stopped: $*"; exit 1; }}
+systemctl() {{ echo "systemctl $*"; }}
+{ended}{history}echo "went on"
+"""
+    failed = subprocess.run(
+        [bash, "-c", script, "bash", "false"], cwd=tmp_path, capture_output=True, text=True
+    )
+    lines = failed.stdout.splitlines()
+    assert failed.returncode == 1 and "went on" not in lines, failed.stderr
+    assert lines.index("systemctl stop wrennie.service") < lines.index("systemctl start wrennie.service")
+    assert any("Stopped: " in line and "--no-import" in line for line in lines)
+    fine = subprocess.run([bash, "-c", script, "bash", "true"], cwd=tmp_path, capture_output=True, text=True)
+    assert fine.returncode == 0 and fine.stdout.splitlines()[-1] == "went on"
