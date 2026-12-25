@@ -350,6 +350,34 @@ def test_a_request_can_name_nothing_but_a_version(tmp_path, monkeypatch):
     assert all(update.VERSION.fullmatch(fine) for fine in ("latest", "0.2.0", "12.34.5"))
 
 
+@needs_symlinks
+def test_an_old_release_under_a_newer_number_is_not_installed(tmp_path, installed, monkeypatch):
+    """An old release has Wrennie's signature like any other: whoever could put files on the releases
+    page, and has not the key, could offer it as the newest and bring back what was wrong with it."""
+    (installed.releases / "0.2.0").mkdir()
+    update.point_current(installed, installed.releases / "0.2.0")
+    machine = Machine("0.1.0")
+    old = bundle(tmp_path / "old.tar.gz", "0.1.0")
+
+    def download(url, dest):
+        assert "/v9.9.9/wrennie-9.9.9.tar.gz" in url
+        dest.write_bytes(b"sig" if url.endswith(".sig") else old.read_bytes())
+
+    monkeypatch.setattr(update, "_download", download)
+    monkeypatch.setattr(update, "System", machine.system)
+    monkeypatch.setattr(update.units, "installed", dict)
+    request = installed.data / "update-request"
+    request.write_text('{"version": "9.9.9"}', encoding="utf-8")
+    asked = ["--request", str(request), "--root", str(installed.root), "--data", str(installed.data)]
+    assert update.main(asked) == 1
+    assert installed.current.resolve().name == "0.2.0"
+    said = json.loads(installed.status_file.read_text())
+    assert said["state"] == "failed" and "is really 0.1.0" in said["error"]
+    # By hand, going back to an older release is its owner's to choose.
+    (tmp_path / "old.tar.gz.sig").write_text("sig")
+    assert update.apply(old, None, layout=installed) == "Updated to Wrennie 0.1.0."
+
+
 def test_asking_for_an_update_from_the_app(tmp_path, monkeypatch):
     from tests.conftest import signed_in
     from wrennie.api import create_app

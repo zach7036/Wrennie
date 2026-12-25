@@ -304,9 +304,12 @@ def _status(layout: Layout, **fields) -> None:
 
 
 def apply(bundle: Path, signature: Path | None, *, layout: Layout | None = None, system: System | None = None,
-          python: str = "python3", require_signature: bool = True, again: bool = False) -> str:  # fmt: skip
+          python: str = "python3", require_signature: bool = True, again: bool = False,
+          fetched_as: str | None = None) -> str:  # fmt: skip
     """Update to the release in ``bundle``; undo it if the new version doesn't come up healthy. The
-    version that runs already is left alone, unless it is to be installed ``again``."""
+    version that runs already is left alone, unless it is to be installed ``again``. One that was
+    downloaded is the version it was ``fetched_as``, or it isn't installed: an old release has
+    Wrennie's signature too, and put out under a newer number would take the station back to it."""
     layout = layout or Layout()
     system = system or System()
     if require_signature:
@@ -318,6 +321,10 @@ def apply(bundle: Path, signature: Path | None, *, layout: Layout | None = None,
     with tempfile.TemporaryDirectory(dir=layout.root) as work:
         manifest = unpack(bundle, Path(work))
         version = manifest["version"]
+        if fetched_as is not None and version != fetched_as:
+            raise UpdateError(
+                f"What is out as Wrennie {fetched_as} is really {version}; it wasn't installed."
+            )
         if before == version and not again:
             return f"Wrennie {version} is already installed."
         _status(layout, state="installing", version=version)
@@ -500,7 +507,8 @@ def main(argv: list[str] | None = None) -> int:
             # (On the disk: /tmp is kept in memory on newer systems.)
             with tempfile.TemporaryDirectory(dir=layout.root if layout.root.is_dir() else None) as work:
                 bundle, signature = fetch_release(str(wanted), Path(work))
-                print(apply(bundle, signature, layout=layout))
+                version = bundle.name.removeprefix("wrennie-").removesuffix(".tar.gz")
+                print(apply(bundle, signature, layout=layout, fetched_as=version))
         else:
             print(
                 apply(
