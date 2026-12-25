@@ -36,7 +36,8 @@ import tarfile
 import tempfile
 import time
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -311,7 +312,31 @@ def apply(bundle: Path, signature: Path | None, *, layout: Layout | None = None,
     downloaded is the version it was ``fetched_as``, or it isn't installed: an old release has
     Wrennie's signature too, and put out under a newer number would take the station back to it."""
     layout = layout or Layout()
-    system = system or System()
+    with _alone(layout):
+        return _apply(
+            bundle, signature, layout, system or System(), python, require_signature, again, fetched_as
+        )
+
+
+@contextmanager
+def _alone(layout: Layout) -> Iterator[None]:
+    """One update at a time (the app's button, and the installer run by hand meanwhile): a second one
+    clears away the release the first is making ready, and the first then the one the second runs."""
+    try:
+        import fcntl
+    except ImportError:  # (Windows, where nothing is installed)
+        yield
+        return
+    with open(layout.root / ".update-lock", "w") as lock:  # (let go of however this ends)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise UpdateError("Another update is under way already: give it a few minutes.") from exc
+        yield
+
+
+def _apply(bundle: Path, signature: Path | None, layout: Layout, system: System, python: str,
+           require_signature: bool, again: bool, fetched_as: str | None) -> str:  # fmt: skip
     if require_signature:
         verify_signature(
             bundle, signature or bundle.with_name(bundle.name + ".sig"), layout.allowed_signers, system

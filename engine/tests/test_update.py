@@ -470,3 +470,27 @@ def test_a_release_the_disk_has_no_room_for_is_taken_off_it_again(tmp_path, inst
     with pytest.raises(UpdateError, match="Installing the release failed: .*No space left"):
         update.apply(good, None, layout=installed, system=Machine("0.1.0").system())
     assert installed.current.resolve().name == "0.1.0" and not (installed.releases / "0.2.0").exists()
+
+
+@needs_symlinks
+def test_two_updates_never_run_at_once(tmp_path, installed):
+    """The app's Update button, and the installer run by hand while it works. The second took the
+    first's release away and put its own there, and the first, failing, took that away: nothing of
+    Wrennie was left to start."""
+    update.point_current(installed, installed.releases / "0.1.0")
+    good = bundle(tmp_path / "wrennie-0.2.0.tar.gz", "0.2.0")
+    (tmp_path / "wrennie-0.2.0.tar.gz.sig").write_text("sig")
+    machine, refused = Machine("0.2.0"), []
+
+    def run(command, **kwargs):
+        if "--require-hashes" in command:
+            with pytest.raises(UpdateError, match="Another update is under way") as second:
+                update.apply(good, None, layout=installed, system=machine.system())
+            refused.append(second)
+        return machine.run(command, **kwargs)
+
+    first = System(run=run, sleep=lambda _s: None, health=machine.health)
+    assert update.apply(good, None, layout=installed, system=first) == "Updated to Wrennie 0.2.0."
+    assert len(refused) == 1 and (installed.current / "web" / "index.html").is_file()
+    # Once it is done, the next may.
+    assert "already installed" in update.apply(good, None, layout=installed, system=machine.system())
