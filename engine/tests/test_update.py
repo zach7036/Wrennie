@@ -8,8 +8,11 @@ import hashlib
 import io
 import json
 import os
+import signal
 import subprocess
+import sys
 import tarfile
+from pathlib import Path
 
 import pytest
 
@@ -431,3 +434,136 @@ def test_the_newest_release_is_wrennies_own(tmp_path, monkeypatch):
     del listing[2:]
     with pytest.raises(update.UpdateError, match="No release of Wrennie has been published yet"):
         update.fetch_release("latest", tmp_path)
+
+
+@needs_symlinks
+def test_a_unit_is_never_left_half_written(tmp_path):
+    """An update writes the units that changed. With the disk full it emptied the one it was writing
+    before it found there was no room: after the next restart Wrennie didn't start any more."""
+    import resource
+
+    values = {"root": "/opt/wrennie", "data": "/var/lib/wrennie", "user": "wrennie"}
+    update.units.install(tmp_path, port=8390, run=None, **values)
+    before = {p.name: p.read_text() for p in tmp_path.iterdir()}
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (100, hard))  # (no file can grow past this, as on a full disk)
+    try:
+        with pytest.raises(OSError):
+            update.units.install(tmp_path, port=8400, run=None, **values)
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+    assert {p.name: p.read_text() for p in tmp_path.iterdir()} == before
+    assert update.units.install(tmp_path, port=8400, run=None, **values) == ["wrennie.service"]
+    assert update.units.installed(tmp_path)["port"] == 8400
+
+
+@needs_symlinks
+def test_a_release_the_disk_has_no_room_for_is_taken_off_it_again(tmp_path, installed, monkeypatch):
+    """With the disk filled by its last files, the half of a release that fitted stayed there and kept
+    the disk full, and the app said the release couldn't be fetched."""
+    update.point_current(installed, installed.releases / "0.1.0")
+    good = bundle(tmp_path / "wrennie-0.2.0.tar.gz", "0.2.0")
+    (tmp_path / "wrennie-0.2.0.tar.gz.sig").write_text("sig")
+
+    def full(_from, to):
+        to.mkdir()
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(update.shutil, "copytree", full)
+    with pytest.raises(UpdateError, match="Installing the release failed: .*No space left"):
+        update.apply(good, None, layout=installed, system=Machine("0.1.0").system())
+    assert installed.current.resolve().name == "0.1.0" and not (installed.releases / "0.2.0").exists()
+
+
+@needs_symlinks
+def test_two_updates_never_run_at_once(tmp_path, installed):
+    """The app's Update button, and the installer run by hand while it works. The second took the
+    first's release away and put its own there, and the first, failing, took that away: nothing of
+    Wrennie was left to start."""
+    update.point_current(installed, installed.releases / "0.1.0")
+    good = bundle(tmp_path / "wrennie-0.2.0.tar.gz", "0.2.0")
+    (tmp_path / "wrennie-0.2.0.tar.gz.sig").write_text("sig")
+    machine, refused = Machine("0.2.0"), []
+
+    def run(command, **kwargs):
+        if "--require-hashes" in command:
+            with pytest.raises(UpdateError, match="Another update is under way") as second:
+                update.apply(good, None, layout=installed, system=machine.system())
+            refused.append(second)
+        return machine.run(command, **kwargs)
+
+    first = System(run=run, sleep=lambda _s: None, health=machine.health)
+    assert update.apply(good, None, layout=installed, system=first) == "Updated to Wrennie 0.2.0."
+    assert len(refused) == 1 and (installed.current / "web" / "index.html").is_file()
+    # Once it is done, the next may.
+    assert "already installed" in update.apply(good, None, layout=installed, system=machine.system())
+
+
+@needs_symlinks
+def test_a_release_is_on_the_card_before_it_is_switched_to(tmp_path, installed, monkeypatch):
+    """The system puts new files on the card in its own time, and a link sooner. Unplugged some seconds
+    after an update, a station came back with ``current`` at a release whose files were all empty."""
+    update.point_current(installed, installed.releases / "0.1.0")
+    good = bundle(tmp_path / "wrennie-0.2.0.tar.gz", "0.2.0")
+    (tmp_path / "wrennie-0.2.0.tar.gz.sig").write_text("sig")
+    put = []
+
+    def sync():
+        whole = (installed.releases / "0.2.0" / "manifest.json").is_file()
+        put.append((installed.current.resolve().name, whole))
+
+    monkeypatch.setattr(update.os, "sync", sync)
+    update.apply(good, None, layout=installed, system=Machine("0.2.0").system())
+    assert put == [("0.1.0", True)] and installed.current.resolve().name == "0.2.0"
+    installer = (Path(__file__).resolve().parents[2] / "deploy" / "install.sh").read_text(encoding="utf-8")
+    assert installer.index("\nsync  # ") < installer.index('\nln -sfn "$TARGET" "$ROOT/current.new"')
+
+
+@needs_symlinks
+def test_what_an_update_cut_short_left_is_cleared_by_the_next(tmp_path, installed):
+    """Killed while it worked (the power gone, or its half hour over on a slow line, night after night),
+    an update leaves the release it had fetched and unpacked. Nothing ever took those away."""
+    update.point_current(installed, installed.releases / "0.1.0")
+    code = """
+import os, signal, sys, pathlib
+sys.path.insert(0, sys.argv[1])
+from tests.test_update import Layout, Machine, System, update
+root, good = pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
+killed = System(run=lambda command, **kw: os.kill(os.getpid(), signal.SIGTERM))
+update._python_ok = lambda *_: None
+update.apply(good, None, layout=Layout(root=root, data=root.parent / "var"), system=killed, require_signature=False)
+"""
+    good = bundle(tmp_path / "wrennie-0.2.0.tar.gz", "0.2.0")
+    tests = Path(__file__).resolve().parents[1]
+    done = subprocess.run([sys.executable, "-c", code, str(tests), str(installed.root), str(good)])
+    assert done.returncode == -signal.SIGTERM
+    left = [p for p in installed.root.iterdir() if (p / "manifest.json").is_file()]
+    assert len(left) == 1
+    # What is being installed now, fetched into such a folder itself, stays while it is.
+    fetched = installed.root / f"{update.WORK}now"
+    fetched.mkdir()
+    good = good.rename(fetched / good.name)
+    good.with_name(good.name + ".sig").write_text("sig")
+    assert update.apply(good, None, layout=installed, system=Machine("0.2.0").system()).startswith("Updated")
+    assert not left[0].exists() and good.is_file()
+
+
+def test_by_hand_it_is_the_station_the_service_runs(tmp_path, monkeypatch):
+    """The commands the guide gives name no folder. For a station kept in one of its own, an update looked
+    for another station's, and going back to BirdNET-Pi left Wrennie on the microphone."""
+    from wrennie import switch
+
+    where = {"root": "/srv/wrennie", "data": "/mnt/disk/station", "port": 8402, "user": "birds"}
+    monkeypatch.setattr(update.units, "installed", lambda: where)
+    seen = {}
+    monkeypatch.setattr(update, "apply", lambda bundle, sig, **kw: seen.update(kw) or "done")
+    assert update.main(["--bundle", str(tmp_path / "x.tar.gz")]) == 0
+    layout = seen["layout"]
+    assert (layout.root, layout.data) == (Path("/srv/wrennie"), Path("/mnt/disk/station"))
+    assert layout.allowed_signers == Path("/srv/wrennie/allowed_signers")
+    asked = []
+    monkeypatch.setattr(switch, "back", lambda host: asked.append((host.data, host.user)) or [])
+    monkeypatch.setattr(switch.os, "geteuid", lambda: 0, raising=False)
+    monkeypatch.setattr(switch.asroot, "leave_word", lambda *_: True)
+    assert switch.main(["back"]) == 0 and switch.main(["back", "--data", "/else", "--user", "me"]) == 0
+    assert asked == [(Path("/mnt/disk/station"), "birds"), (Path("/else"), "me")]

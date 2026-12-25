@@ -66,6 +66,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -77,7 +78,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import asroot
+from . import asroot, units
 from .oldapp import name_of, named, named_all
 
 ACTIONS = ("over", "back")
@@ -476,9 +477,11 @@ def _write_root_file(path: Path, text: str, mode: int) -> None:
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), mode)
     try:
         try:
-            left = memoryview(text.encode("utf-8"))
+            left = memoryview(text.encode("utf-8", "surrogateescape"))
             while left:  # (a disk that fills up takes part of it and says so only at the next write)
                 left = left[os.write(fd, left) :]
+            if hasattr(os, "fchmod"):
+                os.fchmod(fd, mode)  # (whatever root's umask is)
             os.fsync(fd)
         finally:
             os.close(fd)
@@ -488,14 +491,20 @@ def _write_root_file(path: Path, text: str, mode: int) -> None:
         raise
 
 
+def _read_crontab(host: Host) -> str:
+    """The computer's crontab. (A note in it may be in another alphabet than UTF-8, by someone's old
+    editor: those bytes are carried along, and written back as they were.)"""
+    return host.crontab.read_text(encoding="utf-8", errors="surrogateescape")
+
+
 def _crontab(host: Host, change: Callable[[str], tuple[str, int]]) -> int:
     try:
-        text = host.crontab.read_text(encoding="utf-8")
+        text = _read_crontab(host)
     except FileNotFoundError:
         return 0
     changed, count = change(text)
-    if count:
-        _write_root_file(host.crontab, changed, 0o644)
+    if count:  # (read by whoever could read it: some keep passwords in theirs, closed to others)
+        _write_root_file(host.crontab, changed, stat.S_IMODE(host.crontab.stat().st_mode))
     return count
 
 
@@ -781,7 +790,7 @@ def over(host: Host, microphone: str | None) -> list[str]:
     _station_must(host, "Looking for BirdNET's files", "birdnet", "--data", str(host.data))
     original = None
     try:
-        original = host.crontab.read_text(encoding="utf-8")
+        original = _read_crontab(host)
     except OSError:
         pass
     state = {"switched": False, "started_utc_ms": round(host.clock() * 1000), "units": units, "masked": []}
@@ -1098,6 +1107,7 @@ def main(argv: list[str] | None = None) -> int:
         prog="wrennie.switch", description="Switch over from the BirdNET-Pi beside Wrennie, or go back to it."
     )
     sub = parser.add_subparsers(dest="command")
+    here = units.installed()  # (typed by hand with nothing said of where: the station its service runs)
     for name, text in (
         ("over", "switch over from BirdNET-Pi (as root)"),
         ("back", "go back to BirdNET-Pi (as root)"),
@@ -1105,8 +1115,8 @@ def main(argv: list[str] | None = None) -> int:
         ("handle", "do what the app asked (as root, from wrennie-switch.service)"),
     ):
         p = sub.add_parser(name, help=text)
-        p.add_argument("--data", default="/var/lib/wrennie")
-        p.add_argument("--user", default="wrennie")
+        p.add_argument("--data", default=here.get("data", "/var/lib/wrennie"))
+        p.add_argument("--user", default=here.get("user", "wrennie"))
         p.add_argument("--service", default="wrennie")
         if name == "over":
             p.add_argument(

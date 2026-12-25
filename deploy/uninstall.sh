@@ -58,7 +58,7 @@ ask() {  # ask "question" -> 0 for yes
 }
 size() {  # size FOLDER -> what it takes of the disk, in MB (0 when that can't be told)
   local mb
-  mb="$(du -sm "$1" 2>/dev/null | cut -f1 || true)"
+  mb="$(du -sm "$1/" 2>/dev/null | cut -f1 || true)"  # (the folder itself, where it is a link to one)
   echo "${mb:-0}"
 }
 plain_path() { [[ $1 =~ ^/[A-Za-z0-9._+@/-]+$ && $1 != *..* ]]; }
@@ -243,8 +243,8 @@ main() {
   if [[ -n $TAKEN ]]; then
     say "Going back to BirdNET-Pi"
     PYTHON="$ROOT/current/venv/bin/python"
-    [[ -x $PYTHON ]] \
-      || fail "nothing was removed: Wrennie's programs aren't all there to go back to BirdNET-Pi with ($PYTHON is missing). Install the same release of Wrennie again, then run this again."
+    "$PYTHON" -c 'import wrennie.switch' >/dev/null 2>&1 \
+      || fail "nothing was removed: Wrennie's programs aren't all there to go back to BirdNET-Pi with ($PYTHON is missing, or doesn't run). Install Wrennie again, then run this again."
     "$PYTHON" -m wrennie.switch back --data "$DATA" --user "$USER_NAME" 2>&1 | sed 's/^/  /' \
       || fail "nothing was removed: going back to BirdNET-Pi didn't work. Try it by itself: sudo $PYTHON -m wrennie.switch back"
     if [[ -e $SWITCH/state.json ]] || grep -q '^#wrennie-paused ' "$CRONTAB" 2>/dev/null; then
@@ -300,7 +300,11 @@ main() {
       rm -f -- /usr/local/bin/wrennie || true
     fi
   fi
-  if [[ $STATION == 1 && $DELETE_DATA == 1 ]]; then
+  if [[ $STATION == 1 && $DELETE_DATA == 1 && -L $DATA ]]; then
+    # (Moved to another disk, with a link left in its place. What else is kept there isn't known here.)
+    REALLY="$(readlink -f "$DATA")"
+    STUCK+=("the station's data: $DATA is only a link to $REALLY, where it really is. To delete it: ${LATER/"$DATA"/"$DATA $REALLY"}")
+  elif [[ $STATION == 1 && $DELETE_DATA == 1 ]]; then
     rm -rf -- "$DATA" || true
     if [[ -e $DATA ]]; then STUCK+=("$DATA"); else REMOVED+=("the station's data ($DATA, $DATA_MB MB)"); fi
   elif [[ $STATION == 1 ]]; then

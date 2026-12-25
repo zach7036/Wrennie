@@ -36,7 +36,8 @@ import tarfile
 import tempfile
 import time
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -50,6 +51,7 @@ HEALTH_WAIT_S = 180  # (BirdNET's model alone takes a slow memory card a good pa
 UP = ("ok", "paused", "waiting", "idle")  # what /health says of a station that came up well
 AT_WORK = ("ok", "paused")  # and of one that listens, or holds off because it was told to
 KEEP_RELEASES = 2
+WORK = ".update-"  # how the folders an update works in are called, beside the releases
 REMOVER = "uninstall.sh"  # the remover a release carries, kept beside the releases (deploy/uninstall.sh)
 
 
@@ -202,10 +204,14 @@ def install_release(
         if done.returncode != 0:
             shutil.rmtree(target, ignore_errors=True)
             raise UpdateError(f"Installing the release failed: {(done.stderr or done.stdout).strip()[-300:]}")
-    shutil.copytree(staged / "web", target / "web")
-    if (staged / REMOVER).is_file():  # (releases carry the remover that knows what they set up)
-        shutil.copyfile(staged / REMOVER, target / REMOVER)
-    (target / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    try:
+        shutil.copytree(staged / "web", target / "web")
+        if (staged / REMOVER).is_file():  # (releases carry the remover that knows what they set up)
+            shutil.copyfile(staged / REMOVER, target / REMOVER)
+        (target / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    except OSError as exc:  # (a full disk, which half a release would keep full)
+        shutil.rmtree(target, ignore_errors=True)
+        raise UpdateError(f"Installing the release failed: {str(exc)[-300:]}") from exc
     return target
 
 
@@ -227,7 +233,11 @@ def _keep_remover(layout: Layout, target: Path) -> None:
 
 
 def point_current(layout: Layout, target: Path) -> None:
-    """Switch ``current`` to ``target`` in one step (a new link renamed over the old)."""
+    """Switch ``current`` to ``target`` in one step (a new link renamed over the old). What it is to
+    point at is put on the card first: left to the system, that takes half a minute, and with the
+    power gone meanwhile the link was there and every file of the release was empty."""
+    if hasattr(os, "sync"):
+        os.sync()
     temp = layout.root / ".current-new"
     if temp.is_symlink() or temp.exists():
         temp.unlink()
@@ -307,14 +317,41 @@ def apply(bundle: Path, signature: Path | None, *, layout: Layout | None = None,
     downloaded is the version it was ``fetched_as``, or it isn't installed: an old release has
     Wrennie's signature too, and put out under a newer number would take the station back to it."""
     layout = layout or Layout()
-    system = system or System()
+    with _alone(layout):
+        return _apply(
+            bundle, signature, layout, system or System(), python, require_signature, again, fetched_as
+        )
+
+
+@contextmanager
+def _alone(layout: Layout) -> Iterator[None]:
+    """One update at a time (the app's button, and the installer run by hand meanwhile): a second one
+    clears away the release the first is making ready, and the first then the one the second runs."""
+    try:
+        import fcntl
+    except ImportError:  # (Windows, where nothing is installed)
+        yield
+        return
+    with open(layout.root / ".lock", "w") as lock:  # (let go of however this ends)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise UpdateError("Another update is under way already: give it a few minutes.") from exc
+        yield
+
+
+def _apply(bundle: Path, signature: Path | None, layout: Layout, system: System, python: str,
+           require_signature: bool, again: bool, fetched_as: str | None) -> str:  # fmt: skip
     if require_signature:
         verify_signature(
             bundle, signature or bundle.with_name(bundle.name + ".sig"), layout.allowed_signers, system
         )
     previous = layout.current.resolve() if layout.current.exists() else None
     before = version_of(previous) if previous is not None else ""
-    with tempfile.TemporaryDirectory(dir=layout.root) as work:
+    for left in layout.root.glob(f"{WORK}*"):  # (by an update cut short: the power gone, or its time up)
+        if left.is_dir() and left != bundle.parent:
+            shutil.rmtree(left, ignore_errors=True)
+    with tempfile.TemporaryDirectory(dir=layout.root, prefix=WORK) as work:
         manifest = unpack(bundle, Path(work))
         version = manifest["version"]
         if fetched_as is not None and version != fetched_as:
@@ -474,8 +511,8 @@ def main(argv: list[str] | None = None) -> int:
     source.add_argument("--bundle", help="the release (.tar.gz); its .sig beside it")
     source.add_argument("--request", help="an update request the app wrote (fetches the release it names)")
     parser.add_argument("--signature", help="the release's signature (default: <bundle>.sig)")
-    parser.add_argument("--root", default="/opt/wrennie")
-    parser.add_argument("--data", default="/var/lib/wrennie")
+    parser.add_argument("--root", help="where Wrennie is (default: where its service says)")
+    parser.add_argument("--data", help="the station's folder (default: the one its service has)")
     parser.add_argument(
         "--again", action="store_true", help="install the version that runs already once more"
     )
@@ -484,12 +521,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     here = units.installed()  # (the user and the port the station runs with: asked at another, it seems down)
+    root = Path(args.root or here.get("root", Layout.root))
     layout = Layout(
-        root=Path(args.root),
-        data=Path(args.data),
+        root=root,
+        data=Path(args.data or here.get("data", Layout.data)),
         user=here.get("user", Layout.user),
         port=here.get("port", Layout.port),
-        allowed_signers=Path(args.root) / "allowed_signers",
+        allowed_signers=root / "allowed_signers",
     )
     try:
         if args.request:
@@ -501,7 +539,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise UpdateError("The update request couldn't be read, so nothing changed.")
             _status(layout, state="downloading", version=wanted)
             # (On the disk: /tmp is kept in memory on newer systems.)
-            with tempfile.TemporaryDirectory(dir=layout.root if layout.root.is_dir() else None) as work:
+            on = layout.root if layout.root.is_dir() else None
+            with tempfile.TemporaryDirectory(dir=on, prefix=WORK) as work:
                 bundle, signature = fetch_release(str(wanted), Path(work))
                 version = bundle.name.removeprefix("wrennie-").removesuffix(".tar.gz")
                 print(apply(bundle, signature, layout=layout, fetched_as=version))

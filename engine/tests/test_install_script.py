@@ -6,6 +6,7 @@ asked. (CI installs for real on such a disk, and moves a station: .github/script
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import sqlite3
@@ -617,3 +618,270 @@ def test_a_wrennie_that_does_not_answer_gives_the_station_back():
     gives_back = INSTALLER[at : INSTALLER.index("  else\n", at)]
     assert gives_back.index("wrennie.switch back") < gives_back.index("was started again as it was")
     assert gives_back.count("fail ") == 2  # (and if even that didn't work, how to do it by hand)
+
+
+def _packages(*, lists: bool, there: bool) -> subprocess.CompletedProcess:
+    """What the installer does about packages it needs, run by the shell itself with a stand-in for apt."""
+    if not (bash := shutil.which("bash")):
+        pytest.skip("no bash here")
+    step = INSTALLER[INSTALLER.index('if [[ ${#NEED_APT[@]} -gt 0 ]]; then\n  say "Installing') :]
+    step = step[: step.index("\nfi\n") + 4]
+    script = (
+        "set -euo pipefail\nAGAIN='run this again'\nNEED_APT=(ffmpeg alsa-utils)\n"
+        'say() { echo "$*"; }\nnote() { echo "$*"; }\nfail() { echo "Stopped: $*"; exit 1; }\n'
+        f'apt-get() {{ if [[ " $* " == *" update "* ]]; then return {0 if lists else 100}; fi; '
+        f'echo "asked for ${{*: -2}}"; return {0 if there else 100}; }}\n{step}echo "went on"\n'
+    )
+    return subprocess.run([bash, "-c", script], capture_output=True, text=True)
+
+
+def test_it_never_goes_on_without_the_packages_it_needs():
+    """With the lists of packages not all to be had (no network for a minute, or one old source that is
+    gone), the packages were never asked for, and it went on without a word: a station with no
+    ffmpeg, or no arecord to find its microphone with."""
+    assert _packages(lists=True, there=True).stdout.endswith("asked for ffmpeg alsa-utils\nwent on\n")
+    tried = _packages(lists=False, there=True)
+    assert tried.returncode == 0 and "asked for ffmpeg alsa-utils\nwent on" in tried.stdout
+    without = _packages(lists=False, there=False)
+    assert without.returncode == 1 and "went on" not in without.stdout
+    assert "Stopped: ffmpeg alsa-utils couldn't be installed" in without.stdout
+
+
+def test_a_wrennie_that_no_longer_runs_is_installed_afresh(tmp_path):
+    """An update begins with a backup, made by the Wrennie that is there. One that doesn't run (files lost
+    in a power cut, or its Python gone with a newer system) can't make one, so installing again was
+    refused, the remover couldn't go back to BirdNET-Pi either, and there was no way out."""
+    if not (bash := shutil.which("bash")):
+        pytest.skip("no bash here")
+    told = INSTALLER[
+        INSTALLER.index("UPDATES=0\n") : INSTALLER.index('if [[ -n $BUNDLE ]]; then\n  say "Inst')
+    ]
+    told = told.replace("/etc/systemd/system/wrennie.service", "wrennie.service")
+    wrennie = tmp_path / "opt" / "current" / "venv" / "bin" / "wrennie"
+    wrennie.parent.mkdir(parents=True)
+    for name in ("wrennie.db", "wrennie.service"):
+        (tmp_path / name).touch()
+    script = (
+        "set -euo pipefail\nSYSTEMD=1 BUNDLE=wrennie-1.0.0.tar.gz ROOT=$PWD/opt DATA=$PWD\n"
+        f'as_station() {{ "$@"; }}\n{told}echo "$UPDATES"\n'
+    )
+    for runs, updates in ((True, "1"), (False, "0")):
+        wrennie.write_text(f"#!/bin/sh\n{'exit 0' if runs else 'nothing-of-the-kind'}\n")
+        wrennie.chmod(0o755)
+        done = subprocess.run([bash, "-c", script], cwd=tmp_path, capture_output=True, text=True)
+        assert (done.returncode, done.stdout.strip()) == (0, updates), done.stderr
+
+
+def test_wrennie_goes_only_into_folders_of_its_own(tmp_path):
+    """Everything in the data folder is made its user's, and the remover deletes both folders whole: with
+    ``--data /mnt/usb``, all else on that disk. And a path with a space in it can't be put in a unit:
+    it was found out at the very end, by a Wrennie that didn't answer."""
+    if not (bash := shutil.which("bash")):
+        pytest.skip("no bash here")
+    path = next(line for line in INSTALLER.splitlines() if line.startswith("plain_path() {"))
+    step = INSTALLER[
+        INSTALLER.index("# Where Wrennie goes: two folders") : INSTALLER.index("# Room on the disk. A")
+    ]
+    assert INSTALLER.index(path) < INSTALLER.index(step) < DOING
+
+    def goes(root: Path | str, data: Path | str) -> str:
+        script = (
+            "set -euo pipefail\nUSER_NAME=wrennie ROOT=$1 DATA=$2\n"
+            f'fail() {{ echo "$*"; exit 1; }}\n{path}\n{step}echo fine\n'
+        )
+        done = subprocess.run(
+            [bash, "-c", script, "bash", str(root), str(data)], capture_output=True, text=True
+        )
+        assert (done.returncode == 0) is (done.stdout == "fine\n"), done.stderr
+        return done.stdout
+
+    new, empty, usb, disk, station, programs = (
+        tmp_path / n for n in ["new", "empty", "usb", "disk", "station", "programs"]
+    )
+    for folder in (empty, usb / "photos", disk / "lost+found", station, programs / "releases"):
+        folder.mkdir(parents=True)
+    (station / "wrennie.json").touch()
+    for root, data in ((new, new), (programs, station), (empty, empty), (new, disk)):
+        assert goes(root, data) == "fine\n", (root, data)
+    assert f"--data, like {usb}/wrennie" in goes(new, usb)
+    assert f"--root, like {usb}/wrennie" in goes(usb, new)
+    for odd in ("/media/pi/My Passport/wrennie", "wrennie", "/", "/srv/../etc"):
+        assert "a folder's whole path, with no spaces in it" in goes(new, odd), odd
+        assert "a folder's whole path, with no spaces in it" in goes(odd, new), odd
+
+
+def test_a_history_that_cannot_be_read_leaves_wrennie_running(tmp_path):
+    """The Wrennie that runs beside a BirdNET-Pi stops while its history is brought in. When that failed
+    (a damaged birds.db, a full disk), the installer ended there, with no word of what to do, and
+    Wrennie stayed stopped."""
+    if not (bash := shutil.which("bash")):
+        pytest.skip("no bash here")
+    ended = INSTALLER[INSTALLER.index("PAUSED=0 ") :]
+    ended = ended[: ended.index("trap ended EXIT\n") + len("trap ended EXIT\n")]
+    history = INSTALLER[
+        INSTALLER.index("HISTORY_CAME=0\n") : INSTALLER.index("# BirdNET itself: downloaded now")
+    ]
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "birds.db").touch()
+    script = f"""set -euo pipefail
+IMPORT=1 HISTORY_ROOM=1 ALREADY=0 MOVE=1 SYSTEMD=1 SAID_WHY=0 BNP_HOME=$PWD BNP_CONF=conf BNP_RECS= DATA=data TZ_NAME=UTC
+READER=(env) WRENNIE=$1 WORK=$PWD/work
+ask() {{ return 0; }}; progress() {{ :; }}; fail() {{ SAID_WHY=1; echo "Stopped: $*"; exit 1; }}
+systemctl() {{ echo "systemctl $*"; }}
+{ended}{history}echo "went on"
+"""
+    failed = subprocess.run(
+        [bash, "-c", script, "bash", "false"], cwd=tmp_path, capture_output=True, text=True
+    )
+    lines = failed.stdout.splitlines()
+    assert failed.returncode == 1 and "went on" not in lines, failed.stderr
+    assert lines.index("systemctl stop wrennie.service") < lines.index("systemctl start wrennie.service")
+    assert any("Stopped: " in line and "--no-import" in line for line in lines)
+    fine = subprocess.run([bash, "-c", script, "bash", "true"], cwd=tmp_path, capture_output=True, text=True)
+    assert fine.returncode == 0 and fine.stdout.splitlines()[-1] == "went on"
+
+
+def test_a_strict_umask_doesnt_keep_wrennie_from_its_own_programs(tmp_path):
+    """Run by someone whose umask is 077 (a hardened computer; sudo keeps it), the programs were made for
+    root alone, and Wrennie's user couldn't start them."""
+    if not (bash := shutil.which("bash")) or sys.platform == "win32":
+        pytest.skip("needs a shell with permissions")
+    head = INSTALLER[INSTALLER.index("set -euo pipefail\n") : INSTALLER.index("ROOT=/opt/wrennie\n")]
+    subprocess.run([bash, "-c", f"umask 077\n{head}mkdir venv\n"], cwd=tmp_path, check=True)
+    assert (tmp_path / "venv").stat().st_mode & 0o777 == 0o755
+    # (What is made in the station's own folder is still for its user alone.)
+    assert "as_station() { ( umask 077;" in INSTALLER and "( umask 077; cd / && setpriv" in INSTALLER
+
+
+def test_a_move_cut_short_before_is_undone_also_when_the_station_stays(tmp_path):
+    """The power went part of the way through the move, and the installer is run again with ``--beside``
+    (or no microphone is found now): BirdNET-Pi, stopped and masked by the first, stayed so, and the
+    installer said that it ran as it did."""
+    if not (bash := shutil.which("bash")):
+        pytest.skip("no bash here")
+    step = INSTALLER[INSTALLER.index("BACK=") : INSTALLER.index("# A station that can't name a bird")]
+    step = step[: step.rindex("if [[ $MOVE == 1")]
+    step = step.replace("/var/lib/wrennie-switch/state.json", "state.json")
+    python = tmp_path / "current" / "venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text('#!/bin/sh\necho "$*" >> ran\n')
+    python.chmod(0o755)
+
+    def ran(taken: int) -> str:
+        (tmp_path / "ran").write_text("")
+        script = (
+            f"set -euo pipefail\nSYSTEMD=1 MOVE=0 TAKEN={taken} BNP_HOME=/home/pi/BirdNET-Pi ROOT=$PWD DATA=data\n"
+            f"USER_NAME=wrennie\nsay() {{ :; }}; note() {{ :; }}\n{step}"
+        )
+        subprocess.run([bash, "-c", script], cwd=tmp_path, check=True)
+        return (tmp_path / "ran").read_text()
+
+    assert ran(0) == ""  # (nothing was begun here)
+    (tmp_path / "state.json").write_text('{"switched": false}')
+    assert ran(0) == "-m wrennie.switch back --data data --user wrennie\n"
+    assert ran(1) == ""  # (Wrennie runs the station: that stays as it is)
+    # Before anything is said of BirdNET-Pi running, and before a new move begins.
+    assert INSTALLER.index("Putting BirdNET-Pi back as it was") < INSTALLER.index(
+        "wrennie.switch over --pick"
+    )
+
+
+@pytest.mark.skipif(sys.platform != "linux" or shutil.which("bash") is None, reason="needs Linux's df")
+def test_a_disk_on_the_network_may_have_spaces_in_its_name(tmp_path):
+    """BirdNET-Pi's recordings on a shared folder called "My Bird Share": its name was read as the size of
+    the disk, and the installer ended at its first look, with "Share: unbound variable"."""
+    function = INSTALLER[INSTALLER.index("disk() {\n") :]
+    function = function[: function.index("\n}\n") + 3]
+    script = f"""set -euo pipefail
+df() {{ command df "$@" | sed "s#^[^ ]*[^ 0-9][^ ]* *\\([0-9]\\)#//nas/My Bird Share \\1#"; }}
+{function}read -r _ TOTAL USED FREE <<< "$(disk "$PWD/not/there/yet")"
+echo "$TOTAL $USED $FREE"
+"""
+    done = subprocess.run(["bash", "-c", script], cwd=tmp_path, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    total, used, free = map(int, done.stdout.split())
+    here = shutil.disk_usage(tmp_path)
+    assert abs(total - here.total / 1024**2) <= 1 and used <= total and free <= total
+
+
+def test_packages_that_cannot_be_fetched_are_said_and_leave_nothing_behind(tmp_path):
+    """With the internet gone for a minute, or the disk full, it ended with pip's own words and nothing of
+    what to do, and left the half of a release it had put on the disk (on a full disk, still full)."""
+    if not (bash := shutil.which("bash")) or sys.platform == "win32":
+        pytest.skip("needs a Linux shell")
+    ended = INSTALLER[
+        INSTALLER.index("PAUSED=0 ") : INSTALLER.index("# Where a release goes: a folder named")
+    ]
+    places = INSTALLER[
+        INSTALLER.index("place() {") : INSTALLER.index("# Whether Wrennie is here already, whole")
+    ]
+    fresh = INSTALLER[INSTALLER.index('    make_way\n    TARGET="$(place') :]
+    fresh = fresh[: fresh.index("  fi\n  REMOVER=")]
+    script = f"""set -euo pipefail
+ROOT=$PWD/opt WORK=$PWD/work VERSION=1.0.0 SAID_WHY=0 AGAIN="run this again"; export TARGET=$PWD/elsewhere
+mkdir -p "$ROOT/releases/0.9.0" "$WORK" "$TARGET"; ln -s "$ROOT/releases/0.9.0" "$ROOT/current"
+note() {{ :; }}; progress() {{ :; }}; fail() {{ SAID_WHY=1; echo "Stopped: $*"; exit 1; }}
+python3() {{ mkdir -p "$3/bin"; printf '#!/bin/sh\\nexit 1\\n' > "$3/bin/pip"; chmod 755 "$3/bin/pip"; }}
+{ended}{places}[[ -z ${{1:-}} ]] || exit 1
+{fresh}"""
+    done = subprocess.run([bash, "-c", script], cwd=tmp_path, capture_output=True, text=True)
+    assert done.returncode == 1 and "Stopped: Wrennie's Python packages couldn't be installed" in done.stdout
+    assert "then run this again." in done.stdout
+    left = tmp_path / "opt" / "releases"
+    assert [p.name for p in left.iterdir()] == ["0.9.0"]  # what runs is untouched, and nothing else is there
+    # Stopped before it had chosen a folder, it removes none (whatever TARGET means to whoever runs it).
+    shutil.rmtree(tmp_path / "opt")
+    subprocess.run([bash, "-c", script, "bash", "early"], cwd=tmp_path, capture_output=True)
+    assert (tmp_path / "elsewhere").is_dir() and (left / "0.9.0").is_dir()
+
+
+def test_how_far_it_has_got_is_never_written_through_a_link(tmp_path):
+    """The file a page has it kept in lies in that page's own folder, not root's. A link put there under
+    the name it writes first was followed: root wrote over what it pointed at, and gave it away."""
+    if not (bash := shutil.which("bash")) or sys.platform == "win32":
+        pytest.skip("needs a Linux shell")
+    function = INSTALLER[INSTALLER.index("progress() {") : INSTALLER.index("checked() {")]
+    kept, system = tmp_path / "progress.json", tmp_path / "shadow"
+    system.write_text("root's own")
+    system.chmod(0o600)
+    kept.write_text('{"code": "", "from": "the page"}')
+    kept.chmod(0o640)
+    (tmp_path / "progress.json.new").symlink_to(system)
+    script = f"""set -euo pipefail
+PROGRESS=$1 PORT=8390
+called() {{ printf %s "$1"; }}
+{function}progress running install; progress running setup
+"""
+    done = subprocess.run([bash, "-c", script, "bash", str(kept)], capture_output=True, text=True)
+    assert done.returncode == 0 and done.stderr == ""
+    assert system.read_text() == "root's own" and system.stat().st_mode & 0o777 == 0o600
+    now = json.loads(kept.read_text())
+    assert (now["state"], now["step"], now["from"]) == ("running", "setup", "the page")
+    assert kept.stat().st_mode & 0o777 == 0o640 and not kept.is_symlink()
+
+
+def test_installed_again_it_stays_where_it_is(tmp_path):
+    """A station installed with ``--data /mnt/disk/station``, and later the plain one line, as for any
+    update: a new, empty station was begun in the usual place and the service pointed at it, and its
+    history seemed gone."""
+    if not (bash := shutil.which("bash")):
+        pytest.skip("no bash here")
+    from wrennie import units
+
+    usual = INSTALLER[INSTALLER.index("ROOT=/opt/wrennie\n") : INSTALLER.index('BUNDLE=""')]
+    reads = INSTALLER[INSTALLER.index("says() {") : INSTALLER.index("while [[ $# -gt 0 ]]; do\n  case")]
+    script = f"""set -euo pipefail
+{usual}{reads.replace("/etc/systemd/system/", "")}echo "$ROOT $DATA $PORT"
+"""
+
+    def goes() -> str:
+        done = subprocess.run([bash, "-c", script], cwd=tmp_path, capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+        return done.stdout.strip()
+
+    assert goes() == "/opt/wrennie /var/lib/wrennie 8390"
+    where = {"root": "/srv/wrennie", "data": "/mnt/disk/station", "port": 8402, "user": "wrennie"}
+    units.install(tmp_path, run=None, **where)
+    assert goes() == "/srv/wrennie /mnt/disk/station 8402"
+    # (What is said now still counts for more: the options are read after this.)
+    assert INSTALLER.index(reads) < INSTALLER.index('--data) DATA="$2"; shift 2 ;;')

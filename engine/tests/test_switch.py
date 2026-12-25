@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import subprocess
 from array import array
 from pathlib import Path
@@ -268,6 +269,32 @@ def test_switching_over_and_back_leaves_birdnet_pi_as_it_was(tmp_path):
     assert next(i for i, c in enumerate(going_back) if c[0] == "runuser" and "stream" in c) < recording
     assert going_back.index(["systemctl", "start", "caddy.service"]) < recording
     assert going_back[-1] == ["systemctl", "start", "wrennie.service"]
+
+
+def test_a_note_in_another_alphabet_doesnt_stand_in_the_way(tmp_path):
+    """/etc/crontab with a note saved by an old editor (Latin-1, not UTF-8). Reading it failed: such a
+    station couldn't be moved, and with one added after the move, going back ended there, with
+    BirdNET-Pi still held back and Wrennie stopped."""
+    pc = Computer(tmp_path)
+    before, note = pc.standing(), "# sauvegarde d\u00e9marr\u00e9e la nuit\n".encode("latin-1")
+    jobs = note + CRONTAB.encode()
+    pc.host.crontab.write_bytes(jobs)
+    switch.over(pc.host, MIC)
+    assert pc.host.crontab.read_bytes().startswith(note + b"# /etc/crontab")
+    assert pc.host.crontab.read_bytes().count(switch.PAUSED.encode()) == 6
+    pc.host.crontab.write_bytes(pc.host.crontab.read_bytes() + note)
+    switch.back(pc.host)
+    assert pc.host.crontab.read_bytes() == jobs + note and pc.standing() == before
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no such permissions")
+def test_a_crontab_closed_to_others_stays_closed(tmp_path):
+    """Some keep a password in a job, and /etc/crontab closed to everyone else for it. The move opened it."""
+    pc = Computer(tmp_path)
+    for mode in (0o600, 0o644):
+        pc.host.crontab.chmod(mode)
+        assert switch._crontab(pc.host, switch.pause_jobs) and switch._crontab(pc.host, switch.resume_jobs)
+        assert pc.host.crontab.stat().st_mode & 0o777 == mode
 
 
 def test_a_microphone_that_gives_no_sound_changes_nothing(tmp_path):

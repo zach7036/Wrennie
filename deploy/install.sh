@@ -53,6 +53,7 @@
 #
 # To remove Wrennie again: sudo bash /opt/wrennie/uninstall.sh
 set -euo pipefail
+umask 022  # (what it installs is run by Wrennie's own user, however strict the one is of whoever runs this)
 
 ROOT=/opt/wrennie
 DATA=/var/lib/wrennie
@@ -163,15 +164,19 @@ if e["P_STEP"]:
     now["step"] = e["P_STEP"]
 if "code" in now and e["P_CODE"] != "-":  # the code Wrennie really expects, once that is known
     now["code"] = e["P_CODE"]
-with open(path + ".new", "w", encoding="utf-8") as f:
+# (The folder it is in may be someone else's: a link waiting there under this name isn't written through.)
+new = path + ".new"
+if os.path.lexists(new):
+    os.unlink(new)
+with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
     json.dump(now, f)
-try:
-    was = os.stat(path)
-    os.chmod(path + ".new", was.st_mode & 0o777)
-    os.chown(path + ".new", was.st_uid, was.st_gid)
-except OSError:
-    pass
-os.replace(path + ".new", path)
+    try:
+        was = os.stat(path)
+        os.chown(f.fileno(), was.st_uid, was.st_gid)
+        os.chmod(f.fileno(), was.st_mode & 0o777)
+    except OSError:
+        os.chmod(f.fileno(), 0o644)
+os.replace(new, path)
 PY
 }
 checked() {  # checked true|false WHY : the answer to --check, as one line of JSON
@@ -228,6 +233,13 @@ ask() {  # ask "question" -> 0 for yes
   read -r -p "$(called "$1") [y/N] " answer </dev/tty || return 1
   [[ $answer =~ ^[Yy]$ ]]
 }
+
+# Where Wrennie is already, as its service says (the remover reads it the same way): installed again with
+# nothing said of that, it stays there. It would begin a new, empty station in the usual place otherwise.
+says() { sed -nE "/$1/{s//\\1/p;q;}" /etc/systemd/system/wrennie.service 2>/dev/null || true; }
+WAS="$(says '^Environment=WRENNIE_INSTALL_ROOT=([^ ]+).*')"; ROOT="${WAS:-$ROOT}"
+WAS="$(says '^ExecStart=.* --data ([^ ]+).*')"; DATA="${WAS:-$DATA}"
+WAS="$(says '^ExecStart=.* --port ([0-9]+).*')"; PORT="${WAS:-$PORT}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -420,12 +432,33 @@ if [[ $SYSTEMD == 1 ]]; then
   REASON=""
 fi
 
+# Where Wrennie goes: two folders of its own, by names a systemd unit can hold as they are. The data
+# folder becomes its user's with all that is in it, and the remover takes either away whole: so never
+# one that holds anything else (a USB disk itself, say, instead of a folder on it).
+for folder in "$ROOT" "$DATA"; do
+  plain_path "$folder" || fail "--root and --data take a folder's whole path, with no spaces in it, like /mnt/disk/wrennie (not \"$folder\"). Nothing was changed."
+done
+holds_others() {  # holds_others FOLDER NAME... -> 0 when there are things in it, and none is a NAME of Wrennie's
+  local at=$1 name
+  shift
+  [[ -n "$(ls -A -I lost+found "$at" 2>/dev/null || true)" ]] || return 1
+  for name in "$@"; do if [[ -e $at/$name || -L $at/$name ]]; then return 1; fi; done
+}
+if holds_others "$ROOT" releases current; then
+  fail "there are other things in $ROOT, and Wrennie needs a folder of its own for its programs: give it one with --root, like $ROOT/wrennie. Nothing was changed."
+fi
+# (One an install that was cut short made is its user's already.)
+if holds_others "$DATA" wrennie.json wrennie.db && [[ "$(stat -L -c %U "$DATA" 2>/dev/null || true)" != "$USER_NAME" ]]; then
+  fail "there are other things in $DATA, and Wrennie needs a folder of its own for the station's data: give it one with --data, like $DATA/wrennie. Nothing was changed."
+fi
+
 # Room on the disk. A folder's disk, as "device total used free" (MB), from the nearest folder there is.
 disk() {
   local at="$1"
   while [[ ! -e $at ]]; do at="$(dirname "$at")"; done
   printf '%s ' "$(stat -c %d "$at")"
-  df -Pm "$at" | awk 'NR == 2 {print $2, $3, $4}'
+  # (Only these: a disk on the network can have spaces in its name, which would be taken for numbers.)
+  df -B1M --output=size,used,avail "$at" | tail -n 1
 }
 size() {  # size FOLDER -> what it takes of the disk, in MB (0 when that can't be told)
   local mb
@@ -786,7 +819,10 @@ if [[ ${#NEED_APT[@]} -gt 0 ]]; then
   note "This can take a few minutes."
   # A download that stalls is tried again, and a computer busy with updates of its own is waited for.
   APT=(-qq -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o DPkg::Lock::Timeout=300)
-  apt-get "${APT[@]}" update && DEBIAN_FRONTEND=noninteractive apt-get "${APT[@]}" install -y "${NEED_APT[@]}"
+  # (A list that can't be fetched, of a source someone added once, say, needn't be in the way of these.)
+  apt-get "${APT[@]}" update || note "(The lists of packages couldn't all be fetched: trying with what is there.)"
+  DEBIAN_FRONTEND=noninteractive apt-get "${APT[@]}" install -y "${NEED_APT[@]}" \
+    || fail "${NEED_APT[*]} couldn't be installed (why is said above), and Wrennie needs it. Check that this computer is online, then $AGAIN."
 fi
 
 if ! id "$USER_NAME" >/dev/null 2>&1; then
@@ -811,10 +847,17 @@ fi
 if [[ ${#NEED_APT[@]} -gt 0 ]]; then printf '%s\n' "${NEED_APT[@]}" >> "$ROOT/apt-installed"; fi
 
 WORK="$(mktemp -d)"
-# (Stopped by something nobody foresaw, it still says so to whatever is showing how it goes.)
+# (Stopped by something nobody foresaw, it still says so to whatever is showing how it goes. And a
+# Wrennie it had stopped for a while listens again, however it ends.)
+PAUSED=0 TARGET=""
 ended() {
   local status=$?
   rm -rf "$WORK"
+  # (Half a release takes hundreds of MB, on a disk that may be full because of it.)
+  if [[ $status != 0 && -n $TARGET && "$(readlink -f "$ROOT/current" 2>/dev/null || true)" != "$TARGET" ]]; then
+    rm -rf "${TARGET:?}"
+  fi
+  if [[ $status != 0 && $PAUSED == 1 ]]; then systemctl start wrennie.service || true; fi
   if [[ $status != 0 && $status != 4 && $SAID_WHY == 0 ]]; then
     progress failed "" "The installer stopped before it was done. What it said last is in its log."
   fi
@@ -836,9 +879,12 @@ make_way() {  # the releases that aren't in use go before another comes, so ther
   done
 }
 # Whether Wrennie is here already, whole and set up: then the new release comes as an update does.
+# (Whole: it still runs. One that doesn't, its files lost in a power cut or its Python gone with a
+# newer system, can't make the backup an update begins with, and is put right by installing afresh.)
 UPDATES=0
 if [[ $SYSTEMD == 1 && -n $BUNDLE && -x $ROOT/current/venv/bin/wrennie && -f $DATA/wrennie.db ]] \
-  && [[ -f /etc/systemd/system/wrennie.service ]]; then
+  && [[ -f /etc/systemd/system/wrennie.service ]] \
+  && as_station "$ROOT/current/venv/bin/wrennie" --version >/dev/null 2>&1; then
   UPDATES=1
 fi
 
@@ -894,7 +940,8 @@ sys.exit(main(sys.argv[1:]))' "$WORK/engine" --bundle "$BUNDLE" --signature "$SI
     python3 -m venv "$TARGET/venv"
     note "fetching its Python packages: a few minutes, with nothing said meanwhile"
     # (pip keeps no copies of what it fetched: they would stay in root's home when Wrennie is removed.)
-    "$TARGET/venv/bin/pip" install -q --no-cache-dir --no-deps --require-hashes -r "$WORK/requirements.txt"
+    "$TARGET/venv/bin/pip" install -q --no-cache-dir --no-deps --require-hashes -r "$WORK/requirements.txt" \
+      || fail "Wrennie's Python packages couldn't be installed (why is said above). Check that this computer is online and has room on its disk, then $AGAIN."
     "$TARGET/venv/bin/pip" install -q --no-cache-dir --no-deps "$WORK"/wrennie_engine-*.whl
     cp -r "$WORK/web" "$TARGET/web"
     cp "$WORK/manifest.json" "$TARGET/manifest.json"
@@ -912,6 +959,7 @@ else
   cp -r "$SOURCE/web/build" "$TARGET/web"
   REMOVER="$SOURCE/deploy/uninstall.sh"
 fi
+sync  # (its files are on the card before anything points at them: the power may go)
 ln -sfn "$TARGET" "$ROOT/current.new" && mv -T "$ROOT/current.new" "$ROOT/current"
 # The remover comes with the release, and is kept beside the releases, where an update leaves it.
 [[ -f $REMOVER ]] || REMOVER="$HERE/uninstall.sh"
@@ -957,6 +1005,7 @@ if [[ $IMPORT == 1 && $HISTORY_ROOM == 1 && $ALREADY == 0 && -n $BNP_HOME && -f 
     # (A Wrennie that runs here already stops meanwhile, so the two don't wait on each other to write
     # the station's database. It is started again below.)
     if [[ $SYSTEMD == 1 ]] && systemctl is-active --quiet wrennie.service 2>/dev/null; then
+      PAUSED=1
       systemctl stop wrennie.service
     fi
     progress running history
@@ -964,7 +1013,8 @@ if [[ $IMPORT == 1 && $HISTORY_ROOM == 1 && $ALREADY == 0 && -n $BNP_HOME && -f 
     # moved. Its settings say which model it ran and how its recordings were cut; its times are this
     # computer's.)
     "${READER[@]}" "$WRENNIE" import-birdnetpi --db "$BNP_HOME/scripts/birds.db" --computer-zone --tz "$TZ_NAME" \
-      --data "$DATA" --conf "$BNP_CONF" ${BNP_RECS:+--clips "$BNP_RECS"}
+      --data "$DATA" --conf "$BNP_CONF" ${BNP_RECS:+--clips "$BNP_RECS"} \
+      || fail "BirdNET-Pi's history couldn't be brought in (why is said above), and nothing more was done. BirdNET-Pi goes on as it did. Run this again to try once more, or with --no-import to leave its history, settings and recordings out."
     HISTORY_CAME=1
   fi
 fi
@@ -1006,6 +1056,7 @@ if [[ $SYSTEMD == 1 ]]; then
   systemctl enable --quiet wrennie.service >/dev/null  # (--quiet: the link it makes isn't for the reader)
   # (Started, or started again if it was running: either way it runs this release, with these units.)
   systemctl restart wrennie.service
+  PAUSED=0
   for _ in $(seq 60); do
     curl -fs -m 2 "http://127.0.0.1:$PORT/api/v2/health" >/dev/null && break
     sleep 1
@@ -1025,6 +1076,14 @@ answers() {  # answers PORT -> 0 once Wrennie answers there (it stops and starts
   done
   return 1
 }
+# (A move that was cut short, by the power going say, left BirdNET-Pi partly stopped and kept from
+# starting, and only the next one put it back. Where there is none now, it is put back here.)
+if [[ $SYSTEMD == 1 && -n $BNP_HOME && $TAKEN == 0 && -f /var/lib/wrennie-switch/state.json ]]; then
+  say "Putting BirdNET-Pi back as it was"
+  note "A move to Wrennie was cut short on this computer before."
+  "$ROOT/current/venv/bin/python" -m wrennie.switch back --data "$DATA" --user "$USER_NAME" >/dev/null 2>&1 \
+    || note "BirdNET-Pi couldn't be put back as it was. To try again: $BACK"
+fi
 if [[ $MOVE == 1 && $MODEL_HERE == 0 ]]; then
   # A station that can't name a bird is no station: BirdNET-Pi goes on until Wrennie can.
   SAID="BirdNET couldn't be downloaded, and without it Wrennie can't name a bird: BirdNET-Pi goes on running the station. Download it in Wrennie (Settings → Advanced), then switch over there."
