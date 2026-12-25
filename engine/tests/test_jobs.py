@@ -140,6 +140,46 @@ def test_a_burst_of_pokes_runs_a_job_once_soon(db):
     con.close()
 
 
+def test_a_poke_left_while_its_job_runs_is_kept_for_after(db):
+    """An answer given while the snapshot is being worked out asks for another one: the threads all
+    look for pokes, and one that isn't running the job used to take it, and the end of the run to
+    write over it."""
+    clocks = Clocks(NOW)
+    con = connect(db)
+
+    def work():
+        jobs.poke(con, "snapshot", clocks.wall + 1_000)
+        r.take_pokes(con)  # another thread's round
+        return "ok"
+
+    job = Job("snapshot", work, every_s=900)
+    r = runner(db, [job], clocks)
+    r.load(con, clocks.wall)
+    r.run_job(con, job)
+    r.take_pokes(con)
+    assert r._next["snapshot"] == clocks.wall + 1_000
+    con.close()
+
+
+def test_the_schedule_is_read_once_for_all_the_threads(db, monkeypatch):
+    read, ran = [], {"jobs": threading.Event(), "outbox": threading.Event()}
+    real = Runner.load
+    monkeypatch.setattr(Runner, "load", lambda self, con, now: (read.append(now), real(self, con, now)))
+    todo = [Job(kind, lambda kind=kind: ran[kind].set(), every_s=900, thread=kind) for kind in ran]
+    con = connect(db)
+    for job in todo:
+        jobs.poke(con, job.name, 0)
+    con.close()
+    r = Runner(db, todo, tz=lambda: TZ, tick_s=0.05)
+    r.start()
+    try:
+        assert all(done.wait(10) for done in ran.values())
+        time.sleep(0.2)
+    finally:
+        r.stop()
+    assert len(read) == 1
+
+
 def test_a_clock_jump_replans_the_schedule(db):
     clocks = Clocks(NOW)
     job = Job("snapshot", lambda: "ok", every_s=900)

@@ -113,6 +113,9 @@ class Runner:
         self.owner = f"{os.getpid()}-{uuid.uuid4().hex[:8]}"
         self.leader = False
         self._next: dict[str, int] = {}
+        self._running: set[str] = set()  # the jobs at work now
+        self._loading = threading.Lock()
+        self._loaded = False  # whether the stored schedule has been read (once, for every thread)
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
@@ -249,6 +252,8 @@ class Runner:
             name = key[len(POKE_PREFIX) :]
             if name in self.jobs:
                 with self._lock:
+                    if name in self._running:
+                        continue  # (it waits for this run to end: what it is about may have come too late for it)
                     self._next[name] = min(self._next.get(name, int(value)), int(value))
             con.execute("DELETE FROM meta WHERE key = ? AND value = ?", (key, value))
 
@@ -261,6 +266,8 @@ class Runner:
         """Run one job now, record how it went, and schedule its next run. Returns its status."""
         started = self.clock()
         t0 = self.monotonic()
+        with self._lock:
+            self._running.add(job.name)
         try:
             note, status = job.run(), "ok"
         except Exception as exc:  # a failing job is logged and tried again on its schedule
@@ -270,6 +277,7 @@ class Runner:
         nxt = self.next_after(job, self.clock())  # a poke left while it ran brings this forward
         with self._lock:
             self._next[job.name] = nxt
+            self._running.discard(job.name)
         con.execute(
             "INSERT INTO job_state (name, next_run_utc_ms, last_run_utc_ms, last_duration_ms, last_status, last_message, "
             "runs, failures) VALUES (?, ?, ?, ?, ?, ?, 1, ?) ON CONFLICT (name) DO UPDATE SET "
@@ -282,7 +290,6 @@ class Runner:
 
     def _work_loop(self, kind: str) -> None:
         con = connect(self.db_path)
-        loaded = False
         try:
             while not self._stop.is_set():
                 now = self.clock()
@@ -290,9 +297,10 @@ class Runner:
                     self._stop.wait(self.tick_s)
                     continue
                 try:
-                    if not loaded:
-                        self.load(con, now)
-                        loaded = True
+                    with self._loading:  # (read by each thread, it undid the pokes another had taken)
+                        if not self._loaded:
+                            self.load(con, now)
+                            self._loaded = True
                     self.check_clock(now)
                     self.take_pokes(con)
                     for job in self.due(kind, now):
