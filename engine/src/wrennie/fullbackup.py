@@ -332,6 +332,8 @@ class Incoming:
                 )
             target.parent.mkdir(parents=True, exist_ok=True)
             self._out = open(target, "wb")  # noqa: SIM115 (closed when the file has all arrived)
+            if name == "secrets.json":
+                target.chmod(0o600)  # (as ``SecretStore`` keeps it, before anything is in it)
         self._member = (name, info.size)
         self._seen[name] = {"bytes": info.size}
 

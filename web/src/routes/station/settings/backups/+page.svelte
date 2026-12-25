@@ -230,7 +230,7 @@
 				<li>
 					<span class="who">
 						<span class="name">{when(item.created_utc_ms)}</span>
-						<span class="sub">{REASONS[item.reason] ?? item.reason} · {bytes(item.bytes)}</span>
+						<span class="sub">{REASONS[item.reason] ?? item.reason} · {bytes(item.bytes)}{item.secrets ? ' · has passwords in it' : ''}</span>
 					</span>
 					<span class="actions">
 						{#if confirming === item.name}
@@ -302,7 +302,7 @@
 		label
 		control="switch"
 		title="Include stream passwords and alert tokens"
-		hint="Handy when a backup is how you’d move to a new station. Left off, backups hold no passwords, and you’d type them again after restoring. Accounts’ passwords are never readable either way."
+		hint="Handy when a backup is how you’d move to a new station. Left off, only the ones made before an update or a restore hold them (the list above says which), and you’d type them again after restoring another. Accounts’ passwords are never readable either way."
 	>
 		<input
 			class="switch"

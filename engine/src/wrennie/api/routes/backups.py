@@ -73,7 +73,10 @@ def backups(ctx: App, con: Db) -> dict:
     counts = ctx.counts(con)
     database = data.db_path.stat().st_size if data.db_path.exists() else 0
     return {
-        "items": backup.listing(data),
+        "items": [
+            {**item, "secrets": backup.holds_passwords(data.backups / item["name"])}
+            for item in backup.listing(data)
+        ],
         "free_bytes": shutil.disk_usage(data.root).free,
         "secrets": ctx.settings.storage.backup_secrets,
         "task": _task(ctx).state,

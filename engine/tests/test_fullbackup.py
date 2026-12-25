@@ -122,6 +122,8 @@ def test_a_full_backup_put_into_another_station_brings_everything(station, tmp_p
     assert count(there) == heard and everything(there) == held
     assert there.load().station_name == "Maple Lane"
     assert json.loads((there.root / "secrets.json").read_text())["sources"]["Roof"]["password"] == "hunter2"
+    if os.name == "posix":  # (only the station's user can read it, however files are made here)
+        assert (there.root / "secrets.json").stat().st_mode & 0o077 == 0
     assert not (there.root / fullbackup.STAGING).exists() and backup.pending(there) is None
     assert not list(there.root.glob("*.removing-*")) and not (there.clips / "old").exists()
     # What it replaced (its database and settings) is kept as a backup of its own.

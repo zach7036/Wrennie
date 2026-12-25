@@ -1119,6 +1119,8 @@ export interface BackupItem {
 	reason: 'daily' | 'weekly' | 'update' | 'migration' | 'manual' | 'restore';
 	created_utc_ms: number;
 	bytes: number;
+	/** The station's passwords and tokens are in it (always so in one made before an update or a restore). */
+	secrets: boolean;
 }
 export interface Backups {
 	items: BackupItem[];

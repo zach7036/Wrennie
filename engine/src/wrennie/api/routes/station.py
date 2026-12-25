@@ -13,6 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ... import __version__, jobs, picture
 from ...auth import AuthStore, client_address
+from ...config import without_addresses
 from ...runtime import not_listening
 from ...store import queries as q
 from ...store import schema_version
@@ -202,6 +203,10 @@ def health(ctx: App, con: Db, identity: Me) -> dict:
         from ...auth import AuthStore
 
         return {"status": status, "version": __version__, "setup_needed": not AuthStore(con).has_users()}
+    if engine_status is not None and not identity.at_least("admin"):
+        # (Why a camera isn't heard names its address, and those are for admins: see ``settings_view``.)
+        for source in engine_status.get("sources") or []:
+            source["message"] = without_addresses(source.get("message") or "")
     return {
         "status": status,
         "version": __version__,

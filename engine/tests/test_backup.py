@@ -154,6 +154,26 @@ def test_backups_in_the_app(station):
     assert admin.get("/api/v2/backups/not-a-backup.tar.gz").status_code == 404
 
 
+def test_the_app_says_which_backups_have_passwords_in_them(station):
+    """The setting is about the nightly ones and those made by hand: what is made before an update or
+    a restore has them all the same, and is downloaded from the same list."""
+    backup.make(station, "manual", now_ms=NOW)
+    kept = backup.make(station, "update", secrets=True, now_ms=NOW + 1000)
+    (station.backups / "wrennie-restore-20260928-010000.tar.gz").write_bytes(b"cut short")
+    (station.backups / "wrennie-v6-1.db").write_bytes(b"")
+    admin = signed_in(create_app(station, clock=lambda: NOW, run_jobs=False), station)
+    got = admin.get("/api/v2/backups").json()
+    assert got["secrets"] is False
+    assert {i["reason"]: i["secrets"] for i in got["items"]} == {
+        "manual": False,
+        "update": True,
+        "restore": True,  # (it can't be read: better said than not)
+        "migration": False,
+    }
+    with tarfile.open(fileobj=io.BytesIO(admin.get(f"/api/v2/backups/{kept.name}").content)) as tar:
+        assert b"hunter2" in tar.extractfile("secrets.json").read()
+
+
 def test_a_lease_left_by_a_process_that_is_gone_does_not_count(station):
     import subprocess
     import sys

@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from urllib.parse import quote, unquote
 
@@ -41,6 +42,16 @@ _IN_ADDRESS = re.compile(
     re.I,
 )
 
+# Where something is, in whatever the station says of it: what follows a URL's kind, an e-mail address,
+# a computer's number, a name that couldn't be looked up. (This computer's own says nothing.)
+_HERE = r"(?!(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?![\w.-]))"
+_WHERE = (
+    (re.compile(rf"(\b[a-z][a-z0-9+.-]*://){_HERE}[^\s'\"<>]+", re.I), r"\1…"),
+    (re.compile(r"[^\s'\"<>:,;()\[\]]+@[\w-]+(?:\.[\w-]+)+"), "…"),
+    (re.compile(rf"(?<![\w.]){_HERE}\d{{1,3}}(?:\.\d{{1,3}}){{3}}(?![\w.]*\w)"), "…"),
+    (re.compile(r"(\bhostname )[^\s:;,]+", re.I), r"\1…"),
+)
+
 
 def redact(text: str) -> str:
     """``text`` with what's private in any address left out: a user name and password in front of the
@@ -56,6 +67,16 @@ def redact(text: str) -> str:
         text,
         flags=re.I,
     )
+
+
+def without_addresses(text: str, hosts: Iterable[str] = ()) -> str:
+    """``text`` with every address in it left out, and wherever one of ``hosts`` is named alone: for
+    whoever may know how the station does, but not where its cameras and the rest of it are."""
+    for pattern, kept in _WHERE:
+        text = pattern.sub(kept, text)
+    for host in sorted(set(hosts), key=len, reverse=True):
+        text = re.sub(rf"(?<![\w.-]){re.escape(host)}(?![\w-])", "…", text, flags=re.I)
+    return text
 
 
 def split_credentials(url: str) -> tuple[str, str | None, str | None]:
