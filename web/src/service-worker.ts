@@ -12,6 +12,7 @@
  */
 
 import { build, files, version } from '$service-worker';
+import { isGateway } from '$lib/gateway';
 
 const sw = self as unknown as ServiceWorkerGlobalScope;
 const SHELL = `wrennie-shell-${version}`;
@@ -54,7 +55,13 @@ sw.addEventListener('fetch', (event) => {
 		event.respondWith(caches.match(request).then((hit) => hit ?? fetch(request)));
 	} else if (request.mode === 'navigate') {
 		// Any page of the app: the station's own index.html, or the kept one when it can't be reached.
-		event.respondWith(fetch(request).catch(async () => (await caches.match('/')) ?? Response.error()));
+		// (So too when a gateway answers in its place: an installed app opened on a browser's bare "HTTP ERROR 502".)
+		event.respondWith(
+			fetch(request).then(
+				async (response) => (isGateway(response) ? ((await caches.match('/')) ?? response) : response),
+				async () => (await caches.match('/')) ?? Response.error()
+			)
+		);
 	} else if (/^\/api\/v2\/species\/\d+\/photo$/.test(url.pathname)) {
 		// Photos are addressed by version, so a kept one is always right.
 		event.respondWith(
@@ -62,7 +69,7 @@ sw.addEventListener('fetch', (event) => {
 				const hit = await cache.match(request);
 				if (hit) return hit;
 				const response = await fetch(request);
-				if (response.ok) cache.put(request, response.clone());
+				if (response.ok) cache.put(request, response.clone()).catch(() => {}); // (no room for it: it is shown all the same)
 				return response;
 			})
 		);
@@ -71,18 +78,21 @@ sw.addEventListener('fetch', (event) => {
 	}
 });
 
+/** Keep an answer, marked with when it was fetched. */
+async function keep(cache: Cache, request: Request, response: Response) {
+	const headers = new Headers(response.headers);
+	headers.set('X-Wrennie-Kept-At', String(Date.now()));
+	await cache.put(request, new Response(await response.blob(), { status: response.status, headers }));
+}
+
 /** The station's answer when it can be reached (kept for later); otherwise the last one kept,
  * marked with when it was fetched. */
 async function networkFirst(request: Request): Promise<Response> {
 	const cache = await caches.open(DATA);
 	try {
 		const response = await fetch(request);
-		if (response.ok) {
-			const headers = new Headers(response.headers);
-			headers.set('X-Wrennie-Kept-At', String(Date.now()));
-			const body = await response.clone().blob();
-			await cache.put(request, new Response(body, { status: response.status, headers }));
-		}
+		if (isGateway(response)) throw new Error('Nothing behind the gateway');
+		if (response.ok) await keep(cache, request, response.clone()).catch(() => {}); // (this device has no room for it: the station answered all the same)
 		return response;
 	} catch (err) {
 		const kept = await cache.match(request);

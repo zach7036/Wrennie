@@ -13,19 +13,13 @@
  */
 
 import { updated } from '$app/state';
+import { isGateway } from './gateway';
 
 /** How often to ask a station that isn't answering whether it's there again. */
 const KNOCK_EVERY_MS = 5000;
 /** A page that loads itself again doesn't do so twice within this: nobody is there to stop it. */
 const AFRESH_EVERY_MS = 10 * 60 * 1000;
 const AFRESH_KEY = 'wrennie.afresh';
-
-/**
- * Whether this is a gateway saying there is nothing behind it: something else answering in the
- * station's place while it restarts (Tailscale's https address, a proxy). The station has refusals of
- * its own with these numbers, and says why in JSON.
- */
-export const isGateway = (res: Response): boolean => res.status >= 502 && res.status <= 504 && !res.headers.get('Content-Type')?.includes('json');
 
 class Connectivity {
 	/** When the answers on screen were fetched, while the station can't be reached. */

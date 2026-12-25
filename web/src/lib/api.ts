@@ -1,6 +1,7 @@
 /** Typed client for the engine's /api/v2. Shapes mirror engine/src/wrennie/store/queries.py. */
 
-import { connectivity, isGateway } from './connectivity.svelte';
+import { connectivity } from './connectivity.svelte';
+import { isGateway } from './gateway';
 
 export interface Clip {
 	url: string;
