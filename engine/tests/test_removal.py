@@ -11,6 +11,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -126,3 +127,39 @@ def test_a_wrennie_that_cannot_go_back_is_said_to_need_installing_again(tmp_path
         python.chmod(0o755)
         done = subprocess.run([bash, "-c", script], cwd=tmp_path, capture_output=True, text=True)
         assert done.stdout.strip().endswith(says), done.stdout + done.stderr
+
+
+def test_data_that_is_a_link_is_never_said_to_be_deleted(tmp_path):
+    """A station's folder moved to another disk, with a link in its place: only the link was deleted,
+    and the remover said the data was. It is left whole, and where it really is is said. (The remover
+    itself is run, on folders made up here and none of this computer's own.)"""
+    if not (bash := shutil.which("bash")) or sys.platform != "linux":
+        pytest.skip("needs a Linux shell")
+    disk, link, programs = tmp_path / "disk" / "station", tmp_path / "station", tmp_path / "opt"
+    for folder in (disk, programs / "releases", tmp_path / "units"):
+        folder.mkdir(parents=True)
+    (disk / "wrennie.db").write_text("what it heard")
+    link.symlink_to(disk)
+    script = REMOVER
+    for there, here in (
+        ("[[ $EUID -eq 0 ]] || fail", "true || fail"),
+        ("UNITS=/etc/systemd/system", f"UNITS={tmp_path}/units"),
+        ("SWITCH=/var/lib/wrennie-switch", f"SWITCH={tmp_path}/switch"),
+        ("CRONTAB=/etc/crontab", f"CRONTAB={tmp_path}/crontab"),
+        ("/etc/birdnet/", f"{tmp_path}/birdnet/"),
+        ("/usr/local/bin/wrennie", f"{tmp_path}/wrennie"),
+        ("USER_NAME:-wrennie}", "USER_NAME:-nobody-of-the-kind}"),
+    ):
+        assert there in script, there
+        script = script.replace(there, here)
+    (tmp_path / "remover.sh").write_text(script)
+    command = [bash, str(tmp_path / "remover.sh"), "--yes", "--delete-data", "--root", str(programs)]
+    said = subprocess.run([*command, "--data", str(link)], capture_output=True, text=True)
+    assert (disk / "wrennie.db").exists() and link.is_symlink() and not programs.exists()
+    assert "Removed: the station's data" not in said.stdout and said.returncode == 1
+    where = f"is only a link to {disk}, where it really is. To delete it: sudo rm -r {link} {disk}"
+    assert where in said.stdout, said.stdout + said.stderr
+    # A folder that is one goes, as asked.
+    (programs / "releases").mkdir(parents=True)
+    done = subprocess.run([*command, "--data", str(disk)], capture_output=True, text=True)
+    assert done.returncode == 0 and not disk.exists() and "Removed: the station's data" in done.stdout
