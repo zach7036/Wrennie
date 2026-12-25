@@ -759,7 +759,8 @@ def test_a_disabled_accounts_phone_gets_nothing(station):
     s = station
     for user_id, name in ((1, "owner"), (2, "guest")):
         s.con.execute(
-            "INSERT INTO users (id, name, role, password_hash, created_utc_ms) VALUES (?, ?, 'member', 'x', ?)",
+            "INSERT INTO users (id, name, display_name, role, password_hash, created_utc_ms, "
+            "password_changed_utc_ms) VALUES (?1, ?2, ?2, 'member', 'x', ?3, ?3)",
             (user_id, name, NOW),
         )
         push.subscribe(s.con, user_id, f"https://push.example/{name}", "k", "a", NOW)
