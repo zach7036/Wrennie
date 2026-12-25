@@ -280,6 +280,9 @@ def copy_live(source: Path, target: Path, *, tries: int = 12, pause: float = 0.5
                 return
             spoiled += 1
             if spoiled >= 2:  # the same each time: it's the original
+                if _mended(part):
+                    os.replace(part, target)
+                    return
                 raise CopyFailed("BirdNET-Pi’s database is damaged, so its history can’t be read.")
         raise CopyFailed(
             "BirdNET-Pi kept writing to its database while it was being copied. Try again in a quieter "
@@ -332,6 +335,33 @@ def _whole(path: Path) -> bool:
             con.close()
     except sqlite3.DatabaseError:
         return False
+
+
+def _mended(path: Path) -> bool:
+    """Whether a copy reads through once it is written afresh without its indexes. (On a card that is
+    wearing out it can be an index alone that is damaged, with every detection still there; the
+    import can do without them.)"""
+    try:
+        con = sqlite3.connect(path)
+        try:
+            con.execute("PRAGMA writable_schema=ON")
+            con.execute("DELETE FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL")
+            con.commit()
+        finally:
+            con.close()
+        con = sqlite3.connect(path)  # (which reads what is left of it as if they had never been there)
+        try:
+            # The room the indexes had is all that may be amiss: rows that can't be told to be whole
+            # are never brought in as if they were.
+            wrong = "\n".join(r[0] for r in con.execute("PRAGMA integrity_check(1000000000)")).splitlines()
+            if any("never used" not in line for line in wrong if not line.startswith("***")):
+                return False
+            con.execute("VACUUM")
+        finally:
+            con.close()
+    except sqlite3.DatabaseError:
+        return False
+    return _whole(path)
 
 
 # -- what is read -------------------------------------------------------------------------------------

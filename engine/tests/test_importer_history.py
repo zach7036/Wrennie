@@ -1132,3 +1132,32 @@ def test_brought_in_again_after_starting_over_it_is_as_the_first_time(repo, data
     import_birdnetpi(old, repo, TZ)
     assert notes() == had
     assert birdnetpi.came(repo.con) == first and first["reviews"] == 1
+
+
+def test_a_damaged_index_doesnt_keep_the_history_from_coming(repo, tmp_path):
+    """Of a card that is wearing out, too: what BirdNET-Pi finds its rows by is damaged, and every row
+    is there. The copy is mended, and BirdNET-Pi's own file is left as it is."""
+    rows = [row(DAY, f"{h:02d}:{m:02d}:00", *JAY, 0.9) for h in range(5, 20) for m in range(60)]
+    old = old_station(tmp_path / "birds.db", rows)
+    con = sqlite3.connect(old)
+    con.execute("CREATE INDEX detections_File_Name ON detections (File_Name)")
+    con.commit()
+    tables = dict(con.execute("SELECT name, rootpage FROM sqlite_master").fetchall())
+    size = con.execute("PRAGMA page_size").fetchone()[0]
+    con.close()
+
+    def damage(what: str) -> bytes:
+        raw = bytearray(old.read_bytes())
+        at = (tables[what] - 1) * size
+        raw[at : at + 64] = bytes(64)
+        old.write_bytes(raw)
+        return bytes(raw)
+
+    damaged, copy = damage("detections_File_Name"), tmp_path / "copy.db"
+    copy_live(old, copy, pause=0)
+    assert import_birdnetpi(copy, repo, TZ).events == len(rows)
+    assert old.read_bytes() == damaged
+    damage("detections")  # and where the rows themselves are damaged, that is said
+    with pytest.raises(CopyFailed, match="damaged"):
+        copy_live(old, tmp_path / "again.db", pause=0)
+    assert not list(tmp_path.glob("again.db*"))
