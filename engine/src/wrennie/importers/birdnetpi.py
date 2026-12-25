@@ -1696,8 +1696,13 @@ class _Run:
         created: int | None,
     ) -> None:
         """A note from BirdNET-Pi, known by its number there: brought once, never again (not even
-        after it is deleted here). One an earlier version brought is known by what it says."""
-        if self.con.execute("SELECT 1 FROM legacy_notes WHERE ref = ?", (ref,)).fetchone():
+        after it is deleted here). One an earlier version brought is known by what it says. One
+        that starting over left without its detection is put on it again."""
+        if here := self.con.execute("SELECT note_id FROM legacy_notes WHERE ref = ?", (ref,)).fetchone():
+            if event_id is not None:
+                self.con.execute(
+                    "UPDATE notes SET event_id = ? WHERE id = ? AND event_id IS NULL", (event_id, here[0])
+                )
             return
         same = self.con.execute(
             "SELECT id FROM notes WHERE body = ? AND species_id IS ? AND event_id IS ? AND local_date IS ? "

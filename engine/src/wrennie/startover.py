@@ -44,6 +44,9 @@ TABLES = (
 )
 # What the station remembers about detections that are no longer there: where alerts had got to.
 FORGOTTEN_META = ("notify.cursor",)
+# ...and of what came over with a BirdNET-Pi's history (``importers.birdnetpi.CAME``), what went with it.
+CAME = "import.birdnetpi.came"
+CAME_AND_WENT = ("reviews", "named", "pinned")
 
 
 def _size(folder) -> int:
@@ -129,6 +132,11 @@ def start_over(data: DataDir) -> dict:
                 con.execute(f"DELETE FROM {table}")
             con.execute("UPDATE notes SET event_id = NULL WHERE event_id IS NOT NULL")
             con.executemany("DELETE FROM meta WHERE key = ?", [(key,) for key in FORGOTTEN_META])
+            con.execute(
+                f"UPDATE meta SET value = json_remove(value, {', '.join('?' * len(CAME_AND_WENT))}) "
+                "WHERE key = ? AND json_valid(value)",
+                (*(f"$.{name}" for name in CAME_AND_WENT), CAME),
+            )
             con.execute("COMMIT")
         except BaseException:
             if con.in_transaction:

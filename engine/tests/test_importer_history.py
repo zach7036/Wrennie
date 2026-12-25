@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from wrennie import recordings
+from wrennie import recordings, startover
 from wrennie.importers import birdnetpi
 from wrennie.importers.birdnetpi import (
     NOTIFY_TO_ALERTS,
@@ -1103,3 +1103,32 @@ def test_a_name_with_accents_is_found_however_they_are_written(repo, tmp_path):
     old = old_station(tmp_path / "birds.db", [heard])
     report = import_birdnetpi(old, repo, TZ, clips_root=tmp_path / "Extracted")
     assert (report.clips_linked, report.recordings_left) == (1, 0)
+
+
+def test_brought_in_again_after_starting_over_it_is_as_the_first_time(repo, data, tmp_path):
+    """As its report advises when the times were read in the wrong zone: a note is on its
+    detection again, and what came is told once."""
+    rows = [row(DAY, "07:00:00", *CARDINAL, 0.9), row(DAY, "08:00:00", *JAY, 0.9)]
+    old = old_station(
+        tmp_path / "birds.db",
+        rows,
+        reviews=[(rows[1][-1], *JAY, DAY, "08:00:00", "confirmed", None, "By the gate", None)],
+        notes=[(DAY, CARDINAL[0], rows[0][-1], "Pair", None), (DAY, None, None, "Rain", None)],
+    )
+
+    def notes() -> list[tuple]:
+        return [
+            tuple(r)
+            for r in repo.con.execute(
+                "SELECT n.body, s.sci_name FROM notes n LEFT JOIN events e ON e.id = n.event_id "
+                "LEFT JOIN species s ON s.id = e.species_id ORDER BY n.body"
+            )
+        ]
+
+    import_birdnetpi(old, repo, "America/New_York")
+    first, had = birdnetpi.came(repo.con), notes()
+    assert had == [("By the gate", JAY[0]), ("Pair", CARDINAL[0]), ("Rain", None)]
+    startover.start_over(data)
+    import_birdnetpi(old, repo, TZ)
+    assert notes() == had
+    assert birdnetpi.came(repo.con) == first and first["reviews"] == 1
