@@ -160,6 +160,8 @@ def store(con: sqlite3.Connection, answer: dict, tz: ZoneInfo, now_ms: int) -> i
 
 # Until when nothing is asked, on a station still being set up (``wait_until``).
 NOT_BEFORE_KEY = "weather.not_before"
+# The last day Open-Meteo answered (the station's own sensors may have filled the hours since).
+ANSWERED_KEY = "weather.answered"
 
 
 def wait_until(con: sqlite3.Connection, utc_ms: int) -> None:
@@ -192,11 +194,16 @@ def run(data: DataDir, *, now_ms: int | None = None, opener: Opener = urllib.req
         have = con.execute("SELECT 1 FROM weather_hourly WHERE source = 'open-meteo' LIMIT 1").fetchone()
         days = BACKFILL_DAYS
         if have:  # the last two days, or back to the last hour it has after a while without it
-            last = con.execute("SELECT max(local_date) FROM weather_hourly").fetchone()[0]
+            answered = con.execute("SELECT value FROM meta WHERE key = ?", (ANSWERED_KEY,)).fetchone()
+            last = (answered or con.execute("SELECT max(local_date) FROM weather_hourly").fetchone())[0]
             away = (from_utc_ms(now, tz).date() - dt.date.fromisoformat(last)).days if last else 0
             days = min(BACKFILL_DAYS, max(2, away + 1))
         answer = fetch(opener, loc.latitude, loc.longitude, days)
         hours = store(con, answer, tz, now)
+        con.execute(
+            "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            (ANSWERED_KEY, from_utc_ms(now, tz).date().isoformat()),
+        )
     finally:
         con.close()
     return f"{hours} hours of weather" + ("" if have else " (the last 92 days filled in)")

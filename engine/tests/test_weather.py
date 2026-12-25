@@ -113,6 +113,25 @@ def test_the_first_time_fills_in_92_days_then_two_and_after_an_outage_the_days_m
     assert api.asked[2]["past_days"] == "6"
 
 
+def test_days_without_the_internet_are_filled_in_though_the_stations_sensors_went_on(tmp_path):
+    """A thermometer on the home network goes on giving its temperature while Open-Meteo can't be
+    asked: the sky and the wind of those days are still missing."""
+    data = station(tmp_path)
+    api = OpenMeteo(dt.datetime(2026, 9, 27, tzinfo=dt.UTC), 48)
+    now = int(dt.datetime(2026, 9, 28, 20, 0, tzinfo=dt.UTC).timestamp() * 1000)
+    weather.run(data, now_ms=now, opener=api)
+    con = connect(data.db_path)
+    for hour in range(1, 5 * 24):
+        weather.store_reading(
+            con, {"temp_c": 15.0}, weather.ZoneInfo("America/Chicago"), now + hour * 3_600_000
+        )
+    con.close()
+    weather.run(data, now_ms=now + 5 * 86_400_000, opener=api)
+    assert api.asked[-1]["past_days"] == "6"
+    weather.run(data, now_ms=now + 5 * 86_400_000, opener=api)
+    assert api.asked[-1]["past_days"] == "2"
+
+
 def test_the_clock_changes(tmp_path):
     data = station(tmp_path)
     now = int(dt.datetime(2026, 12, 1, tzinfo=dt.UTC).timestamp() * 1000)
