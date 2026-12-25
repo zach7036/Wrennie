@@ -936,6 +936,10 @@ def test_what_becomes_of_every_old_setting_is_said_and_true():
             assert not read, f"{name} is said to have nothing to bring, and something reads it"
         assert what == "" or (what[0].isupper() and what.endswith(".") and len(what) > 30), name
     assert set(moving.FILES) - {"birdnet.conf"} <= set(moving.MOVING)
+    # What the review lists as not coming over isn't called brought over.
+    for name, value in (("SF_THRESH", "0.05"), ("DATA_MODEL_VERSION", "2")):
+        told = {p.key: p for p in moving.plan({"birdnet.conf": f"{name}={value}\n"}, here())}
+        assert told["range"].kind == "left" and moving.MOVING[name].startswith("Not brought over"), name
 
 
 def test_birds_confirmed_on_birdnet_pi_are_here(tmp_path):

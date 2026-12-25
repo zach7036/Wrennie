@@ -484,7 +484,7 @@
 		"kind": "feature",
 		"status": "here",
 		"title": "Other sounds",
-		"now": "Settings → Detection → Filters → Note other sounds (on unless you turn it off): they show in the Journal apart from the birds, never counted as birds; press a bar there to hear the clearest few recorded in that hour (kept for 30 days)",
+		"now": "Settings → Detection → Voices and other sounds → Note other sounds (on unless you turn it off): they show in the Journal apart from the birds, never counted as birds; press a bar there to hear the clearest few recorded in that hour (kept for 30 days)",
 		"href": "/station/settings/detection#other-sounds"
 	},
 	{
