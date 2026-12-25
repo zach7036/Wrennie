@@ -142,14 +142,16 @@
 
 	async function loadMore() {
 		if (!next || more) return;
+		const mine = asked;
 		more = true;
 		try {
 			const page_ = await api.recordings({ ...query(), cursor: next });
+			if (mine !== asked) return; // (another filter was chosen meanwhile: these belong to the list before it)
 			items = [...items, ...page_.items];
 			next = page_.next;
 			set({ more: further + 1 });
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			if (mine === asked) error = e instanceof Error ? e.message : String(e);
 		} finally {
 			more = false;
 		}
