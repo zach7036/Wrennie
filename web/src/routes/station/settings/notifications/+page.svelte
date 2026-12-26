@@ -1,49 +1,24 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import AlertBirds from '$components/AlertBirds.svelte';
+	import AlertPlaces from '$components/AlertPlaces.svelte';
 	import AlertWording from '$components/AlertWording.svelte';
-	import Icon, { type IconName } from '$components/Icon.svelte';
+	import Icon from '$components/Icon.svelte';
 	import OptionList from '$components/OptionList.svelte';
 	import PhoneAlert from '$components/PhoneAlert.svelte';
-	import PushToggle from '$components/PushToggle.svelte';
 	import SettingGroup from '$components/SettingGroup.svelte';
 	import SettingRow from '$components/SettingRow.svelte';
-	import { api, ApiError, type AlertChoices, type AlertPreview, type NotifyKind, type NotifyLevel, type NotifyListing, type NotifyTarget, type SentAlert } from '$lib/api';
-	import { ago, clockTime, time } from '$lib/format';
+	import { api, ApiError, type AlertChoices, type AlertPreview, type NotifyLevel, type NotifyListing, type NotifyTarget, type SentAlert } from '$lib/api';
+	import { placeName, Popups } from '$lib/device.svelte';
+	import { ago, clockTime } from '$lib/format';
 	import { settingsEditor } from '$lib/settings.svelte';
-	import { station } from '$lib/station.svelte';
 
 	let targets = $state<NotifyTarget[]>([]);
 	let listing = $state<NotifyListing | null>(null);
-	let available = $state<Record<NotifyKind, boolean>>({ webhook: true, apprise: false, mqtt: false, birdweather: true, monitor: true });
-	let locationSet = $state(true);
+	const popups = new Popups(); // whether this browser is one of the places
 	let recent = $state<SentAlert[]>([]);
 	let loaded = $state(false);
 	let error = $state<string | null>(null);
-	let testing = $state<number | null>(null);
-	let tested = $state<Record<number, { ok: boolean; message: string }>>({});
-	let removing = $state<number | null>(null);
-	let madeKey = $state<string | null>(null);
-
-	let adding = $state<NotifyKind | null>(null);
-	let saving = $state(false);
-	let form = $state(blank());
-
-	function blank() {
-		return { name: '', url: '', urls: '', host: '', port: 1883, username: '', password: '', topic: '', tls: false, discovery: true, token: '', every_minutes: 5 };
-	}
-
-	const KINDS: { kind: NotifyKind; title: string; text: string; icon: IconName }[] = [
-		{ kind: 'apprise', title: 'Phone or chat app', text: 'ntfy, Pushover, Telegram, Discord, email and many more, through Apprise.', icon: 'bell' },
-		{ kind: 'mqtt', title: 'Home Assistant', text: 'Over MQTT, with a “last bird” sensor that sets itself up.', icon: 'home' },
-		{ kind: 'webhook', title: 'Webhook', text: 'A signed message to an address of your own, for automations.', icon: 'link' },
-		{ kind: 'birdweather', title: 'BirdWeather', text: 'Share each counted bird, with its recording, on BirdWeather’s map.', icon: 'globe' },
-		{ kind: 'monitor', title: 'Uptime monitor', text: 'Tells Uptime Kuma, healthchecks.io or the like that the station is listening, so its silence raises the alarm.', icon: 'now' }
-	];
-	const kindTitle = (k: string) => (k === 'push' ? 'Browsers and phones' : (KINDS.find((x) => x.kind === k)?.title ?? k));
-	const kindIcon = (k: string): IconName => (k === 'push' ? 'screen' : (KINDS.find((x) => x.kind === k)?.icon ?? 'bell'));
-	const MONITOR_MINUTES = [1, 2, 5, 10, 15, 30, 60];
-
 	// How much a place hears. What is news comes to every place that hears of birds at all; each
 	// step down adds to it (the station has these four and no others).
 	const LEVELS: { value: NotifyLevel; title: string; text: string }[] = [
@@ -57,7 +32,8 @@
 
 	/** Whether a place hears about birds (BirdWeather is sent every counted bird; a monitor only that the station listens). */
 	const hears = (t: NotifyTarget) => t.kind !== 'birdweather' && t.kind !== 'monitor';
-	const places = $derived(targets.filter(hears));
+	const places = $derived(targets.filter((t) => hears(t) && (t.kind !== 'push' || !!listing?.devices)));
+	const nameOf = (t: NotifyTarget) => placeName(t, listing?.devices ?? 0, popups);
 	/** The place whose choices the page shows: the first, until another is chosen. */
 	let chosen = $state<number | null>(null);
 	const place = $derived(places.find((t) => t.id === chosen) ?? places[0] ?? null);
@@ -66,8 +42,8 @@
 	const gap = $derived(choices.gap_minutes ?? usualGap);
 	const gaps = $derived(GAPS.includes(gap) ? GAPS : [...GAPS, gap].sort((a, b) => a - b));
 	const ownWords = $derived(!!(choices.title || choices.body || choices.many_title || choices.many_line));
-	const takesPhoto = $derived(place?.kind === 'apprise' || place?.kind === 'push');
-	// The summary and the report go to places that take a longer message; a browser's alert is a line or two.
+	const takesPhoto = $derived(!!place && ['phone', 'email', 'push', 'apprise'].includes(place.kind));
+	// The summary and the report go to places that take a longer message; a pop-up is a line or two.
 	const takesReports = $derived(!!place && place.kind !== 'push');
 
 	// The level follows the station after every change, kept or not.
@@ -90,8 +66,6 @@
 			const [t, r] = await Promise.all([api.notifyTargets(), api.recentAlerts(20)]);
 			listing = t;
 			targets = t.items;
-			available = t.available;
-			locationSet = t.location_set;
 			recent = r.items;
 			error = null;
 		} catch (e) {
@@ -102,6 +76,7 @@
 	}
 	onMount(() => {
 		void load();
+		void popups.check();
 		void settingsEditor.load(true).catch(() => {});
 	});
 
@@ -127,76 +102,6 @@
 		const box = e.currentTarget as HTMLInputElement;
 		void set(change(box.checked), () => (box.checked = !box.checked));
 	};
-
-	async function add(e: SubmitEvent) {
-		e.preventDefault();
-		if (!adding) return;
-		const kind = adding;
-		const f = form;
-		const config: Record<string, unknown> =
-			kind === 'mqtt'
-				? { host: f.host.trim(), port: Number(f.port) || 1883, username: f.username.trim(), topic: f.topic.trim(), tls: f.tls, discovery: f.discovery }
-				: kind === 'monitor'
-					? { every_minutes: Number(f.every_minutes) }
-					: {};
-		const secret: Record<string, string> =
-			kind === 'webhook' || kind === 'monitor'
-				? { url: f.url.trim() }
-				: kind === 'apprise'
-					? { urls: f.urls.trim() }
-					: kind === 'mqtt'
-						? { password: f.password }
-						: { token: f.token.trim() };
-		saving = true;
-		let made: number | null = null;
-		const ok = await act(async () => {
-			// A new place starts with what is news and nothing more; its choices are made above once it is there.
-			const answer = await api.addNotifyTarget({
-				kind,
-				name: f.name.trim() || kindTitle(kind),
-				level: 'unusual',
-				daily_summary: false,
-				weekly_report: false,
-				quiet_from: null,
-				quiet_to: null,
-				config,
-				secret
-			});
-			madeKey = answer.signing_key ?? null;
-			made = answer.target.id;
-		});
-		saving = false;
-		if (ok) {
-			adding = null;
-			form = blank();
-			if (made !== null && kind !== 'birdweather' && kind !== 'monitor') choose(made);
-		}
-	}
-
-	async function test(t: NotifyTarget) {
-		testing = t.id;
-		try {
-			tested = { ...tested, [t.id]: await api.testNotifyTarget(t.id) };
-		} catch (e) {
-			tested = { ...tested, [t.id]: { ok: false, message: e instanceof Error ? e.message : String(e) } };
-		} finally {
-			testing = null;
-			await load();
-		}
-	}
-
-	function stateLine(t: NotifyTarget): { tone: 'ok' | 'warn' | 'quiet'; text: string } {
-		const now = Date.now();
-		if (!t.enabled) return { tone: 'quiet', text: 'Turned off' };
-		if (t.paused_until_utc_ms && t.paused_until_utc_ms > now && t.paused_until_utc_ms - now <= 5 * 60_000)
-			return { tone: 'warn', text: `Trying again at ${time(t.paused_until_utc_ms, station.tz)}: ${t.last_error ?? ''}` };
-		if (t.paused_until_utc_ms && t.paused_until_utc_ms > now)
-			return { tone: 'warn', text: `Paused until ${time(t.paused_until_utc_ms, station.tz)} after failing: ${t.last_error ?? ''}` };
-		if (t.failures > 0) return { tone: 'warn', text: `The last try failed: ${t.last_error ?? ''}` };
-		if (t.kind === 'push' && t.last_error) return { tone: 'quiet', text: t.last_error };
-		if (t.last_sent_utc_ms) return { tone: 'ok', text: `Last sent ${ago(Math.max(0, Math.round((now - t.last_sent_utc_ms) / 1000)))}` };
-		return { tone: 'quiet', text: 'Nothing sent yet' };
-	}
 
 	const STATUS: Record<SentAlert['status'], string> = {
 		pending: 'waiting',
@@ -274,18 +179,20 @@
 <!-- ("settings-wide" asks the settings layout for the whole width: the alert is drawn beside the settings.) -->
 <div class="cols settings-wide" class:wide bind:clientWidth={width}>
 		<div class="main">
+			<AlertPlaces {listing} {loaded} {act} {popups} onadded={choose} />
+
 			{#if places.length > 1 && place}
 				<div class="whose">
 					<span class="overline" id="whose-label">Choices for</span>
 					<div class="seg" role="group" aria-labelledby="whose-label">
 						{#each places as p (p.id)}
-							<button type="button" class:on={p.id === place.id} aria-pressed={p.id === place.id} onclick={() => choose(p.id)}>{p.name}</button>
+							<button type="button" class:on={p.id === place.id} aria-pressed={p.id === place.id} onclick={() => choose(p.id)}>{nameOf(p)}</button>
 						{/each}
 					</div>
 				</div>
 			{/if}
 
-			<SettingGroup title="Tell me about" id="tell">
+			<SettingGroup title="What you’ll hear about" id="tell">
 				<SettingRow icon="sparkle" title="A bird new to this station" hint="The first time it is ever heard here." />
 				<SettingRow icon="refresh" title="A bird back after a while">
 					{#snippet note()}
@@ -305,7 +212,7 @@
 					<div class="block"><div class="skeleton" style="height: 96px" aria-hidden="true"></div></div>
 				{:else if place}
 					<div class="how-much">
-						<h3 id="how-much-title">How much to tell {place.name}</h3>
+						<h3 id="how-much-title">How much to tell {place.kind === 'push' ? nameOf(place).replace(/^./, (c) => c.toLowerCase()) : place.name}</h3>
 						<OptionList name="level" labelledby="how-much-title" options={LEVELS} bind:value={level} onchange={(v) => set({ level: v })} />
 					</div>
 					<SettingRow label control="switch" icon="help" title="A new bird waiting for your yes" hint="One that is only possible here at that time of year, heard clearly. It isn’t counted yet: the alert takes you to Review to listen and say.">
@@ -313,17 +220,13 @@
 					</SettingRow>
 				{:else}
 					<div class="block nowhere">
-						<p>
-							That is the news. It has nowhere to go yet: add this device or another place, then choose how much it hears, from only this
-							news to every visit.
-						</p>
-						<a class="btn btn-ink sm" href="#where-title">Choose where alerts go</a>
+						<p>Once you’ve picked where alerts go, choose here how much to hear: only this news, or up to every visit.</p>
 					</div>
 				{/if}
 			</SettingGroup>
 
 			{#if place}
-				<SettingGroup title={places.length > 1 ? `How often · ${place.name}` : 'How often'} id="how-often">
+				<SettingGroup title={places.length > 1 ? `How often · ${nameOf(place)}` : 'How often'} id="how-often">
 					<SettingRow label icon="clock" title="The same bird again, at most every" hint="So a busy bird doesn’t fill your phone. News always comes at once.">
 						<select
 							value={gap}
@@ -373,7 +276,7 @@
 						control="switch"
 						icon="calendar"
 						title="A summary of the day"
-						hint={takesReports ? `One message each evening at ${clockTime(20 * 60 + 30)}, with the day in a few lines.` : 'For phone and chat apps, Home Assistant and webhooks: browsers aren’t sent it.'}
+						hint={takesReports ? `One message each evening at ${clockTime(20 * 60 + 30)}, with the day in a few lines.` : 'For your phone, email and other apps. It is too long for a pop-up.'}
 					>
 						<input class="switch" type="checkbox" checked={takesReports && place.daily_summary} disabled={!takesReports} onchange={(e) => flip(e, (on) => ({ daily_summary: on }))} />
 					</SettingRow>
@@ -382,173 +285,15 @@
 						control="switch"
 						icon="list"
 						title="A weekly report"
-						hint={takesReports ? 'One message on Sundays, with the week.' : 'For phone and chat apps, Home Assistant and webhooks: browsers aren’t sent it.'}
+						hint={takesReports ? 'One message on Sundays, with the week.' : 'For your phone, email and other apps. It is too long for a pop-up.'}
 					>
 						<input class="switch" type="checkbox" checked={takesReports && place.weekly_report} disabled={!takesReports} onchange={(e) => flip(e, (on) => ({ weekly_report: on }))} />
 					</SettingRow>
 				</SettingGroup>
 			{/if}
 
-			<SettingGroup title="Where alerts go" titleId="where-title" lead="No alert leaves the station until you add somewhere here.">
-				{#if madeKey}
-					<div class="block">
-						<div class="made">
-							<span class="made-title">The webhook’s signing key: copy it now, it won’t be shown again.</span>
-							<code>{madeKey}</code>
-							<span class="hint">Each message carries X-Wrennie-Signature: sha256 of “timestamp.body” with this key, so your end can check it came from here.</span>
-							<div class="row-actions"><button class="btn btn-line sm" type="button" onclick={() => (madeKey = null)}>Done</button></div>
-						</div>
-					</div>
-				{/if}
-
-				<PushToggle row id="device-title" onchange={load} />
-
-				{#if !loaded}
-					<div class="block"><div class="skeleton" style="height: 64px" aria-hidden="true"></div></div>
-				{:else}
-					{#if targets.length}
-						<ul class="targets">
-							{#each targets as t (t.id)}
-								{@const s = stateLine(t)}
-								<li class="target" class:off={!t.enabled}>
-									<div class="target-line">
-										<span class="icon-tile"><Icon name={kindIcon(t.kind)} size={20} /></span>
-										<span class="who">
-											<span class="name">{t.name}</span>
-											<span class="sub">{t.kind === 'push' ? 'Every browser and phone with alerts turned on' : kindTitle(t.kind)} · <span class="state {s.tone}">{s.text}</span></span>
-										</span>
-										<span class="actions">
-											{#if removing === t.id}
-												<span class="ask">Remove {t.name}?</span>
-												<button class="btn btn-line sm" type="button" onclick={() => (removing = null)}>Keep</button>
-												<button class="btn btn-danger sm" type="button" onclick={() => act(() => api.removeNotifyTarget(t.id)).then(() => (removing = null))}>Remove</button>
-											{:else}
-												<button class="btn btn-line sm" type="button" onclick={() => test(t)} disabled={testing === t.id || !t.enabled}>
-													{testing === t.id ? 'Sending…' : 'Send a test'}
-												</button>
-												<button class="btn btn-quiet sm" type="button" onclick={() => (removing = t.id)}>Remove</button>
-												<label class="press">
-													<input
-														class="switch"
-														type="checkbox"
-														aria-label="Send to {t.name}"
-														checked={t.enabled}
-														onchange={(e) => {
-															const box = e.currentTarget;
-															void act(() => api.changeNotifyTarget(t.id, { enabled: box.checked })).then((ok) => !ok && (box.checked = !box.checked));
-														}}
-													/>
-												</label>
-											{/if}
-										</span>
-									</div>
-									{#if tested[t.id]}
-										<p class="probe" class:ok={tested[t.id].ok} role="status">{tested[t.id].message}</p>
-									{/if}
-									{#if t.kind === 'monitor'}
-										{@const every = (t.config as AlertChoices).every_minutes ?? listing?.defaults.every_minutes ?? 5}
-										<div class="every">
-											<label>
-												<span class="every-label">Tell it the station is listening every</span>
-												<select
-													value={every}
-													onchange={(e) => {
-														const list = e.currentTarget;
-														void act(() => api.changeNotifyTarget(t.id, { config: { every_minutes: Number(list.value) } })).then((ok) => !ok && (list.value = String(every)));
-													}}
-												>
-													{#each MONITOR_MINUTES as m (m)}<option value={m}>{m === 1 ? 'minute' : `${m} minutes`}</option>{/each}
-												</select>
-											</label>
-											<span class="hint">Nothing is sent while the station isn’t listening, or hears no sound from its microphone or stream: set the monitor to expect a call a little less often than this.</span>
-										</div>
-									{/if}
-								</li>
-							{/each}
-						</ul>
-					{/if}
-
-					{#if adding}
-						<form class="block add-form" onsubmit={add}>
-							<h3>{kindTitle(adding)}</h3>
-							<label class="field"><span class="label">Name</span><input bind:value={form.name} placeholder={kindTitle(adding)} maxlength="60" /></label>
-							{#if adding === 'apprise'}
-								<label class="field">
-									<span class="label">Apprise addresses</span>
-									<textarea class="code" bind:value={form.urls} rows="3" spellcheck="false" placeholder="ntfy://my-yard-birds&#10;pover://user@token" required></textarea>
-									<span class="hint">One or more, in Apprise’s format. They’re kept on the station and never shown again.</span>
-								</label>
-							{:else if adding === 'webhook'}
-								<label class="field">
-									<span class="label">Address</span>
-									<input bind:value={form.url} type="url" spellcheck="false" placeholder="https://homeassistant.local:8123/api/webhook/…" required />
-									<span class="hint">Kept on the station and never shown again (a webhook’s address is often its password).</span>
-								</label>
-							{:else if adding === 'mqtt'}
-								<div class="field-row">
-									<label class="field"><span class="label">Broker</span><input bind:value={form.host} placeholder="homeassistant.local" spellcheck="false" required /></label>
-									<label class="field"><span class="label">Port</span><input bind:value={form.port} type="number" min="1" max="65535" /></label>
-								</div>
-								<div class="field-row">
-									<label class="field"><span class="label">User name</span><input bind:value={form.username} autocomplete="off" spellcheck="false" /></label>
-									<label class="field"><span class="label">Password</span><input bind:value={form.password} type="password" autocomplete="new-password" /></label>
-								</div>
-								<label class="field"><span class="label">Topic <span class="optional">optional</span></span><input bind:value={form.topic} placeholder="wrennie/{(station.info?.name ?? 'station').toLowerCase().replace(/[^a-z0-9]+/g, '_')}" spellcheck="false" /></label>
-								<label class="check"><input type="checkbox" bind:checked={form.discovery} />Show a “last bird” sensor in Home Assistant</label>
-								<label class="check"><input type="checkbox" bind:checked={form.tls} />Use TLS</label>
-							{:else if adding === 'monitor'}
-								<label class="field">
-									<span class="label">The monitor’s address</span>
-									<input bind:value={form.url} type="url" spellcheck="false" placeholder="https://uptime.example/api/push/…" required />
-									<span class="hint">
-										The “push” or “heartbeat” address your monitor gives you. Kept on the station and never shown again. The station calls it
-										while it is listening, and stops when it isn’t.
-									</span>
-								</label>
-								<label class="field">
-									<span class="label">Tell it every</span>
-									<select bind:value={form.every_minutes}>
-										{#each MONITOR_MINUTES as m (m)}<option value={m}>{m === 1 ? 'minute' : `${m} minutes`}{m === 5 ? ' (usual)' : ''}</option>{/each}
-									</select>
-								</label>
-							{:else if adding === 'birdweather'}
-								<label class="field">
-									<span class="label">Station token</span>
-									<input bind:value={form.token} spellcheck="false" autocomplete="off" required />
-									<span class="hint">From your station’s page on app.birdweather.com. Counted birds with a recording are shared, with the station’s place to about a kilometer.</span>
-								</label>
-							{/if}
-							{#if adding !== 'birdweather' && adding !== 'monitor'}
-								<p class="hint">It starts with only what is news. Once it is added, choose how much it hears, and how often, at the top of this page.</p>
-							{/if}
-							<div class="row-actions">
-								<button class="btn btn-line" type="button" onclick={() => ((adding = null), (form = blank()))}>Cancel</button>
-								<button class="btn btn-ink" type="submit" disabled={saving}>{saving ? 'Adding…' : 'Add'}</button>
-							</div>
-						</form>
-					{:else}
-						<div class="kinds">
-							<h3>Add somewhere</h3>
-							{#each KINDS as k (k.kind)}
-								{@const ready = available[k.kind] && (k.kind !== 'birdweather' || locationSet)}
-								<button class="kind" type="button" onclick={() => (adding = k.kind)} disabled={!ready}>
-									<span class="icon-tile"><Icon name={k.icon} size={20} /></span>
-									<span class="kind-text">
-										<span class="kind-title">{k.title}</span>
-										<span class="hint">
-											{#if !available[k.kind]}Not installed on this station yet{:else if k.kind === 'birdweather' && !locationSet}Set the station’s place first (Settings → Station){:else}{k.text}{/if}
-										</span>
-									</span>
-									<span class="set-up">Set up</span>
-								</button>
-							{/each}
-						</div>
-					{/if}
-				{/if}
-			</SettingGroup>
-
 			{#if place || (loaded && !wide)}
-				<SettingGroup title={places.length > 1 && place ? `What an alert says · ${place.name}` : 'What an alert says'} id="wording">
+				<SettingGroup title={places.length > 1 && place ? `What an alert says · ${nameOf(place)}` : 'What an alert says'} id="wording">
 					<div class="block says" class:split={!wide}>
 						<div class="wording">
 							{#if place && editing && listing}
@@ -664,19 +409,10 @@
 		letter-spacing: 0.01em;
 		color: var(--ink-3);
 	}
-	.how-much h3,
-	.kinds h3 {
+	.how-much h3 {
 		padding: 16px 22px 8px;
 	}
-	.nowhere {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		flex-wrap: wrap;
-		gap: 12px 20px;
-	}
 	.nowhere p {
-		flex: 1 1 320px;
 		font-size: 14px;
 		line-height: 1.5;
 		color: var(--ink-2);
@@ -701,40 +437,6 @@
 		cursor: pointer;
 	}
 
-	/* Where alerts go: each place a row, then the kinds of place that can be added. */
-	.targets {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-	}
-	.target {
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
-		padding: 14px 22px;
-		border-top: 1px solid var(--line);
-	}
-	.target:first-child {
-		border-top: 0;
-	}
-	.target-line {
-		display: grid;
-		grid-template-columns: 40px minmax(0, 1fr) auto;
-		align-items: center;
-		gap: 10px 16px;
-	}
-	.target.off .icon-tile,
-	.target.off .who {
-		opacity: 0.6;
-	}
-	.who {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		min-width: 0;
-	}
-	.name,
-	.kind-title,
 	.more-title {
 		font-size: 15px;
 		font-weight: 650;
@@ -742,176 +444,6 @@
 		letter-spacing: -0.005em;
 		color: var(--ink);
 	}
-	.sub {
-		font-size: 13px;
-		line-height: 1.45;
-		color: var(--ink-3);
-		overflow-wrap: anywhere;
-	}
-	.state.ok {
-		color: var(--moss-ink);
-	}
-	.state.warn {
-		color: var(--ember);
-	}
-	.actions {
-		display: flex;
-		align-items: center;
-		justify-content: flex-end;
-		flex-wrap: wrap;
-		gap: 8px;
-	}
-	.ask {
-		font-size: 13.5px;
-		font-weight: 600;
-		color: var(--danger);
-	}
-	.probe {
-		padding: 10px 14px;
-		border-radius: 12px;
-		background: var(--ember-soft);
-		color: var(--ember);
-		font-size: 13.5px;
-		line-height: 1.45;
-	}
-	.probe.ok {
-		background: var(--moss-soft);
-		color: var(--moss-ink);
-	}
-	.every {
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-		padding-left: 56px;
-	}
-	.every label {
-		display: flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: 8px 12px;
-	}
-	.every-label {
-		font-size: 14px;
-		font-weight: 600;
-	}
-	.every select {
-		height: 40px;
-		padding: 0 12px;
-		border: 1px solid var(--line-2);
-		border-radius: 12px;
-		background: var(--surface);
-		color: var(--ink);
-		font-size: 14px;
-		font-weight: 600;
-	}
-	.kinds {
-		display: flex;
-		flex-direction: column;
-	}
-	.kind {
-		display: grid;
-		grid-template-columns: 40px minmax(0, 1fr) auto;
-		align-items: center;
-		gap: 16px;
-		padding: 12px 22px;
-		border: 0;
-		border-top: 1px solid var(--line);
-		background: transparent;
-		color: var(--ink);
-		text-align: left;
-	}
-	.kinds h3 + .kind {
-		border-top: 0;
-	}
-	.kind:hover:not(:disabled) {
-		background: var(--sunken);
-	}
-	.kind:focus-visible {
-		outline-offset: -2px;
-	}
-	.kind-text {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		min-width: 0;
-	}
-	.set-up {
-		display: inline-flex;
-		align-items: center;
-		height: 36px;
-		padding: 0 15px;
-		border: 1px solid var(--line-2);
-		border-radius: 999px;
-		background: var(--surface);
-		font-size: 13.5px;
-		font-weight: 650;
-		white-space: nowrap;
-	}
-	.add-form {
-		display: flex;
-		flex-direction: column;
-		gap: 12px;
-	}
-	.add-form h3 {
-		font-size: 15px;
-		font-weight: 650;
-		letter-spacing: -0.005em;
-		color: var(--ink);
-	}
-	.add-form textarea {
-		font-size: 13px;
-		resize: vertical;
-	}
-	.optional {
-		font-weight: 400;
-		color: var(--ink-3);
-	}
-	.check {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		min-height: 28px;
-		font-size: 14px;
-		color: var(--ink-2);
-	}
-	.check input {
-		width: 18px;
-		height: 18px;
-		margin: 0;
-		accent-color: var(--moss);
-	}
-	.row-actions {
-		display: flex;
-		justify-content: flex-end;
-		flex-wrap: wrap;
-		gap: 10px;
-	}
-	.made {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-		padding: 14px;
-		border-radius: 14px;
-		background: var(--moss-soft);
-		color: var(--moss-ink);
-	}
-	.made-title {
-		font-size: 14px;
-		font-weight: 600;
-	}
-	.made .hint {
-		color: var(--ink-2);
-	}
-	.made code {
-		padding: 10px 12px;
-		border-radius: 10px;
-		background: var(--surface);
-		color: var(--ink);
-		font-family: var(--code);
-		font-size: 12.5px;
-		word-break: break-all;
-	}
-
 	/* What an alert says: the wording, and beside it the alert as a phone shows it. */
 	.says.split {
 		display: grid;
@@ -975,33 +507,8 @@
 		.whose .seg button {
 			min-height: 44px;
 		}
-		.every select {
-			height: 44px;
-		}
-		.how-much h3,
-		.kinds h3 {
+		.how-much h3 {
 			padding: 14px 16px 6px;
-		}
-		.target {
-			padding: 14px 16px;
-		}
-		.target-line {
-			grid-template-columns: 40px minmax(0, 1fr);
-		}
-		.actions {
-			grid-column: 1 / -1;
-			justify-content: flex-start;
-		}
-		.every {
-			padding-left: 0;
-		}
-		.kind {
-			grid-template-columns: 40px minmax(0, 1fr);
-			padding: 12px 16px;
-		}
-		.set-up {
-			grid-column: 2;
-			justify-self: start;
 		}
 		.says.split {
 			grid-template-columns: minmax(0, 1fr);

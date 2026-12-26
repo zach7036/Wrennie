@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import io
 import json
+import smtplib
 import urllib.error
+import urllib.parse
 
 import numpy as np
 import pytest
@@ -503,6 +505,201 @@ def test_webhook_signs_what_it_sends(station):
         channels.webhook(target, compose.test_message("Oak Hill"), station="Oak Hill", opener=down)
 
 
+TOPIC = "wrennie-0123456789abcdef"
+
+
+def test_a_phone_through_ntfy(station, tmp_path):
+    s = station
+    t = s.targets()
+    with pytest.raises(TargetRejected, match="Start again"):
+        t.add("phone", "My phone", now_ms=NOW, secret={"topic": "../../admin"})
+    mine = t.get(t.add("phone", "My phone", now_ms=NOW, secret={"topic": TOPIC}))
+    assert TOPIC not in json.dumps(mine.public()) and mine.public()["topic_set"] is True
+    sent = []
+
+    def opener(request, timeout):
+        sent.append(request)
+        return FakeResponse(b"{}")
+
+    message = {
+        "title": "Blue Jay is new here",
+        "body": "Héard. " * 900,
+        "url": "http://oak.local/detections/4",
+    }
+    channels.phone(mine, message, opener=opener)
+    told = json.loads(sent[0].data)
+    assert sent[0].full_url == "https://ntfy.sh" and sent[0].get_method() == "POST"
+    assert (told["topic"], told["title"], told["click"]) == (TOPIC, message["title"], message["url"])
+    # Longer than ntfy takes: cut, and never in the middle of a letter.
+    assert len(told["message"].encode()) <= 4096 and told["message"].endswith("…")
+    channels.phone(mine, compose.test_message("Oak Hill"), opener=opener)
+    assert "click" not in json.loads(sent[1].data)  # (no web address: nothing for a tap to open)
+
+    # With the bird's photo: the picture is what is sent, the words beside it.
+    picture = tmp_path / "large.webp"
+    picture.write_bytes(b"webp")
+    channels.phone(mine, compose.test_message("Oak Hill"), picture=picture, opener=opener)
+    address, _, words = sent[2].full_url.partition("?")
+    assert address == f"https://ntfy.sh/{TOPIC}" and sent[2].data == b"webp" and sent[2].get_method() == "PUT"
+    assert dict(urllib.parse.parse_qsl(words)) == {
+        "title": "Hello from Oak Hill",
+        "message": compose.test_message("Oak Hill")["body"],
+        "filename": "bird.webp",
+    }
+
+    # No more pictures today: the words go without it.
+    def words_only(request, timeout):
+        if request.get_method() == "PUT":
+            raise urllib.error.HTTPError(request.full_url, 413, "too much", {}, None)
+        return opener(request, timeout)
+
+    channels.phone(mine, compose.test_message("Oak Hill"), picture=picture, opener=words_only)
+    assert len(sent) == 4 and json.loads(sent[3].data)["title"] == "Hello from Oak Hill"
+
+    def busy(request, timeout):
+        raise urllib.error.HTTPError(request.full_url, 429, "slow down", {}, None)
+
+    with pytest.raises(ChannelError, match="all the alerts it will") as trouble:
+        channels.phone(mine, compose.test_message("Oak Hill"), opener=busy)
+    assert TOPIC not in str(trouble.value)
+
+
+class Post:
+    """A mail server that takes everything, or answers as it was told to."""
+
+    def __init__(self, trouble: Exception | None = None):
+        self.trouble, self.asked, self.login_as, self.mail, self.closed = trouble, None, None, None, False
+
+    def __call__(self, host, port):
+        self.asked = (host, port)
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.closed = True
+
+    def login(self, name, password):
+        self.login_as = (name, password)
+        if self.trouble:
+            raise self.trouble
+
+    def send_message(self, mail):
+        self.mail = mail
+
+
+GMAIL = {"address": "ann@gmail.com", "host": "smtp.gmail.com", "port": 465}
+
+
+def test_email_from_someones_own_account(station, tmp_path):
+    s = station
+    t = s.targets()
+    password = {"password": "abcdefghijklmnop"}
+    for config, secret, why in (
+        ({**GMAIL, "address": "ann"}, password, "whole email address"),
+        ({**GMAIL, "address": "ann@gmail.com\nBcc: x@y.z"}, password, "whole email address"),
+        ({**GMAIL, "to": "bob@"}, password, "whole email address"),
+        ({**GMAIL, "host": "smtp.gmail.com/x"}, password, "mail server's address"),
+        ({**GMAIL, "port": 0}, password, "port"),
+        (GMAIL, {}, "app password"),
+    ):
+        with pytest.raises(TargetRejected, match=why):
+            t.add("email", "Email", now_ms=NOW, config=config, secret=secret)
+    mine = t.get(t.add("email", "ann@gmail.com", now_ms=NOW, config=GMAIL, secret=password))
+    assert "abcdefghijklmnop" not in json.dumps(mine.public()) and mine.public()["password_set"] is True
+
+    post, picture = Post(), tmp_path / "large.webp"
+    picture.write_bytes(b"webp")
+    message = {
+        "title": "Blue Jay\nis new here",
+        "body": "Heard at 8:41.",
+        "url": "http://oak.local/detections/4",
+    }
+    channels.email(mine, message, station="Oak Hill", picture=picture, mailer=post)
+    mail = post.mail
+    assert post.asked == ("smtp.gmail.com", 465) and post.login_as == ("ann@gmail.com", "abcdefghijklmnop")
+    assert mail["To"] == "ann@gmail.com" and mail["From"] == "Oak Hill <ann@gmail.com>"
+    assert mail["Subject"] == "Blue Jay is new here" and mail["Message-ID"].endswith("@gmail.com>")
+    text, image = mail.iter_parts()
+    assert text.get_content().split() == ["Heard", "at", "8:41.", "http://oak.local/detections/4"]
+    assert image.get_content_type() == "image/webp" and image.get_filename() == "bird.webp"
+
+    # To somebody else, and through a server that wants a name of its own.
+    other = t.get(
+        t.add(
+            "email",
+            "Bob",
+            now_ms=NOW,
+            config={**GMAIL, "to": "bob@outlook.com", "username": "ann", "port": 587},
+            secret=password,
+        )
+    )
+    channels.email(other, compose.test_message("Oak Hill"), station="Oak Hill", mailer=post)
+    assert post.mail["To"] == "bob@outlook.com" and post.login_as[0] == "ann" and post.asked[1] == 587
+
+    # What went wrong, in words that say what to do, and never the password.
+    refused = smtplib.SMTPAuthenticationError(535, b"5.7.8 Username and Password not accepted")
+    for trouble, why in (
+        (refused, "Gmail didn't accept the password. It takes an app password"),
+        (smtplib.SMTPRecipientsRefused({"bob@": (550, b"no such user")}), "wouldn't send to that address"),
+        (smtplib.SMTPDataError(552, b"too big"), r"wouldn't take the message \(552\)"),
+        (smtplib.SMTPNotSupportedError("STARTTLS"), "secure connection"),
+        (smtplib.SMTPServerDisconnected("gone"), "hung up"),
+        (TimeoutError("timed out"), "Gmail didn't answer in time"),
+    ):
+        with pytest.raises(ChannelError, match=why) as said:
+            channels.email(mine, message, station="Oak Hill", mailer=Post(trouble))
+        assert "abcdefghijklmnop" not in str(said.value)
+
+
+def test_a_place_is_kept_only_once_its_test_has_gone(station):
+    s = station
+    app = create_app(s.data, clock=lambda: NOW)
+    admin = signed_in(app, s.data)
+    refused = Post(smtplib.SMTPAuthenticationError(535, b"no"))
+    app.state.wrennie.notify_channels = {"mailer": refused}
+    ask = {
+        "kind": "email",
+        "name": "ann@gmail.com",
+        "config": GMAIL,
+        "secret": {"password": "wrong"},
+        "test": True,
+    }
+    no = admin.post("/api/v2/notify/targets", json=ask)
+    assert no.status_code == 422 and "app password" in no.json()["detail"]
+    assert admin.get("/api/v2/notify/targets").json()["items"] == []
+    assert SecretStore(s.data.root).load().get("targets", {}) == {}  # nor is the password kept
+    app.state.wrennie.notify_channels = {"mailer": Post()}
+    yes = admin.post("/api/v2/notify/targets", json=ask)
+    assert yes.status_code == 200 and yes.json()["target"]["last_sent_utc_ms"] == NOW
+    listing = admin.get("/api/v2/notify/targets").json()
+    assert [t["name"] for t in listing["items"]] == ["ann@gmail.com"] and listing["available"][
+        "phone"
+    ] is True
+
+
+def test_alerts_and_the_days_summary_reach_a_phone_and_an_inbox(station):
+    s = station
+    t = s.targets()
+    t.add("phone", "My phone", now_ms=NOW, daily_summary=True, secret={"topic": TOPIC})
+    t.add("email", "Email", now_ms=NOW, daily_summary=True, config=GMAIL, secret={"password": "x"})
+    delivery.follow(s.con, t.all(), NOW, TZ, Location())
+    s.heard("Cyanocitta cristata", "Blue Jay", NOW)
+    assert delivery.follow(s.con, t.all(), NOW, TZ, Location()) == 2
+    assert delivery.summaries(s.con, t.all(), NOW, TZ, "Oak Hill") == 2
+    pushed, post = [], Post()
+
+    def opener(request, timeout):
+        pushed.append(json.loads(request.data)["title"])
+        return FakeResponse(b"{}")
+
+    send = delivery.sender(s.data, "Oak Hill", TZ, opener=opener, mailer=post)
+    assert delivery.deliver(s.con, t.all(), NOW, TZ, send)["sent"] == 4
+    assert len(pushed) == 2 and any("Blue Jay" in title for title in pushed)
+    assert post.mail is not None and post.closed
+
+
 def test_apprise_and_mqtt(station):
     s = station
     t = s.targets()
@@ -823,7 +1020,15 @@ def test_subscribing_a_browser_in_the_app(station, monkeypatch):
         "/api/v2/push/subscriptions",
         json={"endpoint": "https://push.example/laptop", "keys": {"p256dh": "k2", "auth": "a2"}},
     )
-    assert again.json()["target"]["id"] == made.json()["target"]["id"]  # one "Browsers and phones" target
+    assert again.json()["target"]["id"] == made.json()["target"]["id"]  # one "Pop-ups" target
+    # A browser at a plain http address can't ask itself whether it gets alerts: the station says.
+    here = {"endpoint": "https://push.example/laptop"}
+    assert member.post("/api/v2/push/here", json=here).json() == {"on": True}
+    assert member.post("/api/v2/push/here", json={"endpoint": "https://push.example/other"}).json() == {
+        "on": False
+    }
+    admin = signed_in(app, s.data)
+    assert admin.get("/api/v2/notify/targets").json()["devices"] == 2
     assert member.post(
         "/api/v2/push/unsubscribe", json={"endpoint": "https://push.example/phone"}
     ).json() == {"removed": True}

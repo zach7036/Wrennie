@@ -66,7 +66,7 @@ RULES: list[tuple[frozenset[str], re.Pattern[str], str]] = [
         ("POST", r"/api/v2/events/\d+/species", "member"),
         ("GET", r"/api/v2/push", "member"),
         ("DELETE", r"/api/v2/species/\d+/verdict", "member"),
-        ("POST", r"/api/v2/push/(subscriptions|unsubscribe)", "member"),
+        ("POST", r"/api/v2/push/(subscriptions|unsubscribe|here)", "member"),
         ("DELETE", r"/api/v2/notes/\d+", "member"),
         # Running the station
         ("GET POST", r"/api/v2/(people|share-links|tokens)", "admin"),

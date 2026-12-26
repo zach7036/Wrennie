@@ -234,10 +234,244 @@ test('Settings → Notifications: the birds anyone hears about', async ({ page }
 	expect((await get(page, `/api/v2/species/${jay.species_id}`)).prefs.alerts).toBe('unusual');
 });
 
-test('Settings → Notifications: an uptime monitor', async ({ page }) => {
+/** The four choices of where alerts go, whether or not the station has a place already. */
+async function choices(page: Page) {
 	await page.goto('/station/settings/notifications');
 	await settled(page);
-	await page.getByRole('button', { name: /^Uptime monitor/ }).click();
+	const another = page.getByRole('button', { name: 'Add another' });
+	if (await another.count()) await another.click();
+	return page.getByRole('region', { name: /^(Where should alerts go|Add another|Alerts|Something else|Where alerts go)/ });
+}
+
+/**
+ * A station with nowhere for alerts to go yet, played by the test: what is added is kept here, and
+ * nothing is sent to anyone (a phone's or an email's test would really go out).
+ */
+async function played(page: Page, how: { devices?: () => number } = {}) {
+	const items: Record<string, any>[] = [];
+	const asked: Record<string, any>[] = [];
+	const refuse: string[] = [];
+	await page.route('**/api/v2/notify/targets**', async (route) => {
+		const request = route.request();
+		const id = Number(request.url().match(/targets\/(\d+)/)?.[1]);
+		if (request.url().endsWith('/test')) return route.fulfill({ json: { ok: true, message: 'Sent.' } });
+		if (request.method() === 'GET') {
+			const real = await (await route.fetch()).json();
+			return route.fulfill({ json: { ...real, items, devices: how.devices?.() ?? 0 } });
+		}
+		if (request.method() === 'DELETE') {
+			items.splice(items.findIndex((t) => t.id === id), 1);
+			return route.fulfill({ json: { removed: true } });
+		}
+		const body = request.postDataJSON();
+		asked.push(body);
+		if (refuse.length) return route.fulfill({ status: 422, json: { detail: refuse.pop() } });
+		const target = { ...body, id: 9001 + items.length, enabled: true, failures: 0, last_error: null, paused_until_utc_ms: null, last_sent_utc_ms: Date.now(), secret: undefined };
+		items.push(target);
+		return route.fulfill({ json: { target } });
+	});
+	return { items, asked, refuse };
+}
+
+test('Settings → Notifications: a phone, with a code to point its camera at', async ({ page, isMobile }) => {
+	// (The phone these tests run on is a small touch screen, but its browser says it is a computer's.)
+	if (isMobile) await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36' }));
+	const station = await played(page);
+	const card = await choices(page);
+	await expect(card.getByRole('heading', { level: 2 })).toHaveText('Where should alerts go?');
+	await expect(card.getByRole('heading', { level: 3 })).toHaveText([...(isMobile ? ['This phone'] : ['This computer', 'My phone']), 'Email', 'Something else']);
+	await fitsAndReads(page, 'with nothing set up');
+	await card.getByRole('button', { name: /^Set up: (My|This) phone/ }).click();
+	await expect(card.getByRole('heading', { level: 2 })).toHaveText('Alerts on your phone');
+	await expect(card.getByRole('heading', { level: 2 })).toBeFocused(); // read out where the page has moved on to
+	if (isMobile) {
+		// On the phone itself there is nothing to point a camera at: the steps are a press away.
+		await expect(card.getByRole('link', { name: /Open the steps/ })).toHaveAttribute('href', /^https:\/\/zach7036\.github\.io\/wrennie\/phone\.html#wrennie-[a-z2-9]{16}$/);
+		await expect(card.getByRole('img', { name: /camera/ })).toHaveCount(0);
+	} else {
+		await expect(card.getByRole('img', { name: /camera/ })).toBeVisible();
+		await expect(card.locator('.topic')).toHaveText(/^wrennie-[a-z2-9]{16}$/);
+	}
+	await fitsAndReads(page, 'with the phone’s steps open');
+
+	// A test that doesn't go adds nothing, and says why; one that does asks whether it came.
+	station.refuse.push('ntfy.sh couldn’t be reached.');
+	await card.getByRole('button', { name: 'Send a test' }).click();
+	await expect(card.getByRole('status')).toHaveText('ntfy.sh couldn’t be reached.');
+	expect(station.items).toHaveLength(0);
+	await card.getByRole('button', { name: 'Send a test' }).click();
+	await expect(card.getByRole('status')).toContainText('Sent. If nothing came');
+	expect(station.asked[1]).toMatchObject({ kind: 'phone', name: 'My phone', level: 'unusual', test: true, secret: { topic: expect.stringMatching(/^wrennie-[a-z2-9]{16}$/) } });
+	expect(station.asked[1].secret.topic).toBe(station.asked[0].secret.topic); // the same code still works
+	await card.getByRole('button', { name: 'It came' }).click();
+
+	// It is a place now, with choices of its own under it; a second phone gets a name and a code of its own.
+	const row = card.locator('li.target');
+	await expect(card.getByRole('heading', { level: 2 })).toHaveText('Where alerts go');
+	await expect(row).toContainText('My phone');
+	await expect(page.getByRole('radiogroup', { name: 'How much to tell My phone' })).toBeVisible();
+	await expect(page.getByLabel(/photo along/)).toHaveCount(1);
+	await fitsAndReads(page, 'with a phone set up');
+	await card.getByRole('button', { name: 'Add another' }).click();
+	await card.getByRole('button', { name: /^Set up: (My|This) phone/ }).click();
+	await card.getByRole('button', { name: 'Send a test' }).click();
+	await expect(card.getByRole('button', { name: 'It came' })).toBeVisible();
+	expect(station.asked[2].name).toBe('My phone 2');
+	expect(station.asked[2].secret.topic).not.toBe(station.asked[1].secret.topic);
+	await card.getByRole('button', { name: 'It came' }).click();
+	await expect(row).toHaveCount(2);
+	await row.first().getByRole('button', { name: 'Remove' }).click();
+	await row.first().getByRole('button', { name: 'Remove' }).click();
+	await expect(row).toHaveCount(1);
+});
+
+test('Settings → Notifications: email, with the steps of whoever it is with', async ({ page }) => {
+	const station = await played(page);
+	const card = await choices(page);
+	await card.getByRole('button', { name: 'Set up: Email' }).click();
+	const address = card.getByLabel('Your email address');
+	const password = card.getByLabel('The app password');
+	const save = card.getByRole('button', { name: 'Save and send a test' });
+	await expect(save).toBeDisabled();
+	await expect(password).toHaveCount(0); // one thing at a time
+	for (const [typed, who, link] of [
+		['ann@gmail.com', 'Google', 'https://myaccount.google.com/apppasswords'],
+		['ann@yahoo.co.uk', 'Yahoo', 'https://login.yahoo.com/account/security'],
+		['ann@me.com', 'Apple', 'https://account.apple.com/account/manage']
+	]) {
+		await address.fill(typed);
+		await expect(card.getByRole('heading', { name: `Get an app password from ${who}` })).toBeVisible();
+		await expect(card.getByRole('link', { name: `Open ${who}` })).toHaveAttribute('href', link);
+	}
+	await address.fill('ann@gmail.com');
+	await password.fill(' abcd efgh ijkl mnop ');
+	await fitsAndReads(page, 'with the steps for Gmail open');
+
+	// What the mail server says is wrong is said here, with everything still filled in.
+	station.refuse.push('Gmail didn’t accept the password. It takes an app password, not the one you sign in with.');
+	await save.click();
+	await expect(card.getByRole('alert')).toContainText('Gmail didn’t accept the password');
+	await save.click();
+	await expect(card.locator('li.target')).toContainText('ann@gmail.com');
+	await expect(card.getByRole('status')).toContainText('look in Spam');
+	expect(station.asked[1]).toMatchObject({
+		kind: 'email',
+		name: 'ann@gmail.com',
+		test: true,
+		config: { address: 'ann@gmail.com', to: 'ann@gmail.com', host: 'smtp.gmail.com', port: 465 },
+		secret: { password: 'abcdefghijklmnop' }
+	});
+
+	// An Outlook address can get alerts but not send them: another account does that.
+	await card.getByRole('button', { name: 'Add another' }).click();
+	await card.getByRole('button', { name: 'Set up: Email' }).click();
+	await address.fill('ann@outlook.com');
+	await expect(card).toContainText('Microsoft doesn’t let apps send from Outlook or Hotmail any more');
+	await card.getByLabel('Send them from').fill('ann@icloud.com');
+	await password.fill('abcd-efgh-ijkl-mnop');
+	await save.click();
+	await expect(card.locator('li.target')).toHaveCount(2);
+	expect(station.asked[2].config).toEqual({ address: 'ann@icloud.com', to: 'ann@outlook.com', host: 'smtp.mail.me.com', port: 587 });
+});
+
+test('Settings → Notifications: email from any other provider, asked for its server', async ({ page }) => {
+	// The station itself tries this one: nothing answers at the address, so nothing is kept.
+	const card = await choices(page);
+	const before = (await targets(page)).length;
+	await card.getByRole('button', { name: 'Set up: Email' }).click();
+	const address = card.getByLabel('Your email address');
+	await address.pressSequentially('ann@example.org');
+	await expect(card.getByLabel(/Outgoing/)).toHaveCount(0); // (an address half typed isn't asked about)
+	await address.press('Tab');
+	await card.getByLabel(/Outgoing/).fill('127.0.0.1');
+	await card.getByLabel('Port').fill('9');
+	await card.getByLabel('Password').fill('not a real one');
+	await fitsAndReads(page, 'with a mail server to fill in');
+	await card.getByRole('button', { name: 'Save and send a test' }).click();
+	await expect(card.getByRole('alert')).toContainText(/mail server (refused the connection|couldn’t be reached|didn’t answer in time)/, { timeout: 25_000 });
+	await expect(card.getByLabel('Password')).toHaveValue('not a real one');
+	expect(await targets(page)).toHaveLength(before);
+	await card.getByRole('button', { name: 'All choices' }).click();
+	await expect(card.getByRole('button', { name: 'Set up: Email' })).toBeVisible();
+});
+
+test('Settings → Notifications: pop-ups on a computer, for a station without https', async ({ page, isMobile }) => {
+	test.skip(isMobile, 'a phone is offered the ntfy app');
+	// The browser is made to say what it would at a station's plain http address, and the small window
+	// of Wrennie's website is played by a frame that answers as it does.
+	let on = false;
+	await page.addInitScript(() => {
+		Object.defineProperty(window, 'isSecureContext', { value: false });
+		window.open = ((address: string) => {
+			const frame = document.body.appendChild(document.createElement('iframe'));
+			(window as any).small = { address, frame, told: [] as unknown[] };
+			frame.contentWindow!.postMessage = ((data: unknown) => (window as any).small.told.push(data)) as any;
+			return frame.contentWindow;
+		}) as any;
+	});
+	const answer = (origin: string, endpoint: string) =>
+		page.evaluate(
+			([from, address]) =>
+				window.dispatchEvent(new MessageEvent('message', { origin: from, source: (window as any).small.frame.contentWindow, data: { wrennie: 'subscription', subscription: { endpoint: address, keys: { p256dh: 'p', auth: 'a' } } } })),
+			[origin, endpoint]
+		);
+	const station = await played(page, { devices: () => (on ? 1 : 0) });
+	const saved: Record<string, any>[] = [];
+	await page.route('**/api/v2/push', (route) => route.fulfill({ json: { available: true, public_key: 'B'.repeat(87) } }));
+	await page.route('**/api/v2/push/here', (route) => route.fulfill({ json: { on: on && route.request().postDataJSON().endpoint === saved.at(-1)?.endpoint } }));
+	await page.route('**/api/v2/push/subscriptions', (route) => {
+		saved.push(route.request().postDataJSON());
+		on = true;
+		station.items.push({ id: 8000, kind: 'push', name: 'Pop-ups', level: 'unusual', enabled: true, config: {}, failures: 0, last_error: null, paused_until_utc_ms: null, last_sent_utc_ms: null });
+		return route.fulfill({ json: { target: station.items.at(-1) } });
+	});
+	await page.route('**/api/v2/push/unsubscribe', (route) => {
+		on = false;
+		return route.fulfill({ json: { removed: true } });
+	});
+
+	const card = await choices(page);
+	const tile = card.locator('.tile', { hasText: 'This computer' });
+	const turnOn = tile.getByRole('button');
+	await turnOn.click();
+	await expect(tile).toContainText('Answer in the window that opened.');
+	const asked = await page.evaluate(() => (window as any).small.address as string);
+	expect(asked).toBe(`https://zach7036.github.io/wrennie/alerts.html#station=${encodeURIComponent(new URL(page.url()).origin)}&key=${'B'.repeat(87)}`);
+
+	// Closed without an answer, it can be asked again. Another site's word for it isn't taken.
+	await answer('https://example.com', 'https://push.example.com/other');
+	expect(saved).toHaveLength(0);
+	await page.evaluate(() => (window as any).small.frame.remove());
+	await expect(tile).toContainText('The window was closed before alerts were turned on.');
+	await turnOn.click();
+	await answer('https://zach7036.github.io', 'https://push.example.com/mine');
+
+	const row = card.locator('li.target');
+	await expect(row).toContainText('This computer');
+	await expect(card.getByRole('status')).toContainText('Alerts will come to this computer');
+	expect(saved).toEqual([{ endpoint: 'https://push.example.com/mine', keys: { p256dh: 'p', auth: 'a' } }]);
+	expect(await page.evaluate(() => (window as any).small.told)).toEqual([{ wrennie: 'saved' }]); // so the window can say so, and close
+	await expect(page.getByRole('radiogroup', { name: 'How much to tell this computer' })).toBeVisible();
+	await page.evaluate(() => (window as any).small.frame.remove());
+	await fitsAndReads(page, 'with this computer turned on');
+
+	// It is known again when the page is opened again, and Remove takes off this computer alone.
+	await page.reload();
+	await settled(page);
+	await expect(row).toContainText('This computer');
+	await row.getByRole('button', { name: 'Remove' }).click();
+	await expect(row).toContainText('Remove this computer?');
+	await row.getByRole('button', { name: 'Remove' }).click();
+	await expect(card.getByRole('heading', { level: 2 })).toHaveText('Where should alerts go?');
+	await expect(turnOn).toHaveText('Turn on');
+});
+
+test('Settings → Notifications: an uptime monitor', async ({ page }) => {
+	const card = await choices(page);
+	await card.getByRole('button', { name: /^See the list/ }).click();
+	await expect(card.locator('.kind')).toHaveCount(5);
+	await fitsAndReads(page, 'with the other kinds listed');
+	await card.getByRole('button', { name: /^Uptime monitor/ }).click();
 	const form = page.locator('form.add-form');
 	await form.getByLabel('Name', { exact: true }).fill('Test monitor');
 	await form.getByLabel(/The monitor’s address/).fill(`${NOWHERE}/push`);

@@ -4,7 +4,9 @@ A browser that asks for alerts gives the station an address at its push service 
 Mozilla's, Apple's) and two keys; the station encrypts each alert to that browser and signs the
 request with its VAPID key, so only that browser can read it and only this station could have sent
 it. The keys are made the first time they're needed and kept in secrets.json. Needs the ``push``
-extra (pywebpush), and a browser only offers push over https or on the station itself.
+extra (pywebpush). A browser only offers push over https or on the station itself: opened at a plain
+http address at home, a computer is asked by a page of Wrennie's website instead (alerts.html there,
+over https), which hands what the browser answers straight to the station's own page.
 """
 
 from __future__ import annotations
@@ -18,7 +20,9 @@ from collections.abc import Callable
 from ..config import SecretStore
 from .channels import ChannelError, NoOne
 
-CONTACT = "mailto:wrennie@localhost"  # push services want a contact; this says "a station, not a person"
+# Push services want to know who to ask about a sender, and Apple's turns away one that isn't a real
+# address: this is where Wrennie's makers are, and says nothing about the station.
+CONTACT = "https://zach7036.github.io"
 # A push service carries about 4,000 bytes once encrypted; this leaves room for that wrapping.
 PAYLOAD_MAX = 3000
 TIMEOUT_S = 15  # for one browser's push service: everything the station sends or fetches takes turns
@@ -70,6 +74,21 @@ def subscribe(
 
 def unsubscribe(con: sqlite3.Connection, endpoint: str) -> bool:
     return con.execute("DELETE FROM push_subscriptions WHERE endpoint = ?", (endpoint,)).rowcount > 0
+
+
+def known(con: sqlite3.Connection, endpoint: str) -> bool:
+    """Whether the browser at ``endpoint`` is one that gets alerts."""
+    return (
+        con.execute("SELECT 1 FROM push_subscriptions WHERE endpoint = ?", (endpoint,)).fetchone() is not None
+    )
+
+
+def devices(con: sqlite3.Connection) -> int:
+    """How many browsers get alerts (but none of a person whose account is disabled)."""
+    return con.execute(
+        "SELECT count(*) FROM push_subscriptions p LEFT JOIN users u ON u.id = p.user_id "
+        "WHERE coalesce(u.disabled, 0) = 0"
+    ).fetchone()[0]
 
 
 def fitted(told: dict, limit: int = PAYLOAD_MAX) -> str:

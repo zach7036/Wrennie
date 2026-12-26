@@ -1020,7 +1020,7 @@ export interface Me {
 }
 
 /** Where alerts go (admins). Secrets come back only as ``<name>_set``. */
-export type NotifyKind = 'webhook' | 'apprise' | 'mqtt' | 'birdweather' | 'monitor';
+export type NotifyKind = 'phone' | 'email' | 'apprise' | 'mqtt' | 'webhook' | 'birdweather' | 'monitor';
 /** A target's own wording: empty or missing means Wrennie's own. */
 export interface AlertWording {
 	title?: string;
@@ -1044,6 +1044,8 @@ export interface AlertChoices extends AlertWording {
 export interface NotifyListing {
 	items: NotifyTarget[];
 	available: Record<NotifyKind, boolean>;
+	/** How many browsers get alerts as pop-ups (all of them are one target, of the kind "push"). */
+	devices: number;
 	location_set: boolean;
 	/** What a message can say, for writing one's own. */
 	placeholders: { name: string; text: string }[];
@@ -1100,6 +1102,8 @@ export interface NotifyTargetIn {
 	quiet_to: string | null;
 	config: Record<string, unknown>;
 	secret: Record<string, string>;
+	/** Send it a test at once, and keep it only if that goes (what went wrong is the error otherwise). */
+	test?: boolean;
 }
 export interface SentAlert {
 	id: number;
@@ -2039,6 +2043,8 @@ export const api = {
 	// Alerts to this browser (Web Push)
 	pushInfo: () => request<{ available: boolean; public_key: string | null }>('/api/v2/push'),
 	pushSubscribe: (body: { endpoint: string; keys: Record<string, string> }) => post<{ target: NotifyTarget }>('/api/v2/push/subscriptions', body),
+	/** Whether the browser with this address at its push service is one that gets alerts. */
+	pushHere: (endpoint: string) => post<{ on: boolean }>('/api/v2/push/here', { endpoint }),
 	pushUnsubscribe: (endpoint: string) => post<{ removed: boolean }>('/api/v2/push/unsubscribe', { endpoint }),
 	// Where alerts go (admins)
 	notifyTargets: () => request<NotifyListing>('/api/v2/notify/targets'),

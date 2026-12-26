@@ -86,7 +86,7 @@
 				.catch(() => {});
 			api
 				.notifyTargets()
-				.then((t) => (outward = t.items.map((x) => ({ name: x.name, kind: x.kind, enabled: x.enabled }))))
+				.then((t) => (outward = t.items.filter((x) => x.kind !== 'push' || t.devices).map((x) => ({ name: x.kind === 'push' ? 'pop-ups' : x.name, kind: x.kind, enabled: x.enabled }))))
 				.catch(() => {});
 			station.refreshSoftware();
 		}

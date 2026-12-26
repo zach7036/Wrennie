@@ -22,7 +22,7 @@ from ..context import App, Db, Me
 
 router = APIRouter(prefix="/api/v2/notify")
 
-Kind = Literal["webhook", "apprise", "mqtt", "birdweather", "monitor"]
+Kind = Literal["phone", "email", "apprise", "mqtt", "webhook", "birdweather", "monitor"]
 Level = Literal["reports", "unusual", "firsts", "everything"]
 
 
@@ -36,6 +36,7 @@ class TargetIn(BaseModel):
     quiet_to: str | None = Field(default=None, max_length=5)
     config: dict = {}
     secret: dict = {}
+    test: bool = False  # send it a test at once, and keep it only if that goes
 
 
 class TargetPatch(BaseModel):
@@ -56,16 +57,21 @@ def _installed(module: str) -> bool:
 
 @router.get("/targets")
 def targets(ctx: App, con: Db) -> dict:
+    from ...notify import push
+
     return {
         "items": [t.public() for t in Targets(con, SecretStore(ctx.data.root)).all()],
         # which kinds this station can send with (Apprise and MQTT are optional extras)
         "available": {
+            "phone": True,
+            "email": True,
             "webhook": True,
             "apprise": _installed("apprise"),
             "mqtt": _installed("paho"),
             "birdweather": True,
             "monitor": True,
         },
+        "devices": push.devices(con),  # the browsers that get alerts
         "location_set": ctx.settings.location.is_set,
         # What a message can say, for writing one's own; and what the station can add to it.
         "placeholders": [{"name": name, "text": text} for name, text in compose.PLACEHOLDERS],
@@ -180,6 +186,14 @@ def add_target(body: TargetIn, request: Request, ctx: App, con: Db, identity: Me
     except TargetRejected as exc:
         raise HTTPException(422, str(exc)) from exc
     target = store.get(target_id)
+    if body.test:
+        # A mistyped password is found out here, where it can be typed again, and not by a place that
+        # is on the list and never gets anything.
+        tried = _try(target, ctx, con)
+        if not tried["ok"]:
+            store.remove(target_id)
+            raise HTTPException(422, tried["message"])
+        target = store.get(target_id)
     AuthStore(con).audit(
         "notify_target_added",
         now_ms=ctx.clock(),
@@ -237,6 +251,11 @@ def test_target(target_id: int, ctx: App, con: Db) -> dict:
     target = Targets(con, SecretStore(ctx.data.root)).get(target_id)
     if target is None:
         raise HTTPException(404, "No such target")
+    return _try(target, ctx, con)
+
+
+def _try(target, ctx: App, con: Db) -> dict:
+    target_id = target.id
     try:
         delivery.send_test(ctx.data, target, ctx.settings.station_name, ctx.tz(), **ctx.notify_channels)
     except ChannelError as exc:
@@ -326,7 +345,7 @@ def push_info(ctx: App) -> dict:
 
 @push_router.post("/subscriptions")
 def push_subscribe(body: PushIn, ctx: App, con: Db, identity: Me) -> dict:
-    """This browser wants alerts. The station's "Browsers" target (made the first time) sends them."""
+    """This browser wants alerts. The station's "Pop-ups" target (made the first time) sends them."""
     from ...notify import push
 
     if not body.keys.get("p256dh") or not body.keys.get("auth"):
@@ -335,9 +354,17 @@ def push_subscribe(body: PushIn, ctx: App, con: Db, identity: Me) -> dict:
     store = Targets(con, SecretStore(ctx.data.root))
     target = next((t for t in store.all() if t.kind == "push"), None)
     if target is None:
-        target = store.get(store.add("push", "Browsers and phones", now_ms=ctx.clock()))
+        target = store.get(store.add("push", "Pop-ups", now_ms=ctx.clock()))
     # (Whatever failed before was another browser's trouble: this one hears from the next alert on.)
     return {"target": store.afresh(target.id).public()}
+
+
+@push_router.post("/here")
+def push_here(body: PushOut, con: Db) -> dict:
+    """Whether this browser is one that gets alerts (one opened over plain http can't ask itself)."""
+    from ...notify import push
+
+    return {"on": push.known(con, body.endpoint)}
 
 
 @push_router.post("/unsubscribe")

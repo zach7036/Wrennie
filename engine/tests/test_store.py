@@ -212,7 +212,7 @@ def test_alert_targets_and_what_was_sent_survive_the_upgrade(tmp_path, monkeypat
     ]
     assert targets == [
         (3, "apprise", "Phone", "firsts", "22:00", '{"x": 1}', 2),
-        (4, "push", "Browsers and phones", "unusual", None, "{}", 0),
+        (4, "push", "Pop-ups", "unusual", None, "{}", 0),
     ]
     sent = [
         tuple(r)
@@ -226,6 +226,35 @@ def test_alert_targets_and_what_was_sent_survive_the_upgrade(tmp_path, monkeypat
     con.execute("DELETE FROM notify_targets WHERE id = 3")
     assert [r[0] for r in con.execute("SELECT id FROM outbox")] == [11]
     assert con.execute("SELECT own, own_n FROM weather_hourly").fetchall() == []  # the new columns are there
+
+
+def test_places_alerts_go_survive_the_upgrade_to_phones_and_email(tmp_path, monkeypatch):
+    """Version 26 makes the table of targets again (for two new kinds), as version 11 did."""
+    real = dbmod.available_migrations()
+    con = connect(tmp_path / "wrennie.db")
+    monkeypatch.setattr(dbmod, "available_migrations", lambda: real[:25])
+    dbmod.migrate(con)
+    con.executescript("""
+        INSERT INTO notify_targets (id, kind, name, enabled, level, daily_summary, weekly_report, quiet_from, quiet_to,
+          config, failures, paused_until_utc_ms, last_error, last_sent_utc_ms, created_utc_ms, failing_since_utc_ms)
+        VALUES (3, 'apprise', 'From BirdNET-Pi', 0, 'reports', 1, 1, '22:00', '06:30', '{"x": 1}', 2, 9, 'no', 77, 5, 8),
+               (4, 'push', 'Browsers and phones', 1, 'unusual', 0, 0, NULL, NULL, '{}', 0, NULL, NULL, NULL, 6, NULL);
+        INSERT INTO outbox (id, target_id, kind, dedupe_key, payload, status, next_attempt_utc_ms, expires_utc_ms,
+                            created_utc_ms, sent_with)
+        VALUES (10, 3, 'news', 'news:3:41', '{}', 'sent', 100, 900, 90, 10),
+               (11, 4, 'news', 'news:4:41', '{}', 'pending', 100, 900, 90, NULL);
+    """)
+    before = tuple(con.execute("SELECT * FROM notify_targets WHERE id = 3").fetchone())
+    monkeypatch.setattr(dbmod, "available_migrations", lambda: real)
+    assert dbmod.migrate(con) == (25, LATEST)
+    assert tuple(con.execute("SELECT * FROM notify_targets WHERE id = 3").fetchone()) == before
+    assert con.execute("SELECT name FROM notify_targets WHERE id = 4").fetchone()[0] == "Pop-ups"
+    waiting = "SELECT id, target_id, status, sent_with FROM outbox ORDER BY id"
+    assert [tuple(r) for r in con.execute(waiting)] == [(10, 3, "sent", 10), (11, 4, "pending", None)]
+    for kind in ("phone", "email"):
+        con.execute("INSERT INTO notify_targets (kind, name, created_utc_ms) VALUES (?, ?, 7)", (kind, kind))
+    con.execute("DELETE FROM notify_targets WHERE id = 3")
+    assert [r[0] for r in con.execute("SELECT id FROM outbox")] == [11]
 
 
 def test_listening_time_accumulates_and_caps_at_an_hour(repo):

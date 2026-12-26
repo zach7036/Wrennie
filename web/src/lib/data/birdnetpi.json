@@ -657,7 +657,7 @@
 		"kind": "setting",
 		"status": "here",
 		"title": "Where alerts go",
-		"now": "Settings → Notifications → Where alerts go: Apprise services, webhooks, MQTT and Home Assistant, this device. An apprise.txt reads as Apprise reads it (comments, tags, several addresses, YAML); BirdNET-Pi’s own Apprise plugins don’t come along, and “Send a test” says which addresses Apprise didn’t recognize",
+		"now": "Settings → Notifications → Where alerts go. Your phone, email and pop-ups on a computer have short steps of their own; Something else has Apprise services, webhooks, MQTT and Home Assistant. An apprise.txt reads as Apprise reads it (comments, tags, several addresses, YAML); BirdNET-Pi’s own Apprise plugins don’t come along, and “Send a test” says which addresses Apprise didn’t recognize",
 		"href": "/station/settings/notifications#where-title"
 	},
 	{
@@ -687,7 +687,7 @@
 		"kind": "setting",
 		"status": "here",
 		"title": "How much to tell: Every visit",
-		"now": "Settings → Notifications → Tell me about → How much to tell each place alerts go: Every visit (a bird once a visit at most)",
+		"now": "Settings → Notifications → What you’ll hear about → How much to tell each place alerts go: Every visit (a bird once a visit at most)",
 		"href": "/station/settings/notifications#tell"
 	},
 	{
@@ -698,7 +698,7 @@
 		"kind": "setting",
 		"status": "here",
 		"title": "How much to tell: each bird’s first visit of the day",
-		"now": "Settings → Notifications → Tell me about → How much to tell each place alerts go: News, and each bird’s first visit of the day",
+		"now": "Settings → Notifications → What you’ll hear about → How much to tell each place alerts go: News, and each bird’s first visit of the day",
 		"href": "/station/settings/notifications#tell"
 	},
 	{
@@ -709,7 +709,7 @@
 		"kind": "setting",
 		"status": "here",
 		"title": "How much to tell: only what is news",
-		"now": "Settings → Notifications → Tell me about → How much to tell each place alerts go: Only what is news (a bird new to this station, a bird back after a while, a bird that is rare here)",
+		"now": "Settings → Notifications → What you’ll hear about → How much to tell each place alerts go: Only what is news (a bird new to this station, a bird back after a while, a bird that is rare here)",
 		"href": "/station/settings/notifications#tell"
 	},
 	{
@@ -720,7 +720,7 @@
 		"kind": "setting",
 		"status": "here",
 		"title": "Rare visitors are news",
-		"now": "Settings → Notifications → Tell me about → A bird that is rare here (rarely heard at your station, or unusual for your area this week): it is news, so “Only what is news” tells of it",
+		"now": "Settings → Notifications → What you’ll hear about → A bird that is rare here (rarely heard at your station, or unusual for your area this week): it is news, so “Only what is news” tells of it",
 		"href": "/station/settings/notifications#tell"
 	},
 	{
@@ -733,7 +733,7 @@
 		"kind": "feature",
 		"status": "here",
 		"title": "Unusual for your area this week",
-		"now": "Each bird’s page shows how likely the bird is here, week by week (At your station → Likely here now). In alerts, a bird that is out of season here this week is news, and a place alerts go can ask to hear of a new bird waiting for your yes too, to listen to and confirm (Settings → Notifications → Tell me about)",
+		"now": "Each bird’s page shows how likely the bird is here, week by week (At your station → Likely here now). In alerts, a bird that is out of season here this week is news, and a place alerts go can ask to hear of a new bird waiting for your yes too, to listen to and confirm (Settings → Notifications → What you’ll hear about)",
 		"href": "/station/settings/notifications#tell"
 	},
 	{
@@ -861,7 +861,7 @@
 		"kind": "setting",
 		"status": "here",
 		"title": "Uptime monitor",
-		"now": "Settings → Notifications → Where alerts go → Add somewhere → Uptime monitor: its address is called every few minutes (every minute, for BirdNET-Pi’s) while the station hears sound, so its silence raises the alarm",
+		"now": "Settings → Notifications → Where alerts go → Something else → Uptime monitor: its address is called every few minutes (every minute, for BirdNET-Pi’s) while the station hears sound, so its silence raises the alarm",
 		"href": "/station/settings/notifications#where-title"
 	},
 	{
@@ -873,7 +873,7 @@
 		"kind": "setting",
 		"status": "here",
 		"title": "BirdWeather",
-		"now": "Settings → Notifications → Where alerts go → Add somewhere → BirdWeather (the token is kept as a secret)",
+		"now": "Settings → Notifications → Where alerts go → Something else → BirdWeather (the token is kept as a secret)",
 		"href": "/station/settings/notifications#where-title"
 	},
 	{

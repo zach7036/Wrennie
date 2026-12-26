@@ -38,7 +38,7 @@ account with anyone, no subscription, and what it records stays at home.
 - **Insights** finds the arrivals, the dawn chorus, the records and the year in birds, and says how
   each was measured.
 - **Review** asks about the few detections worth a listen. Your answers teach it.
-- **Alerts** go to your phone, your browser, email, Home Assistant and a hundred other places.
+- **Alerts** go to your phone, your email, your computer, Home Assistant and a hundred other places.
 
 It names birds with BirdNET+ V3.0, the newest BirdNET model, which knows nearly 10,000 of them. It
 also knows which birds are reported near you: a likely one counts right away, and a new one that is

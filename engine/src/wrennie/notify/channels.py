@@ -1,5 +1,6 @@
-"""Getting a message to a target: a signed webhook, Apprise (phones, chat apps, email), MQTT for
-Home Assistant, and uploads to BirdWeather. Each raises ChannelError in plain words when it can't."""
+"""Getting a message to a target: a phone with the ntfy app, email from someone's own account, a
+signed webhook, Apprise (chat apps and many others), MQTT for Home Assistant, and uploads to
+BirdWeather. Each raises ChannelError in plain words when it can't."""
 
 from __future__ import annotations
 
@@ -8,16 +9,30 @@ import hmac
 import io
 import json
 import re
+import smtplib
+import ssl
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from email.message import EmailMessage
+from email.utils import formataddr, formatdate, make_msgid
 from pathlib import Path
 
 from .. import USER_AGENT
 from ..config import redact
 
 BIRDWEATHER = "https://app.birdweather.com/api/v1/stations"
+NTFY = "https://ntfy.sh"
+NTFY_TITLE_MAX, NTFY_BODY_MAX = 800, 3900  # bytes: it takes 1,024 and 4,096, and makes a file of more
+# Who an email account is with, as its own people say it.
+MAIL_NAMES = {
+    "smtp.gmail.com": "Gmail",
+    "smtp.mail.yahoo.com": "Yahoo",
+    "smtp.aol.com": "AOL",
+    "smtp.mail.me.com": "iCloud",
+}
 
 # Apprise's addresses, as Apprise reads its own text config (BirdNET-Pi's apprise.txt is one): one
 # or more a line, "tag1, tag2=" before an address naming its tags, lines starting with # or ; left
@@ -108,6 +123,101 @@ def ping(target, *, opener: Opener = urllib.request.urlopen) -> None:
         raise
     except Exception as exc:
         raise ChannelError(_plain(exc, "The monitor")) from exc
+
+
+def _cut(text: str, limit: int) -> str:
+    """``text`` in at most ``limit`` bytes, ending in an ellipsis where it was cut."""
+    raw = text.encode()
+    return text if len(raw) <= limit else raw[: limit - 3].decode(errors="ignore").rstrip() + "…"
+
+
+def phone(
+    target, message: dict, *, picture: Path | None = None, opener: Opener = urllib.request.urlopen
+) -> None:
+    """To a phone, through the free ntfy app: whoever has added the station's channel there gets it.
+    Tapping it opens the bird, once the station knows its web address."""
+    topic = target.secret["topic"]
+    told = {"title": _cut(message["title"], NTFY_TITLE_MAX), "message": _cut(message["body"], NTFY_BODY_MAX)}
+    if message.get("url"):
+        told["click"] = message["url"]
+
+    def send(address: str, data: bytes, method: str) -> None:
+        headers = {"User-Agent": USER_AGENT, "Content-Type": "application/octet-stream"}
+        request = urllib.request.Request(address, data=data, method=method, headers=headers)
+        with opener(request, timeout=20) as response:
+            response.read()
+
+    try:
+        if picture is not None:
+            words = urllib.parse.urlencode({**told, "filename": f"bird{picture.suffix}"})
+            try:
+                return send(f"{NTFY}/{topic}?{words}", picture.read_bytes(), "PUT")
+            except (urllib.error.HTTPError, OSError):
+                pass  # (it takes only so many pictures a day: the words matter more)
+        send(NTFY, json.dumps({"topic": topic, **told}).encode(), "POST")
+    except urllib.error.HTTPError as exc:
+        if exc.code == 429:
+            raise ChannelError("ntfy.sh has taken all the alerts it will from here for now.") from exc
+        raise ChannelError(_plain(exc, "ntfy.sh")) from exc
+    except Exception as exc:
+        raise ChannelError(_plain(exc, "ntfy.sh")) from exc
+
+
+def _mailer(host: str, port: int):
+    """A connection to a mail server that nobody on the way can read: from the first byte on port
+    465, and before anything is said on any other."""
+    context = ssl.create_default_context()
+    if port == 465:
+        return smtplib.SMTP_SSL(host, port, timeout=20, context=context)
+    server = smtplib.SMTP(host, port, timeout=20)
+    try:
+        server.starttls(context=context)
+    except Exception:
+        server.close()
+        raise
+    return server
+
+
+def _mail_trouble(exc: Exception, host: str) -> str:
+    who = MAIL_NAMES.get(host, "The mail server")
+    if isinstance(exc, smtplib.SMTPAuthenticationError):
+        return f"{who} didn't accept the password. It takes an app password, not the one you sign in with."
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        return f"{who} wouldn't send to that address. Check how it's spelled."
+    if isinstance(exc, smtplib.SMTPResponseException):
+        return f"{who} wouldn't take the message ({exc.smtp_code})."
+    if isinstance(exc, (ssl.SSLError, smtplib.SMTPNotSupportedError)):
+        return f"{who} didn't offer a secure connection. Check its address and port."
+    if isinstance(exc, smtplib.SMTPServerDisconnected):
+        return f"{who} hung up. Check its address and port."
+    return _plain(exc, who)
+
+
+def email(target, message: dict, *, station: str, picture: Path | None = None, mailer=_mailer) -> None:
+    """By email, sent from someone's own account with an app password (or whatever their mail
+    server takes), to themselves or whoever they named."""
+    config = target.config
+    sender, host = config["address"], config["host"]
+    mail = EmailMessage()
+    mail["Subject"] = " ".join(message["title"].split())
+    mail["From"] = formataddr((" ".join(station.split()), sender))
+    mail["To"] = config.get("to") or sender
+    mail["Date"] = formatdate()
+    mail["Message-ID"] = make_msgid(domain=sender.rsplit("@", 1)[1])
+    mail["Auto-Submitted"] = "auto-generated"  # so nothing answers it with "I'm away"
+    link = message.get("url")
+    mail.set_content(message["body"] + (f"\n\n{link}" if link and link not in message["body"] else "") + "\n")
+    if picture is not None:
+        kind = {".webp": "webp", ".png": "png"}.get(picture.suffix.lower(), "jpeg")
+        mail.add_attachment(
+            picture.read_bytes(), maintype="image", subtype=kind, filename=f"bird{picture.suffix}"
+        )
+    try:
+        with mailer(host, int(config.get("port") or 465)) as server:
+            server.login(config.get("username") or sender, target.secret["password"])
+            server.send_message(mail)
+    except Exception as exc:
+        raise ChannelError(_mail_trouble(exc, host)) from exc
 
 
 def is_apprise_yaml(text: str) -> bool:

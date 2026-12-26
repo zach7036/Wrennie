@@ -1401,19 +1401,23 @@ No alert leaves the station until an admin adds somewhere for it to go (Settings
 and the Station page lists everything that does. (What a station looks up by itself, as it
 comes: a photo of each bird, and the weather at its place. Each has its switch.)
 
-- **Settings → Notifications** reads in the order a person decides: what is worth an alert, how
-  often, where it goes, what it says. "Tell me about" names the three kinds of news (a bird new to
+- **Settings → Notifications** opens with the one question that has to be answered: where alerts go
+  (`AlertPlaces.svelte`). With nothing set up it offers four choices: this computer, a phone, email,
+  or something else (Apprise, Home Assistant, BirdWeather, a webhook, an uptime monitor). Each opens
+  its own few steps in the same card, ending in a test: a phone or an email address is kept only
+  once its test has gone (`test` on `POST /notify/targets`), so a mistyped password is found out
+  where it can be typed again. After that the card lists the places, each with "Send a test", a
+  switch that stops it without removing it, and Remove; "Add another" brings the choices back.
+- Under it, what they are told. "What you'll hear about" names the three kinds of news (a bird new to
   the station, a bird back after a while, a bird that is rare here; the days behind the last two
   are Detection's, a link away), then asks how much the place in view hears: only what is news,
   news and each bird's first visit of the day, every visit, or no birds; "A new bird waiting for
   your yes" is a switch under it. "How often" holds the gap before the same bird is told of again, quiet
-  hours, the summary of the day and the weekly report. "Where alerts go" lists the places, this
-  device first: each has "Send a test", a switch that stops it without removing it, and Remove,
-  and "Add somewhere" ends the card. "What an alert says" keeps Wrennie's own wording until
+  hours, the summary of the day and the weekly report. "What an alert says" keeps Wrennie's own wording until
   "Change the wording" is pressed, and has the switch for the bird's photo. "Which birds" is for
   every place at once, and "Sent lately" lists what went out and what failed. The engine keeps
   one set of choices for each place, so with more than one place that hears about birds, "Choices
-  for" at the top picks whose the first, second and fourth cards show. The alert itself is drawn
+  for" picks whose choices the cards under it show. The alert itself is drawn
   as a phone shows it (`PhoneAlert.svelte`), from the station's latest bird and the wording as it
   stands: beside the cards on a wide screen, where it stays in view, and inside "What an alert
   says" on a narrow one. The page has no save bar: each choice is kept as it is made, and a
@@ -1449,7 +1453,8 @@ comes: a photo of each bird, and the weather at its place. Each has its switch.)
   station's latest bird before anything is saved; a name that isn't a placeholder is refused, so a
   typing mistake never reaches a phone. Links need the station's web address (`settings.web_address`,
   Settings → Station): Wrennie can't know how its people reach it. With "send the bird's photo
-  along", Apprise gets the stored photo as an attachment and browsers show it in the notification.
+  along", a phone, an email and Apprise get the stored photo as an attachment, and browsers show it in the
+  notification.
 - **Getting there** (`delivery.py`). A follower reads detections past a saved cursor and queues one
   outbox row per target, each with a key so nothing is queued twice. A worker on the job runner's
   network thread sends what's due every 10 seconds: a target's alerts go as one message (a dawn burst
@@ -1462,9 +1467,19 @@ comes: a photo of each bird, and the weather at its place. Each has its switch.)
   account that is turned off gets nothing more on its phones. What waited out the quiet hours is
   looked at once more before it goes: a bird answered "No" meanwhile isn't told of. A send
   interrupted by a restart is picked up again (rows are leased).
-- **Channels** (`channels.py`): webhooks, signed with HMAC-SHA256 over `<timestamp>.<body>`
-  (`X-Wrennie-Timestamp`, `X-Wrennie-Signature: sha256=…`, a key shown once); Apprise for phones, chat
-  apps and email (the `notify` extra); MQTT with a Home Assistant "last bird" sensor that sets itself
+- **A phone** gets its alerts through [ntfy](https://ntfy.sh), a free app that needs no account. The
+  app makes the station a channel with a long random name and shows it as a QR code (`qr.ts`), which
+  opens `phone.html` on Wrennie's website: that page gets the phone the ntfy app and adds the channel
+  to it. The name is in the part of the address a browser never sends, so the website isn't told
+  it. Whoever has the name can read the channel, and the page says so. The station posts to ntfy.sh, with the
+  bird's photo when that is asked for.
+- **Email** goes out from someone's own account (`smtplib`, always over TLS), with an app password.
+  `mail.ts` knows Gmail, Yahoo, AOL and iCloud: their servers, where an app password is made, and
+  what to press there. Outlook and Hotmail addresses can receive alerts but not send them, because
+  Microsoft no longer lets an app sign in with a password. Any other provider's server can be typed in.
+- **Channels** (`channels.py`): a phone and email, as above; webhooks, signed with HMAC-SHA256 over `<timestamp>.<body>`
+  (`X-Wrennie-Timestamp`, `X-Wrennie-Signature: sha256=…`, a key shown once); Apprise for chat apps
+  and over a hundred other services (the `notify` extra); MQTT with a Home Assistant "last bird" sensor that sets itself
   up (the `mqtt` extra); BirdWeather, which gets each counted live bird with its recording as FLAC,
   the recording sent once even when the detection is retried, and the station's place to about a
   kilometer. A daily summary (20:30) and a weekly report (Sundays) are there for the asking.
@@ -1705,8 +1720,16 @@ and says what came back, or what is wrong, in plain words, and keeps nothing.
   gives the station its push address; alerts are encrypted to that browser and signed with the
   station's own VAPID key, made on first use and kept in `secrets.json`. Ended subscriptions are
   forgotten. All of a station's browsers form one notification target with its own level.
-- **HTTPS.** Browsers allow installing, offline use and push only on https (or on the station
-  itself). The simplest way, also for use away from home, is Tailscale: `sudo tailscale serve --bg
+  Browsers allow this only on a secure page, and a station at home is nearly always at a plain http
+  address. So a computer there is asked by a page of Wrennie's website, which is over https
+  (`alerts.html`, opened in a small window by `device.svelte.ts`): it asks the browser, hands the
+  push address straight back to the station's page with `postMessage`, and closes. That page only
+  answers to a private address (`atHome` is the same rule on this side), the station's page only
+  listens to the website's, and the alerts themselves never pass through it: they go from the
+  station to the browser's own push service, and a worker under the website's address shows them
+  and opens the station when one is pressed.
+- **HTTPS.** Browsers allow installing and offline use only on https (or on the station itself), and
+  so for a phone to show Wrennie's own alerts, without ntfy. The simplest way, also for use away from home, is Tailscale: `sudo tailscale serve --bg
   8390` gives the station an https address with a real certificate inside your tailnet. Built-in
   local HTTPS with a one-time trust step is a later option.
 

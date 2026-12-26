@@ -1,7 +1,7 @@
 [
   {
     "version": "1.0.0",
-    "date": "2026-12-26",
+    "date": "2026-12-27",
     "headline": "The next version of BirdNET-Pi Enhanced, built from scratch.",
     "changes": [
       {
@@ -21,8 +21,8 @@
         "link": "Open Insights"
       },
       {
-        "title": "Alerts on your phone",
-        "text": "Get a message when a new or unusual bird visits. You can also add a daily summary or a weekly report.",
+        "title": "Alerts where you want them",
+        "text": "Hear about new and unusual birds on your phone, by email or on your computer. You can also get a daily or weekly report.",
         "href": "/station/settings/notifications",
         "link": "Set up alerts"
       },

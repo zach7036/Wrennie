@@ -1,5 +1,6 @@
-"""Where alerts and uploads go: a phone app through Apprise, a webhook, MQTT (Home Assistant),
-BirdWeather, browsers, and an uptime monitor that hears from the station while it is listening.
+"""Where alerts and uploads go: a phone (through the ntfy app), email, pop-ups in browsers, chat apps
+and others through Apprise, a webhook, MQTT (Home Assistant), BirdWeather, and an uptime monitor
+that hears from the station while it is listening.
 What's secret about each lives in secrets.json, never in the database or the app.
 
 Each place that gets alerts can word them its own way and choose a few things for itself (kept in
@@ -20,13 +21,15 @@ from ..config import SecretStore
 from .channels import apprise_addresses, is_apprise_yaml
 from .compose import TEMPLATE_FIELDS, TEMPLATE_MAX, unknown
 
-KINDS = ("webhook", "apprise", "mqtt", "birdweather", "push", "monitor")
+KINDS = ("phone", "email", "push", "apprise", "mqtt", "webhook", "birdweather", "monitor")
 # reports: no alerts about birds, only the summary and report it asks for (a bird's own choice
 # still counts); unusual: new, rare and returning birds; firsts: those and each bird's first of the
 # day; everything: every visit.
 LEVELS = ("reports", "unusual", "firsts", "everything")
 # Which settings are secret for each kind (the app only learns whether they're set).
 SECRET_FIELDS = {
+    "phone": ("topic",),  # whoever knows the channel's name can read what is sent there
+    "email": ("password",),
     "webhook": ("url", "signing_key"),  # a webhook's address often is its password (Home Assistant's is)
     "apprise": ("urls",),
     "mqtt": ("password",),
@@ -39,6 +42,8 @@ SECRET_FIELDS = {
 # at once (for automations that read one bird a message), the bird's photo, possible rarities.
 ALERT_FIELDS = (*TEMPLATE_FIELDS, "gap_minutes", "one_per_bird", "photo", "possible")
 CONFIG_FIELDS = {
+    "phone": ALERT_FIELDS,
+    "email": ("address", "to", "host", "port", "username", *ALERT_FIELDS),
     "webhook": ALERT_FIELDS,
     "apprise": ALERT_FIELDS,
     "mqtt": ("host", "port", "username", "topic", "tls", "discovery", *ALERT_FIELDS),
@@ -48,6 +53,8 @@ CONFIG_FIELDS = {
 }
 GAP_MINUTES = 30  # unless the target says otherwise
 MONITOR_MINUTES = 5
+_ADDRESS = re.compile(r"^[!-?A-~]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")  # (plain characters, one @)
+_HOST = re.compile(r"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$")
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
@@ -101,7 +108,21 @@ def _quiet(quiet_from: str | None, quiet_to: str | None) -> tuple[str | None, st
 
 
 def _check(kind: str, config: dict, secret: dict) -> None:
-    if kind == "webhook":
+    if kind == "phone":
+        if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", secret.get("topic") or ""):
+            raise TargetRejected("The phone's code didn't come through. Start again.")
+    elif kind == "email":
+        for name in ("address", "to"):
+            if (name == "address" or config.get(name)) and not _ADDRESS.match(str(config.get(name) or "")):
+                raise TargetRejected("That isn't a whole email address, like name@gmail.com.")
+        if not _HOST.match(str(config.get("host") or "")):
+            raise TargetRejected("Email needs the mail server's address, like smtp.gmail.com.")
+        port = config.get("port", 465)
+        if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
+            raise TargetRejected("The mail server's port should be a number like 465.")
+        if not secret.get("password"):
+            raise TargetRejected("Email needs the app password from your email account.")
+    elif kind == "webhook":
         url = secret.get("url", "")
         if not re.match(r"^https?://[^\s/]+", url):
             raise TargetRejected("A webhook needs an address starting with http:// or https://.")
@@ -126,7 +147,7 @@ def _check(kind: str, config: dict, secret: dict) -> None:
         every = config.get("every_minutes", MONITOR_MINUTES)
         if not isinstance(every, int) or isinstance(every, bool) or not 1 <= every <= 1440:
             raise TargetRejected("How often to tell the monitor should be between 1 minute and a day.")
-    if kind in ("webhook", "apprise", "mqtt", "push"):
+    if kind not in ("birdweather", "monitor"):
         _check_alerts(config)
 
 
@@ -313,6 +334,9 @@ class Targets:
         return self.get(target_id)
 
     def remove(self, target_id: int) -> bool:
+        target = self.get(target_id)
+        if target is not None and target.kind == "push":  # every browser that asked goes with it
+            self.con.execute("DELETE FROM push_subscriptions")
         removed = self.con.execute("DELETE FROM notify_targets WHERE id = ?", (target_id,)).rowcount > 0
         self.secrets.set_target(target_id, None)
         return removed

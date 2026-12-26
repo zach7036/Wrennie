@@ -495,6 +495,7 @@ def sender(
     notifier=None,
     mqtt_client=None,
     webpush=None,
+    mailer=None,
 ):
     """The real ``send`` for deliver(): composes messages (in the target's own words, where it has
     any) and hands them to each kind's channel, with times and numbers written the station's way
@@ -550,7 +551,12 @@ def sender(
             return
         message, picture = news(target, payload) if kind == "news" else (payload, None)
         message = fmt.fill_deep(message, formats)
-        if target.kind == "webhook":
+        if target.kind == "phone":
+            channels.phone(target, message, picture=picture, **extra)
+        elif target.kind == "email":
+            how = {} if mailer is None else {"mailer": mailer}
+            channels.email(target, message, station=station, picture=picture, **how)
+        elif target.kind == "webhook":
             channels.webhook(target, message, station=station, **extra)
         elif target.kind == "apprise":
             channels.apprise(target, message, station=station, notifier=notifier, attach=picture)
