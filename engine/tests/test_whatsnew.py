@@ -22,7 +22,7 @@ def test_every_version_says_what_changed():
         assert note["headline"].strip() and 1 <= len(note["changes"]) <= 6, note["version"]
         for change in note["changes"]:
             assert (
-                set(change) <= {"title", "text", "href"}
+                set(change) <= {"title", "text", "href", "link"}
                 and change["title"].strip()
                 and change["text"].strip()
             )
@@ -31,6 +31,8 @@ def test_every_version_says_what_changed():
             ]  # a line or two each
             # Where it is, in the app: a page of its own, never somewhere else on the web.
             assert change.get("href", "/").startswith("/") and "//" not in change.get("href", "/")
+            # ...and the way there says where it goes.
+            assert ("href" in change) == bool(change.get("link", "").strip()), change["title"]
 
 
 def test_what_someone_has_not_read():

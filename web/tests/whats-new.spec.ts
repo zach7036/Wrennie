@@ -12,7 +12,7 @@ const NOTE = {
 	date: '2027-01-15',
 	headline: 'A quicker Journal, and alerts you can quiet at night.',
 	changes: [
-		{ title: 'The Journal opens at once', text: 'A day’s birds are ready before you ask for them.', href: '/journal' },
+		{ title: 'The Journal opens at once', text: 'A day’s birds are ready before you ask for them.', href: '/journal', link: 'Open the Journal' },
 		{ title: 'Quiet hours for alerts', text: 'Choose when your phone stays silent. A new bird still waits for you in the morning.', href: '/station/settings/notifications' },
 		{ title: 'Recordings sound cleaner', text: 'Wind and hum are turned down when you play one.' }
 	]
@@ -60,10 +60,10 @@ test('After an update, what’s new is said once, and “Got it” is all it ask
 	await expect(box).toContainText('Wrennie was updated');
 	await expect(box).toContainText('A quicker Journal, and alerts you can quiet at night. · January 15, 2027');
 	await expect(box.getByRole('listitem')).toHaveCount(3);
-	await expect(box.getByRole('listitem').first()).toContainText('The Journal opens at once A day’s birds are ready before you ask for them. Show me');
-	await expect(box.getByRole('link', { name: 'Show me' })).toHaveCount(2); // (where a change has a page of its own)
+	await expect(box.getByRole('listitem').first()).toContainText('The Journal opens at once A day’s birds are ready before you ask for them. Open the Journal');
+	await expect(box.getByRole('link')).toHaveText(['Open the Journal', 'Show me']); // (where a change has a page of its own)
 	await expect(box.getByRole('button', { name: 'Got it' })).toBeFocused(); // (Enter is the way on)
-	await expect(box).toContainText('To read this again: the Station page, under Updates.');
+	await expect(box).toContainText('You can find this again on the Station page, under Updates.');
 	await expect(box.getByRole('button', { name: 'Got it' })).toBeInViewport();
 	await reads(page, 'on what’s new');
 	expect(seen, 'nothing is marked as read by being shown').toBe(0);
@@ -81,7 +81,7 @@ test('After an update, what’s new is said once, and “Got it” is all it ask
 	unread = [NOTE];
 	await page.goto('/birds');
 	await settled(page);
-	await page.getByRole('dialog', { name: 'What’s new in Wrennie 0.2.0' }).getByRole('link', { name: 'Show me' }).first().click();
+	await page.getByRole('dialog', { name: 'What’s new in Wrennie 0.2.0' }).getByRole('link', { name: 'Open the Journal' }).click();
 	await expect(page).toHaveURL(/\/journal/);
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 	expect(seen).toBe(2);
@@ -102,7 +102,14 @@ test('What’s new can be read again from the Station page, and several versions
 	await expect(box).toBeVisible();
 	await expect(box).toContainText('Release notes');
 	await expect(box).toContainText(said.notes[0].changes[0].title);
-	await expect(box.getByText('To read this again')).toHaveCount(0); // (this is where it is read again)
+	// This version's own notes are short enough to be read without scrolling, in a laptop's window.
+	const size = page.viewportSize()!;
+	if (size.width > 600) {
+		await page.setViewportSize({ width: size.width, height: 734 });
+		expect(await box.locator('.notes').evaluate((el) => el.scrollHeight - el.clientHeight), 'nothing to scroll').toBeLessThanOrEqual(0);
+		await page.setViewportSize(size);
+	}
+	await expect(box.getByText('You can find this again')).toHaveCount(0); // (this is where it is read again)
 	await reads(page, 'on the release notes');
 	await box.getByRole('button', { name: 'Close' }).click();
 	await expect(box).toBeHidden();

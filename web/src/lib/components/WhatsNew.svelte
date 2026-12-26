@@ -56,7 +56,7 @@
 									<strong>{change.title}</strong>
 									<span>
 										{change.text}
-										{#if change.href}<a class="where" href={change.href} onclick={(e) => show(e, change.href!)}>Show me<Icon name="arrowRight" size={13} /></a>{/if}
+										{#if change.href}<a class="where" href={change.href} onclick={(e) => show(e, change.href!)}>{change.link ?? 'Show me'}<Icon name="arrowRight" size={13} /></a>{/if}
 									</span>
 								</span>
 							</li>
@@ -65,7 +65,7 @@
 				{/each}
 			</div>
 			<footer>
-				{#if !whatsNew.again}<p class="hint">To read this again: the Station page, under Updates.</p>{/if}
+				{#if !whatsNew.again}<p class="hint">You can find this again on the Station page, under Updates.</p>{/if}
 				<!-- (The way on is where the keyboard starts: Enter is "Got it".) -->
 				<!-- svelte-ignore a11y_autofocus -->
 				<button class="btn btn-ink" type="button" autofocus onclick={() => whatsNew.close()}>{whatsNew.again ? 'Close' : 'Got it'}</button>
@@ -179,7 +179,6 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 3px;
-		margin-left: 2px;
 		font-weight: 600;
 		white-space: nowrap;
 		color: var(--moss-ink);

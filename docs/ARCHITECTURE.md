@@ -42,7 +42,7 @@ and **wrennie-web** (API, live events, the app). If the web side crashes, record
 | Data | SQLite in WAL mode, numbered migrations, rollup tables | Zero administration, fast, safe for many years of data |
 | Web app | SvelteKit (static build) + TypeScript + design tokens | Small and fast on phones; the Pi serves only JSON and files |
 | Charts and audio | Custom SVG, uPlot for long time series, Web Audio for playback | Light, themeable, accessible |
-| Packaging | Pinned lockfile (uv), signed release bundles, SD-card image, Docker image | Reproducible installs, no dependency drift |
+| Packaging | Pinned lockfile (uv), signed release bundles, an installer that checks them | Reproducible installs, no dependency drift |
 
 ## The engine
 
@@ -1558,7 +1558,7 @@ and says what came back, or what is wrong, in plain words, and keeps nothing.
 
 - **What's new.** `engine/src/wrennie/whatsnew.json` says what changed in each version, for
   whoever uses the station: a headline and up to six changes, each a line with (where there is
-  one) the page it is on. A test refuses a version without notes. Each account remembers the
+  one) the page it is on and what the link there says. A test refuses a version without notes. Each account remembers the
   version it was last told about (with its own choices, under `_told_of`); `GET /me/whatsnew`
   gives what it hasn't read since (`whatsnew.since`: a new account starts from the version
   installed, an undone update says nothing, a trial build counts as installed anew), the app shows

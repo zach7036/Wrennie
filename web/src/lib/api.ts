@@ -1344,7 +1344,8 @@ export interface WhatsNewNote {
 	/** The day it was released, where the notes say. */
 	date: string;
 	headline: string;
-	changes: { title: string; text: string; href?: string }[];
+	/** ``link`` is what the way to it is called ("Open Insights"). */
+	changes: { title: string; text: string; href?: string; link?: string }[];
 }
 
 /** What's new: ``unread`` is what this person hasn't been told since a new version was installed. */
