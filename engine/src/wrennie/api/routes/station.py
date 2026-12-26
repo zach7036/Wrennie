@@ -13,6 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ... import __version__, jobs, picture
 from ...auth import AuthStore, client_address
+from ...checkup import full_as_theirs
 from ...runtime import not_listening
 from ...store import queries as q
 from ...store import schema_version
@@ -223,6 +224,8 @@ def health(ctx: App, con: Db, identity: Me) -> dict:
             # Recordings and photos): "stop" keeping new recordings, or "thin" old ones.
             "min_free_bytes": min_free,
             "low": usage.free < min_free,
+            # ...and whether that is only how the BirdNET-Pi running this station keeps the disk.
+            "theirs": full_as_theirs(usage, min_free, ctx.theirs()),
             "when_full": ctx.settings.storage.when_full,
         },
         "jobs": {

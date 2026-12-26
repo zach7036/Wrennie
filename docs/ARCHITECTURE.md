@@ -1069,7 +1069,9 @@ looked through first.
   and with nothing set up it listens to nothing (health's `pause.by` is "none") rather than take the
   microphone. The installer checks that the stream really plays (and isn't lowered in pitch for
   people's ears), refuses BirdNET-Pi's ports and any port in use, and leaves BirdNET-Pi the room on
-  the disk it keeps for itself (Wrennie's `storage.min_free_gb` is raised to stay above it). When
+  the disk it keeps for itself (Wrennie's `storage.min_free_gb` is raised to stay above it: while
+  BirdNET-Pi runs the station that room is often not there, which the check-up and health's
+  `disk.theirs` call normal, and Wrennie saves no recordings of its own). When
   BirdNET-Pi restores a backup over its recordings folder, the service would go on seeing the old
   one: the `birdnet_pi` job notices and asks for a restart. The same job copies in, a few each
   minute, the linked recordings someone pinned or wrote a note on (`tasks.keep_cherished`):

@@ -9,6 +9,7 @@
 	import { onDestroy, onMount } from 'svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import GoingBack from './GoingBack.svelte';
+	import { addresses } from '$lib/addresses';
 	import { api, ApiError, type SwitchState } from '$lib/api';
 	import { oldApp } from '$lib/oldapp';
 
@@ -74,7 +75,6 @@
 	// Someone leaving BirdNET-Pi is told so wherever this card says BirdNET-Pi stops.
 	const still = $derived(where?.model === 'birdnet-3.0');
 
-	const hostname = typeof location === 'undefined' ? '' : location.hostname;
 	const last = $derived(where?.last ?? null);
 	// What happened is said on the visit it happened, and for a day: after that it is old news.
 	const fresh = $derived(!!last && (watched || Date.now() - last.at_utc_ms < DAY));
@@ -83,11 +83,8 @@
 	const steps = $derived(where?.switched && last?.ok && last.action === 'over' ? (last.steps ?? []) : []);
 
 	/** Wrennie's own address: the only one that is Wrennie's once the plain one is BirdNET-Pi's again. */
-	const ownAddress = $derived(where?.port && typeof location !== 'undefined' ? `${location.hostname}:${where.port}` : null);
-	/** This page is open at the computer's plain address, which goes back to BirdNET-Pi. */
-	const atPlain = $derived(
-		!!where?.port_80 && typeof location !== 'undefined' && location.protocol === 'http:' && (location.port === '' || location.port === '80')
-	);
+	const at = $derived(addresses(where?.port ?? null, where?.home));
+	const ownAddress = $derived(at.ours);
 
 	function ask(action: 'over' | 'back') {
 		asking = action;
@@ -121,7 +118,7 @@
 		<p class="working" role="status">
 			<span class="dot" aria-hidden="true"></span>
 			{#if where.doing === 'back'}
-				<span><strong>Going back to {old}.</strong> Its services are starting again as they were. This page may lose touch with the station for a moment.</span>
+				<span><strong>Going back to {old}.</strong> This usually takes a minute or two, and this page may lose touch with the station for a moment.</span>
 			{:else}
 				<span>
 					<strong>Switching over.</strong> {old} finishes what it had recorded, then Wrennie takes the microphone. This takes a few minutes, and
@@ -243,9 +240,8 @@
 			<!-- The one thing to take away: where Wrennie is afterwards. (Its owner went back, and then
 			     couldn't find the way to Wrennie from the old app's pages.) -->
 			<p class="way-back">
-				<strong>To come back to Wrennie afterwards, open {ownAddress}.</strong>
-				{#if atPlain}This address ({hostname}) goes back to {old}.{:else}That is this address: it stays Wrennie’s.{/if}
-				It’s worth a bookmark.
+				<strong>To get back to Wrennie later, just add :{where?.port} to the end of the web address:</strong>
+				{ownAddress}{#if !at.direct}{' '}(on your home network){/if}
 			</p>
 		{/if}
 	{/if}
@@ -255,6 +251,7 @@
 	<GoingBack
 		{old}
 		port={where?.port ?? null}
+		home={where?.home ?? null}
 		onstay={() => {
 			leaving = false;
 			look();

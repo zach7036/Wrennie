@@ -260,13 +260,29 @@ def _birdnet(settings: Settings, data: DataDir) -> dict:
     )
 
 
-def _disk(settings: Settings, data: DataDir) -> dict:
+def full_as_theirs(usage, keeps: float, theirs: bool) -> bool:
+    """Whether the disk has less room than the station keeps only because the BirdNET-Pi that runs
+    the station (``theirs``) keeps it nearly full: it deletes its oldest recordings at 95%, and
+    beside it Wrennie keeps more free than that, so as never to push it there. Nothing is wrong, and
+    there is nothing to see to. With much less room than that the disk is really filling up."""
+    return theirs and min(keeps / 2, usage.total * 0.04) <= usage.free < keeps
+
+
+def _disk(settings: Settings, data: DataDir, theirs: bool = False) -> dict:
     usage = shutil.disk_usage(data.root)
     # Sizes are written as the app writes them everywhere: a GB is a thousand MB.
     room = f"{fmt.count(usage.free / GB, 1)} GB free"
     keeps = settings.storage.min_free_gb * 1024**3
     kept = f"the {fmt.count(keeps / GB, 1)} GB the station keeps"
     thins = settings.storage.when_full == "thin"
+    if not thins and full_as_theirs(usage, keeps, theirs):
+        return _item(
+            "disk",
+            "Room on the disk",
+            "ok",
+            f"{room}. A nearly full disk is normal while BirdNET-Pi runs the station. Wrennie counts birds "
+            f"as usual, and saves no new recordings until {fmt.count(keeps / GB, 1)} GB is free.",
+        )
     # Thinning old recordings is how a station set to do that stays under way: a little under the
     # room it keeps, with the thinning making it up, is that working. Well under is it not keeping up.
     if usage.free < (keeps / 2 if thins else keeps):
@@ -685,11 +701,12 @@ def run(
     details: dict | None = None,
     power_ready: bool = False,
     beside: bool | None = None,
+    theirs: bool = False,
 ) -> dict:
     """The whole check-up. ``details`` is what the computer says of itself (``system.info``),
     passed in so a test can stand in for the machine; ``power_ready`` whether the station can be
     asked to restart Wrennie and set its clock; ``beside`` whether a BirdNET-Pi is on the same
-    computer (None: as the service was told)."""
+    computer (None: as the service was told), and ``theirs`` whether it is what runs the station."""
     details = details if details is not None else system.info()
     beside = beside_birdnet_pi() if beside is None else beside
     state, status = engine_state(con, now_ms)
@@ -697,7 +714,7 @@ def run(
     items += _listening(state, status, now_ms, tz, settings, beside)
     items.append(_birdnet(settings, data))
     items.append(_last_bird(con, state, status, now_ms, tz))
-    items.append(_disk(settings, data))
+    items.append(_disk(settings, data, theirs))
     items.append(_clock(details, power_ready))
     items += [i for i in (_heat(details), _power(details), _memory(details)) if i is not None]
     items.append(_background(con, now_ms))

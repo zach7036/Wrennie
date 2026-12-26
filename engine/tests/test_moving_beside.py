@@ -504,7 +504,17 @@ def test_taking_birdnet_pis_place_is_asked_of_the_helper(tmp_path, monkeypatch):
         admin.post("/api/v2/switch", json={"action": "over", "microphone": mic["device"]}).status_code == 409
     )
 
+    # Whether the other app is what runs the station: a disk it keeps nearly full is no worry then.
+    disk = type("Usage", (), {"total": 64 * 1024**3, "free": round(1.5 * 1024**3)})()
+    monkeypatch.setattr("wrennie.api.routes.station.shutil.disk_usage", lambda _path: disk)
+
+    def short_of_room() -> tuple[bool, bool]:
+        told = admin.get("/api/v2/health").json()["disk"]
+        return told["low"], told["theirs"]
+
+    assert short_of_room() == (True, False)
     app.state.wrennie.beside = their
+    assert short_of_room() == (True, True)
     assert member.get("/api/v2/switch").status_code == 403
     assert member.post("/api/v2/switch", json={"action": "over"}).status_code == 403
     # A station that wasn't set up by the installer has no helper to ask.
@@ -555,8 +565,13 @@ def test_taking_birdnet_pis_place_is_asked_of_the_helper(tmp_path, monkeypatch):
     word.write_text(json.dumps(done))
     state = admin.get("/api/v2/switch").json()
     assert state["switched"] and not state["under_way"] and state["last"]["steps"] == ["a"]
+    assert short_of_room() == (True, False)  # (Wrennie runs it now, and has its own room to see to)
     assert left_to_do()["switch"]["done"] is True
     assert state["port"] is None and state["port_80"] is False  # (not started by ``wrennie serve``)
+    # The computer's name at home, however long a name it gives itself: where both apps are opened from
+    # by someone whose own address for Wrennie leads to Wrennie only.
+    monkeypatch.setattr("wrennie.api.routes.moving.socket.gethostname", lambda: "birdnetpi.lan")
+    assert admin.get("/api/v2/switch").json()["home"] == "birdnetpi.local"
     # The model that names the birds, so the card can say it is BirdNET still.
     assert state["model"] == app.state.wrennie.settings.detection.model
     monkeypatch.setenv("WRENNIE_PORTS", "8390,80")

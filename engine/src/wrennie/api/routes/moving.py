@@ -728,6 +728,9 @@ def _switch_state(ctx: AppContext) -> dict:
         # Its own port, and whether it answers on port 80 as well (where BirdNET-Pi's pages were).
         "port": ports[0] if ports else None,
         "port_80": 80 in ports[1:],
+        # Its name on the home network, as the installer says it: what the app says to someone who has
+        # Wrennie open at an address that is passed on to it (Tailscale's), which never leads to BirdNET-Pi.
+        "home": f"{socket.gethostname().split('.')[0]}.local",
     }
 
 

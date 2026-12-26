@@ -741,6 +741,22 @@ def test_the_check_up_says_what_is_wrong_and_what_to_do(tmp_path, monkeypatch):
     full = _checked(s)["disk"]
     assert full["state"] == "problem" and "new recordings aren’t kept" in full["text"]
     assert full["text"].startswith("Only {{n|1.1}} GB free, less than the {{n|2.1}} GB the station keeps")
+    # The same while the BirdNET-Pi beside it runs the station, which keeps the disk nearly full on
+    # purpose: said, and nothing to see to. A disk that is really running out is a problem still.
+    monkeypatch.setattr(checkup.shutil, "disk_usage", _disk(1.5))
+    shared = _checked(s, theirs=True)["disk"]
+    assert shared["state"] == "ok" and shared["link"] is None
+    assert shared["text"] == (
+        "{{n|1.6}} GB free. A nearly full disk is normal while BirdNET-Pi runs the station. Wrennie counts "
+        "birds as usual, and saves no new recordings until {{n|2.1}} GB is free."
+    )
+    assert _checked(s)["disk"]["state"] == "problem"
+    monkeypatch.setattr(checkup.shutil, "disk_usage", _disk(0.9))
+    assert _checked(s, theirs=True)["disk"]["state"] == "problem"
+    # (On a small card, 95% full is less than half of what Wrennie keeps: normal all the same.)
+    card = type("Usage", (), {"total": 15 * 1024**3, "free": round(0.75 * 1024**3)})()
+    assert checkup.full_as_theirs(card, 2.0 * 1024**3, True)
+    assert not checkup.full_as_theirs(card, 2.0 * 1024**3, False)
     # Room enough, on a disk more than nine tenths full: nothing to see to. (A station whose old
     # recordings make room for new ones is that full for good, on purpose.)
     monkeypatch.setattr(checkup.shutil, "disk_usage", _disk(4))

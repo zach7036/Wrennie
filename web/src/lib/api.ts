@@ -704,6 +704,8 @@ export interface Health {
 		/** The room the station keeps free, whether there is less than that now, and what it does then. */
 		min_free_bytes: number;
 		low: boolean;
+		/** Short of it only as the old app keeps the disk, which runs the station: nothing is wrong. */
+		theirs: boolean;
 		when_full: 'stop' | 'thin';
 	};
 	/** Background work (Insights snapshots, database upkeep): whether a runner is on it, and each job's last run. */
@@ -1433,6 +1435,8 @@ export interface SwitchState {
 	port: number | null;
 	/** Wrennie answers at the computer's plain address too, where BirdNET-Pi's pages were. */
 	port_80: boolean;
+	/** The computer's own name on the home network, like birdnetpi.local. */
+	home: string;
 }
 
 export interface SignedInSession {

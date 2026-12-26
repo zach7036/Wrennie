@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { clearOfBars } from './bars';
 
 // Coming from BirdNET-Pi. The demo station is left as it was: no history and no recordings are sent
@@ -23,6 +23,32 @@ const FILES = [
 	{ name: 'apprise.txt', mimeType: 'text/plain', buffer: Buffer.from('ntfy://a-made-up-topic\n') },
 	{ name: 'holiday.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not one of its files') }
 ];
+
+const BASE = process.env.WRENNIE_URL ?? 'http://127.0.0.1:8390'; // (as playwright.config.ts has it)
+const ownPort = Number(new URL(BASE).port);
+/** What a station says of itself once Wrennie has taken over from the BirdNET-Pi on its computer. */
+const SWITCHED = { beside: true, available: true, switched: true, under_way: false, doing: null, microphones: [], own: [], model: 'birdnet-3.0', last: null, port: 8390, port_80: true };
+const OLD_PAGE = '<!doctype html><html lang="en"><title>The old app</title><h1>The old app’s own page</h1></html>';
+
+/** The old app's pages, at an address of its own. */
+const theOldApp = (page: Page, address: string) => page.route(address, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: OLD_PAGE }));
+
+/**
+ * The demo station, opened at another address, as through something that passes that address on to it
+ * (Tailscale, a proxy). ``answer`` may answer a request itself: null leaves it to the station.
+ */
+async function passedOn(page: Page, address: string, station: URL, answer: (route: Route, path: string) => Promise<void> | null) {
+	await page.addInitScript(() => localStorage.setItem('wrennie.newbird.shown', '9999999999999'));
+	const cookie = (await page.context().cookies(station.origin)).map((c) => `${c.name}=${c.value}`).join('; ');
+	await page.route(`${address}**`, async (route) => {
+		const url = new URL(route.request().url());
+		const own = answer(route, url.pathname);
+		if (own) return own;
+		if (url.pathname === '/api/v2/stream') return route.abort(); // (a feed never ends, so it can't be passed on whole)
+		const got = await route.fetch({ url: station.origin + url.pathname + url.search, headers: { ...route.request().headers(), host: station.host, origin: station.origin, cookie } });
+		return route.fulfill({ response: got });
+	});
+}
 
 let csrf = '';
 let settingsBefore: Record<string, unknown> & { revision: number } = { revision: 0 };
@@ -244,14 +270,10 @@ test('Switching over from a BirdNET-Pi on the same computer, and going back', as
 	// (What a station set up by the installer beside a BirdNET-Pi would say. The demo has none: the
 	// answers are made up here, and nothing is asked of the demo station.)
 	const usb = { device: 'plughw:CARD=Device,DEV=0', name: 'USB PnP Sound Device' };
-	const beside = { beside: true, available: true, switched: false, under_way: false, doing: null, microphones: [usb], own: [] as string[], model: 'birdnet-3.0', last: null, port: 8390, port_80: false };
+	const beside = { beside: true, available: true, switched: false, under_way: false, doing: null, microphones: [usb], own: [] as string[], model: 'birdnet-3.0', last: null, port: ownPort, port_80: false, home: 'birdnetpi.local' };
 	let state: Record<string, unknown> = beside;
-	// (Once BirdNET-Pi has the computer's plain address back, it is BirdNET-Pi that answers there:
-	// a page of its own, which knows nothing of Wrennie's questions.)
-	let theirsAnswers = false;
 	const asked: { action: string; microphone: string | null }[] = [];
 	await page.route('**/api/v2/switch', (route) => {
-		if (route.request().method() === 'GET' && theirsAnswers) return route.fulfill({ status: 404, contentType: 'text/html', body: '<html><body>Not Found</body></html>' });
 		if (route.request().method() === 'GET') return route.fulfill({ json: state });
 		const body = route.request().postDataJSON();
 		asked.push(body);
@@ -316,16 +338,16 @@ test('Switching over from a BirdNET-Pi on the same computer, and going back', as
 	// Going back says what BirdNET-Pi will be missing, and is asked for the same way. The box says
 	// where Wrennie will be afterwards before anything is pressed: its own address, the one way back.
 	const host = new URL(page.url()).hostname;
-	const ours = `${host}:8390`;
+	const ours = `${host}:${ownPort}`;
 	await taking.getByRole('button', { name: 'Go back to BirdNET-Pi' }).click();
 	box = await fitsShortWindow('Go back to BirdNET-Pi?');
 	await expect(box).toContainText('BirdNET-Pi has nothing for the time Wrennie was in its place');
-	await expect(box).toContainText(`To come back to Wrennie afterwards, open ${ours}.`);
+	await expect(box).toContainText(`To get back to Wrennie later, just add :${ownPort} to the end of the web address: ${ours}`);
 	await box.getByRole('button', { name: 'Go back' }).click();
 	expect(asked[1]).toEqual({ action: 'back', microphone: null });
 	// The whole screen then says how it goes, drawn by the page already open. (It used to jump to an
-	// address that wasn't answering yet: a blank white page, for as long as anyone waited.) Both
-	// addresses are there from the first moment, each a link.
+	// address that wasn't answering yet: a blank white page, for as long as anyone waited.) The way back
+	// to Wrennie is there from the first moment; nothing to press is, until it leads somewhere.
 	let going = page.getByRole('dialog', { name: 'Going back to BirdNET-Pi…' });
 	await expect(going).toBeVisible();
 	// (It covers the page: with nothing behind its words but the page's own ground. It was once
@@ -334,7 +356,7 @@ test('Switching over from a BirdNET-Pi on the same computer, and going back', as
 	expect(ground[0], 'the going-back screen is not see-through').toBe(ground[1]);
 	expect(ground[0]).not.toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
 	{
-		// (All of it in a short window: what is happening, both addresses, and the two ways on.)
+		// (All of it in a short window: what is happening, and the way back.)
 		const size = page.viewportSize()!;
 		await page.setViewportSize({ width: size.width, height: 734 });
 		const inner = (await going.locator('.box').boundingBox())!;
@@ -342,22 +364,40 @@ test('Switching over from a BirdNET-Pi on the same computer, and going back', as
 		expect(inner.y + inner.height, 'the going-back screen fits a 734 px tall window').toBeLessThanOrEqual(734);
 		await page.setViewportSize(size);
 	}
-	await expect(going.getByRole('status')).toContainText('This usually takes under a minute, and this page changes by itself when it’s done.');
-	await expect(going).toContainText(`To come back to Wrennie, open ${ours}.`);
-	await expect(going.getByRole('link', { name: 'Open BirdNET-Pi' })).toHaveAttribute('href', `http://${host}/`);
-	await expect(going.getByRole('link', { name: 'Open Wrennie' })).toHaveAttribute('href', `http://${ours}/station/settings/advanced#taking-over`);
+	await expect(going.getByRole('status')).toHaveText('This usually takes a minute or two. Keep this page open, and it will tell you when it’s ready.');
+	const back = going.getByRole('region', { name: 'How to get back to Wrennie' });
+	await expect(back).toContainText(`Just add :${ownPort} to the end of the web address:`);
+	await expect(back.locator('.address')).toHaveText(ours);
+	await expect(going.getByRole('link')).toHaveCount(0);
+	await expect(going.getByRole('button')).toHaveCount(0);
 	await fitsAndReads(page, 'while going back to BirdNET-Pi');
-	// BirdNET-Pi answering where Wrennie did is how it knows it is done: it says so, counts down to
-	// opening BirdNET-Pi's pages, and staying in Wrennie is one press.
-	theirsAnswers = true;
-	going = page.getByRole('dialog', { name: 'BirdNET-Pi is back' });
-	await expect(going).toBeVisible({ timeout: 15_000 });
-	await expect(going.getByRole('status')).toContainText('It has the microphone again and runs as it did. Wrennie carries on beside it');
-	await expect(going.getByRole('status')).toContainText(/Opening BirdNET-Pi in \d+ seconds?…/);
-	await expect(going.getByRole('heading', { name: 'BirdNET-Pi is back' })).toBeFocused();
+	// Wrennie, up again, says it is done. Nothing opens by itself: there is a button for each app, and
+	// the way back is still there to read.
+	await theOldApp(page, `http://${host}/`);
 	state = { ...beside, last: { action: 'back', ok: true, message: 'BirdNET-Pi is back, and Wrennie listens beside it again.', steps: [], at_utc_ms: Date.now() } };
-	theirsAnswers = false;
-	await going.getByRole('button', { name: 'Stay in Wrennie' }).click();
+	const done = page.getByRole('dialog', { name: 'BirdNET-Pi is back' });
+	await expect(done).toBeVisible({ timeout: 15_000 });
+	await expect(done.getByRole('heading', { name: 'BirdNET-Pi is back' })).toBeFocused();
+	await expect(done.getByRole('status')).toHaveText('It’s running your station again. Which one would you like to open?');
+	await expect(done.locator('.address')).toHaveText(ours);
+	{
+		// (Both buttons and the way back, whole, in a short window.)
+		const size = page.viewportSize()!;
+		await page.setViewportSize({ width: size.width, height: 734 });
+		const inner = (await done.locator('.box').boundingBox())!;
+		expect(inner.y, 'the finished screen starts in the window').toBeGreaterThanOrEqual(0);
+		expect(inner.y + inner.height, 'the finished screen fits a 734 px tall window').toBeLessThanOrEqual(734);
+		await page.setViewportSize(size);
+	}
+	await fitsAndReads(page, 'once BirdNET-Pi is back');
+	await page.waitForTimeout(3000);
+	await expect(done, 'nothing opens by itself').toBeVisible();
+	await done.getByRole('link', { name: 'Open BirdNET-Pi' }).click();
+	await expect(page.getByRole('heading', { name: 'The old app’s own page' })).toBeVisible();
+	expect(page.url()).toBe(`http://${host}/`);
+	// Back in Wrennie, at its own address, the card says so.
+	await page.goto(`http://${ours}/station/settings/advanced`);
+	await settled(page);
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 	await expect(taking.getByRole('status')).toContainText('BirdNET-Pi is back as it was', { timeout: 15_000 });
 	await expect(taking.getByRole('heading', { name: 'The last step: switch over to Wrennie' })).toBeVisible();
@@ -411,6 +451,108 @@ test('Switching over from a BirdNET-Pi on the same computer, and going back', as
 	await expect(card(page).getByRole('heading', { name: 'The last step: switch over to Wrennie' })).toHaveCount(0);
 	// (Switching over, going back, and the going back that was made not to work.)
 	expect(asked.map((a) => a.action), 'only what was said outright was asked').toEqual(['over', 'back', 'back']);
+});
+
+/** Going back, asked for on the page that is open: what the station answers from then on is up to the test. */
+async function goBack(page: Page) {
+	await page.getByRole('button', { name: 'Go back to BirdNET-Pi' }).click();
+	const box = page.getByRole('dialog', { name: 'Go back to BirdNET-Pi?' });
+	await expect(box).toBeVisible();
+	return box;
+}
+
+test('Going back at the plain address: done once both apps answer, each opened by its own button', async ({ page }) => {
+	const here = new URL(BASE);
+	const at = `http://birdnetpi.test/`; // (no port: the computer's plain address, which both apps have in turn)
+	const old = { status: 502, body: '' };
+	let theirs = false; // the old app's server has the address back
+	let ours = false; // Wrennie is up again, at its own
+	await page.route('http://birdnetpi.test:8390/**', (route) => {
+		if (!ours) return route.abort('connectionrefused');
+		return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><title>Wrennie</title><h1>Wrennie, at its own address</h1>' });
+	});
+	let state: Record<string, unknown> = { ...SWITCHED, home: 'birdnetpi.local' };
+	await passedOn(page, at, here, (route, path) => {
+		if (path === '/api/v2/switch' && route.request().method() === 'POST') {
+			state = { ...state, under_way: true, doing: 'back' };
+			return route.fulfill({ status: 202, json: { asked: 'back' } });
+		}
+		if (theirs) return route.fulfill({ status: old.status, contentType: 'text/html; charset=utf-8', body: old.body });
+		if (path === '/api/v2/switch') return route.fulfill({ json: state });
+		return null;
+	});
+	await page.goto(`${at}station/settings/advanced`);
+	await settled(page);
+	const box = await goBack(page);
+	await expect(box).toContainText('To get back to Wrennie later, just add :8390 to the end of the web address: birdnetpi.test:8390');
+	await box.getByRole('button', { name: 'Go back' }).click();
+	const waiting = page.getByRole('dialog', { name: 'Going back to BirdNET-Pi…' });
+	await expect(waiting).toBeVisible();
+	// Its server is up before its pages are: an error page is not the old app being back.
+	theirs = true;
+	await page.waitForTimeout(7000);
+	await expect(waiting).toBeVisible();
+	// Its pages are, and Wrennie isn't yet (it starts last): a button to it would open an error page.
+	Object.assign(old, { status: 200, body: OLD_PAGE });
+	await page.waitForTimeout(6000);
+	await expect(waiting).toBeVisible();
+	ours = true;
+	const done = page.getByRole('dialog', { name: 'BirdNET-Pi is back' });
+	await expect(done).toBeVisible({ timeout: 15_000 });
+	await expect(done.getByRole('link', { name: 'Open Wrennie' })).toHaveAttribute('href', 'http://birdnetpi.test:8390/station/settings/advanced#taking-over');
+	// (At the address both apps have in turn, the old app's page is loaded afresh, not looked for in Wrennie.)
+	await done.getByRole('link', { name: 'Open BirdNET-Pi' }).click();
+	await expect(page.getByRole('heading', { name: 'The old app’s own page' })).toBeVisible();
+	expect(page.url()).toBe(at);
+});
+
+test('Going back through an address passed on to Wrennie, like Tailscale’s: the home address is what is said', async ({ page }) => {
+	// (Their own station, 2026-12-26: Wrennie open at its Tailscale address. The address stays
+	// Wrennie's, so BirdNET-Pi never opened there; and Tailscale's own "502", while Wrennie restarted,
+	// was taken for BirdNET-Pi being back. What they were left with was an error page.)
+	const at = 'https://birdnetpi.tail0000.ts.net/';
+	let state: Record<string, unknown> = { ...SWITCHED, home: 'birdnetpi.local' };
+	let away = false; // Wrennie is stopped, and Tailscale answers in its place
+	const left: string[] = [];
+	page.on('framenavigated', (frame) => frame === page.mainFrame() && left.push(frame.url()));
+	await passedOn(page, at, new URL(BASE), (route, path) => {
+		if (path === '/api/v2/switch' && route.request().method() === 'POST') {
+			state = { ...state, under_way: true, doing: 'back' };
+			return route.fulfill({ status: 202, json: { asked: 'back' } });
+		}
+		if (away) return route.fulfill({ status: 502, body: '' });
+		if (path === '/api/v2/switch') return route.fulfill({ json: state });
+		return null;
+	});
+	await theOldApp(page, 'http://birdnetpi.local/');
+	await page.goto(`${at}station/settings/advanced`);
+	await settled(page);
+	const box = await goBack(page);
+	await expect(box).toContainText('To get back to Wrennie later, just add :8390 to the end of the web address: birdnetpi.local:8390 (on your home network)');
+	await expect(box).not.toContainText('ts.net');
+	await fitsAndReads(page, 'asking before going back, at an address passed on to Wrennie');
+	away = true;
+	await box.getByRole('button', { name: 'Go back' }).click();
+	const waiting = page.getByRole('dialog', { name: 'Going back to BirdNET-Pi…' });
+	await expect(waiting).toBeVisible();
+	await expect(waiting.locator('.address')).toHaveText('birdnetpi.local:8390');
+	await expect(waiting).toContainText('This address works on your home network.');
+	await expect(waiting).not.toContainText('ts.net');
+	left.length = 0;
+	await page.waitForTimeout(7000); // (three askings and more, each answered with that error)
+	await expect(waiting, 'an error in between is not BirdNET-Pi being back').toBeVisible();
+	// Wrennie is up again, and says it is done. Its button stays here, where Wrennie still is.
+	state = { ...state, switched: false, under_way: false, doing: null, port_80: false, last: { action: 'back', ok: true, message: 'BirdNET-Pi is back.', steps: [], at_utc_ms: Date.now() } };
+	away = false;
+	const done = page.getByRole('dialog', { name: 'BirdNET-Pi is back' });
+	await expect(done).toBeVisible({ timeout: 15_000 });
+	await expect(done.getByRole('button', { name: 'Open Wrennie' })).toBeVisible();
+	await fitsAndReads(page, 'once BirdNET-Pi is back, at an address passed on to Wrennie');
+	await page.waitForTimeout(1500);
+	expect(left, 'nothing opened by itself').toEqual([]);
+	await done.getByRole('link', { name: 'Open BirdNET-Pi' }).click();
+	await expect(page.getByRole('heading', { name: 'The old app’s own page' })).toBeVisible();
+	expect(page.url()).toBe('http://birdnetpi.local/');
 });
 
 // A station the installer moved (Wrennie took over from the BirdNET-Pi on its computer as it was

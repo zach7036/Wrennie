@@ -68,6 +68,25 @@ async function pretendHealth(page: Page, change: Record<string, unknown>) {
 	);
 }
 
+test('Station: a disk the old app keeps nearly full is said calmly, and one running out is not', async ({ page }) => {
+	const GB = 1e9;
+	const disk = { total_bytes: 62 * GB, free_bytes: 3.1 * GB, used_percent: 95, min_free_bytes: 4.2 * GB, low: true, when_full: 'stop' };
+	const storage = page.getByRole('button', { name: /^Storage/ });
+	await pretendHealth(page, { disk: { ...disk, theirs: true } });
+	await page.goto('/station');
+	await settled(page);
+	await expect(storage).toContainText('95% used');
+	await expect(storage).toContainText('3.1 GB free, which is normal while BirdNET-Pi runs the station');
+	await expect(storage).not.toContainText('Short of room');
+	await fitsAndReads(page, 'on Station, with the disk nearly full');
+
+	await page.unroute('**/api/v2/health');
+	await pretendHealth(page, { disk: { ...disk, theirs: false } });
+	await page.reload();
+	await settled(page);
+	await expect(storage).toContainText('Short of room');
+});
+
 test('Station: pausing listening and starting it again', async ({ page }) => {
 	await page.goto('/station');
 	await settled(page);

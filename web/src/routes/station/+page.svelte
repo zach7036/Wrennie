@@ -592,14 +592,16 @@
 		const used = h.disk.used_percent;
 		// Short of the room the station keeps free: new recordings wait (or old ones are thinned).
 		const low = h.disk.low;
+		// (The old app runs the station, and keeps the disk nearly full on purpose: nothing is wrong.)
+		const theirs = low && h.disk.theirs;
 		const keeping = engine?.recordings?.keeping ?? !(low && h.disk.when_full === 'stop');
 		out.push({
 			key: 'storage',
 			icon: 'storage',
 			title: 'Storage',
-			state: low ? 'Short of room' : `${Math.round(used)}% used`,
-			note: `${bytes(h.disk.free_bytes)} free`,
-			tone: low ? 'problem' : used >= 90 ? 'look' : 'ok',
+			state: low && !theirs ? 'Short of room' : `${Math.round(used)}% used`,
+			note: theirs ? `${bytes(h.disk.free_bytes)} free, which is normal while ${old} runs the station` : `${bytes(h.disk.free_bytes)} free`,
+			tone: theirs ? 'ok' : low ? 'problem' : used >= 90 ? 'look' : 'ok',
 			bar: used,
 			facts: [
 				{ k: 'Free space', v: bytes(h.disk.free_bytes) },
@@ -670,7 +672,7 @@
 								: sw.check
 									? 'Checks every night'
 									: 'Not checking',
-			note: !sw ? 'The version running here' : `Wrennie ${version}${latest?.checked_utc_ms ? ` · checked ${whenWord(latest.checked_utc_ms).replace(/^on /, '')}` : ''}`,
+			note: !sw ? 'The version running here' : `Running ${version}${latest?.checked_utc_ms ? ` · last update check ${whenWord(latest.checked_utc_ms).replace(/^on /, '')}` : ''}`,
 			// A look that didn't work is said here, and is something to see to only once the looks
 			// have failed for a week: one night without the internet isn't.
 			tone: stumbled || (latest?.error && !latest.available && lookFailing(latest.failing_since_utc_ms)) ? 'look' : 'ok',

@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import Depends, Request
 
-from .. import jobs, picture, weather
+from .. import jobs, picture, switch, weather
 from ..auth import ANONYMOUS, Identity, Throttle
 from ..config import SettingsStore
 from ..engine import LiveSource
@@ -70,6 +70,12 @@ class AppContext:
     def forget_sessions(self) -> None:
         """A session ended or an account changed: look everyone up afresh."""
         self.sessions.clear()
+
+    def theirs(self) -> bool:
+        """Whether the BirdNET-Pi on this computer runs the station: it is there, and Wrennie hasn't
+        taken its place (or has given it back)."""
+        last = switch.last(self.data.root)
+        return self.beside.found and not (last and last.get("switched"))
 
     # -- time and place ----------------------------------------------------------------
 

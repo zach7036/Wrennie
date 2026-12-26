@@ -274,7 +274,8 @@ sudo tailscale serve --bg 8390
 ```
 
 Wrennie is then at `https://<station>.<your-tailnet>.ts.net`, with a real certificate, at home and
-away, and nowhere else.
+away, and nowhere else. That address is Wrennie's only: after going back to BirdNET-Pi it still
+opens Wrennie, and BirdNET-Pi is at `http://<station>.local/` on your home network.
 
 ## Updating
 
