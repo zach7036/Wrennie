@@ -1,16 +1,12 @@
 """Pages that grew to cover what BirdNET-Pi's did: the Birds page over a stretch of time, a visit's
-detections in the Journal, the eBird checklist's details, and the field guides a bird's page links to."""
+detections in the Journal, and the field guides a bird's page links to."""
 
 from __future__ import annotations
-
-import csv
-import io
 
 from tests.conftest import signed_in
 from tests.test_notify import NOW, TODAY, TZ, Station, at, day
 from wrennie import guides
 from wrennie.api import create_app
-from wrennie.export import COMMENT, EBIRD_COLUMNS
 from wrennie.settings import Appearance
 from wrennie.store import queries as q
 
@@ -97,61 +93,6 @@ def test_a_visit_opens_to_its_detections(tmp_path):
     viewer = signed_in(app, s.data, "viewer")
     listed = viewer.get("/api/v2/events", params={**visit, "counted": True}).json()["items"]
     assert [e["id"] for e in listed] == [third, first]
-
-
-# -- the eBird checklist's details ---------------------------------------------------------------------
-
-
-def test_an_ebird_checklist_says_what_its_maker_chose(tmp_path):
-    s = Station(tmp_path)
-    s.heard(*JAY, at(day(-1), "16:05"), status="verified")
-    s.heard(*CARDINAL, at(TODAY, "07:10"), status="verified")
-    s.heard(*JAY, at(TODAY, "07:20"), status="verified")
-    s.heard(*JAY, at(TODAY, "07:40"), status="verified")  # the same bird in the same hour: one line
-    s.heard(*OWL, at(TODAY, "02:00"))  # nobody confirmed it: never on a checklist
-    app = create_app(s.data, clock=lambda: NOW, run_jobs=False)
-    member, viewer = signed_in(app, s.data, "member"), signed_in(app, s.data, "viewer")
-
-    plain = member.get("/api/v2/export/ebird").json()
-    assert plain["columns"] == list(EBIRD_COLUMNS) and len(EBIRD_COLUMNS) == 19
-    assert (plain["lines"], plain["checklists"], plain["birds"]) == (3, 2, 2)
-    assert (plain["first_date"], plain["last_date"]) == (day(-1), TODAY)
-    row = dict(zip(plain["columns"], plain["rows"][0], strict=True))
-    assert (row["Common name"], row["Start time"], row["Location name"]) == ("Blue Jay", "16:00", "Oak Hill")
-    assert (row["Protocol"], row["Observers"], row["Minutes"]) == ("Stationary", "1", "60")
-    assert (row["State or province"], row["Country"], row["Checklist comments"]) == ("", "", COMMENT)
-
-    chosen = {
-        "location": "  Oak   Hill, the yard ",
-        "state": "mo",
-        "country": "us",
-        "protocol": "incidental",
-        "observers": 2,
-        "comments": "Feeder\n microphone.",
-        "from": TODAY,
-        "to": TODAY,
-    }
-    detailed = member.get("/api/v2/export/ebird", params=chosen).json()
-    assert (detailed["lines"], detailed["checklists"], detailed["first_date"]) == (2, 1, TODAY)
-    row = dict(zip(detailed["columns"], detailed["rows"][0], strict=True))
-    assert (row["Location name"], row["State or province"], row["Country"]) == (
-        "Oak Hill, the yard",
-        "MO",
-        "US",
-    )
-    # No claim about how long, for a checklist that isn't a count; and a station doesn't travel.
-    assert (row["Protocol"], row["Observers"], row["Minutes"], row["Miles"]) == ("Incidental", "2", "", "")
-    assert row["Checklist comments"] == f"Feeder microphone. {COMMENT}"
-
-    # The file holds the same lines, and a name with a comma in it stays one field.
-    got = member.get("/api/v2/export/ebird.csv", params=chosen)
-    assert got.headers["content-type"].startswith("text/csv")
-    assert list(csv.reader(io.StringIO(got.text))) == detailed["rows"]
-
-    for wrong in ({"country": "USA"}, {"state": "Missouri"}, {"observers": 0}, {"protocol": "traveling"}):
-        assert member.get("/api/v2/export/ebird", params=wrong).status_code == 422, wrong
-        assert member.get("/api/v2/export/ebird.csv", params=wrong).status_code == 422, wrong
-    assert viewer.get("/api/v2/export/ebird").status_code == 403
 
 
 # -- field guides ------------------------------------------------------------------------------------

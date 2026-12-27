@@ -210,7 +210,7 @@ def run(
     if not any(counts.values()):
         return ""
     if unreachable >= 2 and not counts["ok"]:
-        return "Wikipedia couldn’t be reached for the birds’ descriptions; trying again later"
+        return "Couldn’t reach Wikipedia for the birds’ descriptions. Trying again later"
     parts = []
     if counts["ok"]:
         parts.append(f"{counts['ok']} birds’ descriptions fetched")

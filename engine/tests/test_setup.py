@@ -256,7 +256,7 @@ def test_a_station_without_birdnet_waits_and_says_why(fresh, monkeypatch):
     body = json.loads(status[0])
     assert (
         body["waiting"] == "model"
-        and "hasn't been downloaded yet, so no birds can be named" in body["message"]
+        and "hasn't been downloaded yet, so birds can't be identified" in body["message"]
     )
     assert listener.engine is None and listener.live_sources() == []
     con.close()

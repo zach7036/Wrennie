@@ -23,12 +23,12 @@
 
 <AuthShell
 	title="Forgot your password?"
-	lede="You set a new one on the station itself. Wrennie can’t email you a link: {station || 'your station'} keeps its accounts to itself and sends nothing out."
+	lede="You can set a new password on the station itself. Wrennie can’t email you a link, because accounts are stored only on {station || 'your station'}."
 	promise={false}
 >
 	<section aria-labelledby="mine">
 		<h2 id="mine">If this is your station</h2>
-		<p class="who">You installed Wrennie, or you can get to the computer it runs on (the Raspberry Pi, for most).</p>
+		<p class="who">You installed Wrennie, or you can use the computer it runs on (usually a Raspberry Pi).</p>
 		<ol>
 			<li>
 				<b>Connect to that computer</b>, the way you did to install Wrennie: over SSH from another computer, or with a keyboard and a
@@ -40,10 +40,10 @@
 					<code>{COMMAND}</code>
 					<button class="btn btn-quiet sm" type="button" onclick={copy}><Icon name={copied ? 'check' : 'share'} size={14} />{copied ? 'Copied' : 'Copy'}</button>
 				</span>
-				<span class="said" role="status">{copied === false ? 'It couldn’t be copied here. Type it as it is shown.' : ''}</span>
+				<span class="said" role="status">{copied === false ? 'It couldn’t be copied. Type it exactly as shown.' : ''}</span>
 				It asks for the new password twice: eight characters or more. Nothing shows while you type it, which is as it should be.
 			</li>
-			<li><b>Come back here and sign in</b> with the new password. Anywhere you were still signed in, you are signed out.</li>
+			<li><b>Come back here and sign in</b> with the new password. You’ll be signed out everywhere else.</li>
 		</ol>
 		<p class="more">
 			Not sure of the name you sign in with? <span class="code">sudo wrennie user list</span> shows everyone who can sign in to this
@@ -54,8 +54,8 @@
 	<section aria-labelledby="theirs">
 		<h2 id="theirs">If someone else runs it</h2>
 		<p>
-			Ask them to sign in, open <b>Settings → People &amp; sharing</b> and press <b>New password</b> beside your name. They tell you what
-			they set, and once you are in you can change it to one of your own under <b>Settings → Your account</b>.
+			Ask them to sign in, open <b>Settings → People &amp; sharing</b> and press <b>New password</b> beside your name. Once they’ve told you the
+			new password, sign in with it and choose your own under <b>Settings → Your account</b>.
 		</p>
 	</section>
 

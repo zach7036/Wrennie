@@ -143,7 +143,7 @@
 	title="Year & records"
 	description={y
 		? `${y.year}${y.current ? ' so far' : ''}: ${plural(y.species, 'species', 'species')} on ${plural(y.listening_days, 'day')} of listening, ${number(y.new_species)} of them new to your list.`
-		: 'How the list grew, and the birds and days that stood out.'}
+		: 'How your list grew, and the birds and days that stood out.'}
 >
 	{#if data && years.length > 1}
 		<span class="steps">
@@ -170,7 +170,7 @@
 {:else if !y}
 	<p class="card say-so">
 		Nothing was heard in {data.year}.
-		{#if years.length}The station has heard birds in {years.map(String).join(', ')}.{:else}A year shows here once the station has heard a bird in it.{/if}
+		{#if years.length}The station has heard birds in {years.map(String).join(', ')}.{:else}A year appears here once the station has heard a bird in it.{/if}
 	</p>
 {:else}
 	<div class="flow">

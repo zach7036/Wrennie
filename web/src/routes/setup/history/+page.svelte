@@ -16,8 +16,8 @@
 	step={4}
 	title={moved ? `Everything from ${old} is here` : `Coming from ${old}?`}
 	lead={moved
-		? `What it heard, its recordings and how it was set up came over when the station moved to Wrennie: there is nothing to bring in. Doing any of it again below adds only what’s new, and nothing of ${old}’s is changed.`
-		: `Wrennie can bring in everything your ${old} heard, with your reviews, favorites and notes, so Insights start with years of birds instead of none; its settings, so the station is set up the way you had it; and its recordings. All of it is optional, and your ${old} keeps running untouched.`}
+		? `Its history, recordings and settings already came over when the station moved to Wrennie, so there’s nothing you need to do here. If you bring anything over again, only what’s new is added. Nothing in ${old} is changed.`
+		: `Wrennie can bring over your history from ${old}, including your reviews, favorites and notes, along with its settings and recordings. This is optional, and nothing in ${old} is changed.`}
 >
 	<ComingOver level={2} ondone={() => (brought = true)} onsettings={() => (brought = true)} />
 	{#snippet actions()}

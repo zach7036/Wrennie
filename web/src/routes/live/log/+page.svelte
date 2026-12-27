@@ -120,23 +120,23 @@
 	/** Whether a detection counted, and why, in a few words. */
 	function verdict(e: BirdEvent): { counted: boolean; why: string } {
 		const f = e.flags;
-		if (e.status === 'verified') return { counted: true, why: 'A person listened and said yes' };
-		if (f.includes('counted_already')) return { counted: false, why: 'A person named the bird; its own detection counts already' };
-		if (e.status === 'rejected') return { counted: false, why: 'A person listened and said no' };
+		if (e.status === 'verified') return { counted: true, why: 'Someone listened and said yes' };
+		if (f.includes('counted_already')) return { counted: false, why: 'Someone named the bird, which already has a detection that counts' };
+		if (e.status === 'rejected') return { counted: false, why: 'Someone listened and said no' };
 		if (e.status === 'confirmed') {
 			if (f.includes('birdnetpi_word')) return { counted: true, why: `${old} counted it` };
-			if (f.includes('established')) return { counted: true, why: 'Well known here: one clear detection is enough' };
+			if (f.includes('established')) return { counted: true, why: 'Heard here often, so one clear detection is enough' };
 			// (A line is explained by today's rules only where its own figures bear them out: an
 			// older one was judged by the rules of its day.)
-			if (rules && e.hits < rules.min_hits) return { counted: true, why: e.max_conf >= rules.single_hit_conf ? `Clear enough once (${fixed(rules.single_hit_conf, 2)} or more)` : 'Counted by the rules in force at the time' };
+			if (rules && e.hits < rules.min_hits) return { counted: true, why: e.max_conf >= rules.single_hit_conf ? `Clear enough once (${fixed(rules.single_hit_conf, 2)} or more)` : 'Counted under the settings at the time' };
 			return { counted: true, why: `Heard clearly in ${plural(e.hits, 'window')}` };
 		}
-		if (f.includes('doubted')) return { counted: false, why: 'This bird is left out here' };
-		if (f.includes('under_score')) return { counted: false, why: 'Under this bird’s own score to count from' };
-		if (f.includes('out_of_range')) return { counted: false, why: 'Set aside: unlikely here at this time of year' };
-		if (rules && e.hits < rules.min_hits && e.max_conf < rules.single_hit_conf) return { counted: false, why: `Heard in only ${plural(e.hits, 'window')}, and under ${fixed(rules.single_hit_conf, 2)}` };
-		if (f.includes('less_likely')) return { counted: false, why: 'Only possible here now, and new: waits for your yes' };
-		return { counted: false, why: 'Too faint or too brief to count by itself' };
+		if (f.includes('doubted')) return { counted: false, why: 'You said this bird isn’t counted here' };
+		if (f.includes('under_score')) return { counted: false, why: 'Below the minimum score set for this bird' };
+		if (f.includes('out_of_range')) return { counted: false, why: 'Set aside, because it’s unlikely here at this time of year' };
+		if (rules && e.hits < rules.min_hits && e.max_conf < rules.single_hit_conf) return { counted: false, why: `Heard in only ${plural(e.hits, 'window')}, with a score under ${fixed(rules.single_hit_conf, 2)}` };
+		if (f.includes('less_likely')) return { counted: false, why: 'New here and less likely right now, so it’s waiting for your approval' };
+		return { counted: false, why: 'Too short or too faint to count on its own' };
 	}
 
 	// A heading for each day, however the lines arrive.
@@ -164,11 +164,9 @@
 	<div>
 		<h1 class="page-title">Detection log</h1>
 		<p class="lede">
-			Everything the BirdNET model has heard, newest first, with its score and whether it counted.
-			{#if rules}
-				As the station is set now, a bird counts when it scores {fixed(rules.min_conf, 2)} or more. One it doesn’t know yet needs that in {windows(rules.min_hits)}, or {fixed(rules.single_hit_conf, 2)} once. Nothing
-				scoring under {fixed(rules.min_conf, 2)} is kept.
-			{/if}
+			Everything BirdNET has detected, newest first, with its score and whether it counted. {#if rules} With your current settings, a bird needs
+			a score of {fixed(rules.min_conf, 2)} or more to count. A bird that’s new to the station needs that score in {windows(rules.min_hits)}, or
+			{fixed(rules.single_hit_conf, 2)} once. Anything below {fixed(rules.min_conf, 2)} isn’t saved. {/if}
 		</p>
 	</div>
 </header>

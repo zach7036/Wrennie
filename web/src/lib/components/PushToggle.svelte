@@ -17,10 +17,10 @@
 				? 'This needs a secure (https) address, or your station’s address at home.'
 				: `A ${word} only shows them from a secure (https) address. Settings → Notifications has a way that works without one.`,
 		unsupported: 'This browser can’t show them. On an iPhone, add Wrennie to the Home Screen first, then open it from there.',
-		unavailable: 'The station can’t send these yet: it needs Wrennie’s “push” extra (the installer includes it).',
-		denied: 'This browser blocks them. Allow notifications for this page in its settings, then come back.'
+		unavailable: 'The station can’t send these yet. It needs Wrennie’s “push” extra, which the installer includes.',
+		denied: 'This browser is blocking notifications. Allow them for this page in its settings, then come back.'
 	};
-	const says = $derived(SAYS[popups.mode] ?? (word === 'computer' ? 'A pop-up when a bird is news, even with Wrennie closed, while your browser is running.' : 'A notification when a bird is news, even with Wrennie closed.'));
+	const says = $derived(SAYS[popups.mode] ?? (word === 'computer' ? 'A pop-up for new, returning and rare birds, even with Wrennie closed, as long as your browser is running.' : 'A notification for new, returning and rare birds, even with Wrennie closed.'));
 </script>
 
 <div class="push">

@@ -53,6 +53,17 @@ CONFIG_FIELDS = {
 }
 GAP_MINUTES = 30  # unless the target says otherwise
 MONITOR_MINUTES = 5
+# What a place can't be sent to without. (MQTT's password is up to its broker.) It is missing when a
+# backup without passwords was restored: the station then keeps only those that still fit.
+NEEDED = {
+    "phone": "push",
+    "email": "password",
+    "webhook": "url",
+    "apprise": "urls",
+    "birdweather": "token",
+    "monitor": "url",
+}
+SET_UP_AGAIN = "The station doesn’t have the password or address for this. Remove it, then add it again."
 _ADDRESS = re.compile(r"^[!-?A-~]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")  # (plain characters, one @)
 _HOST = re.compile(r"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$")
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -83,9 +94,16 @@ class Target:
     failing_since_utc_ms: int | None = None
     secret: dict = field(default_factory=dict, repr=False)
 
+    @property
+    def set_up(self) -> bool:
+        """Whether the station has what it takes to send there (see NEEDED)."""
+        need = NEEDED.get(self.kind)
+        return need is None or bool(self.secret.get(need))
+
     def public(self) -> dict:
         """For the app: everything but the secrets, which become ``<name>_set``."""
         out = {k: v for k, v in self.__dict__.items() if k != "secret"}
+        out["set_up"] = self.set_up
         for name in SECRET_FIELDS[self.kind]:
             out[f"{name}_set"] = bool(self.secret.get(name))
         return out
@@ -163,11 +181,11 @@ def _check_alerts(config: dict) -> None:
         if not isinstance(text, str):
             raise TargetRejected("A title or message should be text.")
         if len(text) > TEMPLATE_MAX[name]:
-            raise TargetRejected(f"That is too long: keep it under {TEMPLATE_MAX[name]} characters.")
+            raise TargetRejected(f"That’s too long. Keep it under {TEMPLATE_MAX[name]} characters.")
         if strangers := unknown(text):
             raise TargetRejected(
-                f"{{{strangers[0]}}} isn’t something a message can say. "
-                "Choose from the list, or write it without the braces."
+                f"{{{strangers[0]}}} isn’t one of the available placeholders. Choose one from the list, or remove the "
+                "braces."
             )
     gap = config.get("gap_minutes", GAP_MINUTES)
     if not isinstance(gap, int) or isinstance(gap, bool) or not 0 <= gap <= 1440:

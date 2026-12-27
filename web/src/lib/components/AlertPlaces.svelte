@@ -46,7 +46,6 @@
 	async function show(next: View | null) {
 		chosen = next;
 		problem = null;
-		if (next !== 'phone') phone = null;
 		await tick();
 		heading?.focus({ preventScroll: true });
 		heading?.scrollIntoView({ block: 'nearest' });
@@ -54,10 +53,10 @@
 
 	// -- the other kinds of place, for whoever knows what they are ---------------------------------
 	const KINDS: { kind: Form; title: string; text: string; icon: IconName }[] = [
-		{ kind: 'apprise', title: 'Another app or service', text: 'Telegram, Discord, Slack, Pushover and over 100 others, with an Apprise address.', icon: 'bell' },
-		{ kind: 'mqtt', title: 'Home Assistant', text: 'A “last bird” sensor that sets itself up, over MQTT.', icon: 'home' },
+		{ kind: 'apprise', title: 'Another app or service', text: 'Telegram, Discord, Slack, Pushover and over 100 others, through Apprise.', icon: 'bell' },
+		{ kind: 'mqtt', title: 'Home Assistant', text: 'Adds a “last bird” sensor automatically, using MQTT.', icon: 'home' },
 		{ kind: 'birdweather', title: 'BirdWeather', text: 'Share your birds and their recordings on BirdWeather’s map.', icon: 'globe' },
-		{ kind: 'webhook', title: 'Webhook', text: 'A signed message to a web address of your own, for automations.', icon: 'link' },
+		{ kind: 'webhook', title: 'Webhook', text: 'Sends a signed message to a web address you choose, for automations.', icon: 'link' },
 		{ kind: 'monitor', title: 'Uptime monitor', text: 'Lets a monitoring service warn you if the station stops listening.', icon: 'now' }
 	];
 	const kindOf = (kind: string) => KINDS.find((k) => k.kind === kind);
@@ -74,6 +73,12 @@
 		return n === 1 ? name : `${name} ${n}`;
 	}
 	const nameOf = (t: NotifyTarget) => placeName(t, listing?.devices ?? 0, popups);
+	/** Which phones or addresses there are already, for the choice that adds another. */
+	function have(kind: 'phone' | 'email'): string | null {
+		const those = targets.filter((t) => t.kind === kind);
+		if (those.length === 1) return those[0].enabled ? those[0].name : `${those[0].name} (turned off)`;
+		return those.length ? `${those.length} ${kind === 'phone' ? 'phones' : 'addresses'}` : null;
+	}
 
 	const blank = () => ({ name: '', url: '', urls: '', host: '', port: 1883, username: '', password: '', topic: '', tls: false, discovery: true, token: '', every_minutes: 5 });
 	let fields = $state(blank());
@@ -161,7 +166,8 @@
 			phoneNote = e instanceof Error ? e.message : String(e);
 		}
 	}
-	// The phone gives the station its answer by itself (the /phone page): this one looks how that goes.
+	// The phone gives the station its answer by itself (the /phone page): this one looks how that goes,
+	// also while something else is on the card.
 	$effect(() => {
 		if (!phone) return;
 		const { code } = phone;
@@ -173,7 +179,7 @@
 			if (over) return;
 			if (now) phoneIs = now;
 			if (now?.state === 'done') return void untrack(() => connected(now.target_id!));
-			if (now?.state !== 'gone') timer = setTimeout(look, 2000);
+			if (now?.state !== 'gone') timer = setTimeout(look, view === 'phone' ? 2000 : 5000);
 		};
 		const back = () => document.visibilityState === 'visible' && void look();
 		document.addEventListener('visibilitychange', back);
@@ -186,10 +192,11 @@
 	});
 	async function connected(id: number) {
 		await act(async () => {});
-		tested = { ...tested, [id]: { ok: true, message: 'Connected. A test alert should show on your phone within a few seconds.' } };
 		onadded(id);
-		await show(null);
+		if (view === 'phone') return void (await show('phone')); // (it says so in the steps' place, until it is put away)
+		tested = { ...tested, [id]: { ok: true, message: 'Connected. A test alert should show on your phone within a few seconds.' } };
 	}
+	const joined = $derived(phoneIs.state === 'done' ? (targets.find((t) => t.id === phoneIs.target_id) ?? null) : null);
 
 	// -- email -----------------------------------------------------------------------------------------
 	const noMail = () => ({ from: '', to: '', elsewhere: false, password: '' });
@@ -236,6 +243,7 @@
 	function stateLine(t: NotifyTarget): { tone: 'ok' | 'warn' | 'quiet'; text: string } {
 		const now = Date.now();
 		if (!t.enabled) return { tone: 'quiet', text: 'Turned off' };
+		if (t.set_up === false) return { tone: 'warn', text: 'The station doesn’t have the password or address for this. Remove it, then add it again.' };
 		if (tested[t.id]?.ok === false) return { tone: 'warn', text: 'The test didn’t go' }; // (why is said right below)
 		if (t.paused_until_utc_ms && t.paused_until_utc_ms > now && t.paused_until_utc_ms - now <= 5 * 60_000)
 			return { tone: 'warn', text: `Trying again at ${time(t.paused_until_utc_ms, station.tz)}: ${t.last_error ?? ''}` };
@@ -252,18 +260,19 @@
 		email: 'Alerts by email',
 		more: 'Something else'
 	};
-	const title = $derived(TITLES[view] ?? form?.title ?? (targets.length ? 'Add another' : 'Where should alerts go?'));
+	const title = $derived(view === 'phone' && joined ? 'Your phone is connected' : TITLES[view] ?? form?.title ?? (targets.length ? 'Add another' : 'Where should alerts go?'));
 </script>
 
-{#snippet tile(icon: IconName, name: string, hint: string, button: string, press: () => void, how: { quiet?: boolean; off?: boolean; done?: boolean; note?: string | null } = {})}
+{#snippet tile(icon: IconName, name: string, hint: string, button: string, press: () => void, how: { quiet?: boolean; off?: boolean; done?: boolean; have?: string | null; note?: string | null } = {})}
 	<div class="tile">
 		<span class="icon-tile"><Icon name={icon} size={23} /></span>
 		<div class="tile-text">
 			<h3>{name}</h3>
 			<p class="hint">{hint}</p>
 			{#if how.done}
-				<span class="is-on"><Icon name="check" size={16} weight={2.2} />On</span>
+				<span class="is-on"><Icon name="check" size={16} weight={2.2} />On in this browser</span>
 			{:else}
+				{#if how.have}<span class="is-on have"><Icon name="check" size={16} weight={2.2} /><span>{how.have}</span></span>{/if}
 				<button class="btn {how.quiet ? 'btn-line' : 'btn-ink'}" type="button" onclick={press} disabled={how.off} aria-label="{button}: {name}">{button}</button>
 			{/if}
 			{#if how.note}<p class="hint note" role="status">{how.note}</p>{/if}
@@ -295,9 +304,9 @@
 	{#if madeKey}
 		<div class="part">
 			<div class="made">
-				<span class="made-title">The webhook’s signing key: copy it now, it won’t be shown again.</span>
+				<span class="made-title">This is the webhook’s signing key. Copy it now, because it won’t be shown again.</span>
 				<code>{madeKey}</code>
-				<span class="hint">Each message carries X-Wrennie-Signature: sha256 of “timestamp.body” with this key, so your end can check it came from here.</span>
+				<span class="hint">Each message has a header called X-Wrennie-Signature: sha256 of “timestamp.body” made with this key. Use it to check that a message really came from your station.</span>
 				<div class="row-actions"><button class="btn btn-line sm" type="button" onclick={() => (madeKey = null)}>Done</button></div>
 			</div>
 		</div>
@@ -311,15 +320,29 @@
 				{@render tile(
 					word === 'computer' ? 'screen' : 'phone',
 					`This ${word}`,
-					POPUP_HINTS[popups.mode] ?? (word === 'computer' ? 'A pop-up on this screen while your browser is running.' : 'A notification from Wrennie itself.'),
+					POPUP_HINTS[popups.mode] ?? (word === 'computer' ? 'A pop-up on this screen while this browser is running. To use another browser, open Wrennie in it.' : 'A notification from Wrennie itself.'),
 					popups.mode === 'busy' ? 'Waiting…' : 'Turn on',
 					popupsOn,
 					{ off: popups.mode !== 'off', done: popups.mode === 'on', note: popups.note }
 				)}
 			{/if}
-			{@render tile('phone', word === 'computer' ? 'My phone' : direct ? 'Another phone' : `This ${word}`, available('phone') ? 'iPhone or Android. No app to install.' : 'Not installed on this station yet.', 'Set up', startPhone, { off: !available('phone'), note: phoneNote })}
-			{@render tile('mail', 'Email', 'You need a Gmail account for this.', 'Set up', () => show('email'))}
+			{@render tile('phone', word === 'computer' ? 'My phone' : direct ? 'Another phone' : have('phone') ? 'Phones' : `This ${word}`, available('phone') ? 'iPhone or Android. No app to install.' : 'Not installed on this station yet.', have('phone') ? 'Add another' : 'Set up', startPhone, { off: !available('phone'), have: have('phone'), note: phoneNote })}
+			{@render tile('mail', 'Email', 'You need a Gmail account for this.', have('email') ? 'Add another' : 'Set up', () => show('email'), { have: have('email') })}
 			{@render tile('more', 'Something else', 'Telegram, Discord, Home Assistant and over 100 others.', 'See the list', () => show('more'), { quiet: true })}
+		</div>
+	{:else if view === 'phone' && joined}
+		{@const it = joined}
+		<div class="part joined">
+			<span class="tick"><Icon name="check" size={30} weight={2.4} /></span>
+			<div>
+				<p class="lead">Alerts now come to <b>{it.name}</b>.</p>
+				<p>Your station just sent it a test, which should show on your phone within a few seconds.</p>
+			</div>
+		</div>
+		{#if tested[it.id]}<p class="probe inset" class:ok={tested[it.id].ok} role="status">{tested[it.id].message}</p>{/if}
+		<div class="foot end">
+			<button class="btn btn-line" type="button" onclick={() => test(it)} disabled={testing === it.id}>{testing === it.id ? 'Sending…' : 'Send another test'}</button>
+			<button class="btn btn-ink" type="button" onclick={() => show(null)}>Done</button>
 		</div>
 	{:else if view === 'phone' && phoneUrl}
 		<ol class="steps">
@@ -330,7 +353,7 @@
 						<div>
 							<p>A page opens on your phone. Follow the steps there. It takes about a minute, and there’s no app to install.</p>
 							<p class="hint">Your phone has to be on your home Wi-Fi for this. Afterward, alerts reach you anywhere.</p>
-							<p class="hint">On an iPhone, you add an icon to your Home Screen first. Apple only allows alerts from there.</p>
+							<p class="hint">On an iPhone, you add an icon to your Home Screen. Then you open that icon to turn alerts on.</p>
 						</div>
 					</div>
 				{:else}
@@ -346,6 +369,7 @@
 					<p role="status">
 						{#if phoneIs.state === 'gone'}<span class="wrong">This code can’t be used any more.</span>
 						{:else if phoneIs.state === 'failed'}<span class="wrong">{phoneIs.message}</span> You can try again on your phone.
+						{:else if phoneIs.state === 'done'}Your phone is connected.
 						{:else if phoneIs.state !== 'waiting'}Your phone answered. Sending it a test…
 						{:else if word === 'computer'}It shows when your phone is connected.
 						{:else}This page shows when your {word} is connected.{/if}
@@ -355,7 +379,7 @@
 			{/snippet}
 			{@render step(2, word === 'computer' ? 'Keep this page open' : 'Then come back here', wait)}
 		</ol>
-		<p class="foot hint">Alerts go from your station to your phone through Apple’s or Google’s own alert service, locked so that only your phone can read them.</p>
+		<p class="foot hint">Alerts travel from your station to your phone through Apple’s or Google’s own notification service. They’re encrypted, so only your phone can read them.</p>
 	{:else if view === 'email'}
 		<form onsubmit={addMail}>
 			<ol class="steps">
@@ -415,7 +439,7 @@
 						<span class="kind-text">
 							<span class="name">{k.title}</span>
 							<span class="hint">
-								{#if !available(k.kind)}Not installed on this station yet{:else if !ready}Set the station’s place first (Settings → Station){:else}{k.text}{/if}
+								{#if !available(k.kind)}Not installed on this station yet{:else if !ready}Set the station’s location first (Settings → Station){:else}{k.text}{/if}
 							</span>
 						</span>
 						<span class="set-up">Set up</span>
@@ -441,7 +465,7 @@
 				<label class="field">
 					<span class="label">Address</span>
 					<input bind:value={fields.url} type="url" spellcheck="false" placeholder="https://homeassistant.local:8123/api/webhook/…" required />
-					<span class="hint">Kept on the station and never shown again (a webhook’s address is often its password).</span>
+					<span class="hint">It’s kept on the station and never shown again, because a webhook’s address often works like a password.</span>
 				</label>
 			{:else if form.kind === 'mqtt'}
 				<div class="field-row">
@@ -461,12 +485,12 @@
 					<span class="label">The monitor’s address</span>
 					<input bind:value={fields.url} type="url" spellcheck="false" placeholder="https://uptime.example/api/push/…" required />
 					<span class="hint">
-						The “push” or “heartbeat” address your monitor (Uptime Kuma, healthchecks.io or the like) gives you. Kept on the station and never shown
-						again. The station calls it while it is listening, and stops when it isn’t.
+						The “push” or “heartbeat” address from your monitoring service, such as Uptime Kuma or healthchecks.io. The station contacts
+						it while it’s listening and stops when it isn’t. The address is kept on the station and never shown again.
 					</span>
 				</label>
 				<label class="field">
-					<span class="label">Tell it every</span>
+					<span class="label">Contact it every</span>
 					<select bind:value={fields.every_minutes}>
 						{#each MONITOR_MINUTES as m (m)}<option value={m}>{m === 1 ? 'minute' : `${m} minutes`}{m === 5 ? ' (usual)' : ''}</option>{/each}
 					</select>
@@ -475,11 +499,11 @@
 				<label class="field">
 					<span class="label">Station token</span>
 					<input bind:value={fields.token} spellcheck="false" autocomplete="off" required />
-					<span class="hint">From your station’s page on app.birdweather.com. Counted birds with a recording are shared, with the station’s place to about a kilometer.</span>
+					<span class="hint">You’ll find this on your station’s page at app.birdweather.com. Every counted bird with a recording is shared, along with the station’s location to within about a kilometer.</span>
 				</label>
 			{/if}
 			{#if form.kind !== 'birdweather' && form.kind !== 'monitor'}
-				<p class="hint">It starts with only what is news. Once it is added, choose how much it hears further down this page.</p>
+				<p class="hint">It starts with news only. Once it’s added, you can choose which alerts it gets further down this page.</p>
 			{/if}
 			{#if problem}<p class="wrong" role="alert">{problem}</p>{/if}
 			<div class="row-actions">
@@ -505,7 +529,7 @@
 								<button class="btn btn-line sm" type="button" onclick={() => (removing = null)}>Keep</button>
 								<button class="btn btn-danger sm" type="button" onclick={() => remove(t)}>Remove</button>
 							{:else}
-								<button class="btn btn-line sm" type="button" onclick={() => test(t)} disabled={testing === t.id || !t.enabled}>{testing === t.id ? 'Sending…' : 'Send a test'}</button>
+								<button class="btn btn-line sm" type="button" onclick={() => test(t)} disabled={testing === t.id || !t.enabled || t.set_up === false}>{testing === t.id ? 'Sending…' : 'Send a test'}</button>
 								<button class="btn btn-quiet sm" type="button" onclick={() => (removing = t.id)}>Remove</button>
 								<label class="press">
 									<input
@@ -526,7 +550,7 @@
 					{#if t.kind === 'monitor'}
 						{@const every = (t.config as AlertChoices).every_minutes ?? listing?.defaults.every_minutes ?? 5}
 						<div class="every">
-							<label for="{uid}-every-{t.id}">Tell it the station is listening every</label>
+							<label for="{uid}-every-{t.id}">Contact the monitor every</label>
 							<select
 								id="{uid}-every-{t.id}"
 								value={every}
@@ -537,7 +561,7 @@
 							>
 								{#each MONITOR_MINUTES as m (m)}<option value={m}>{m === 1 ? 'minute' : `${m} minutes`}</option>{/each}
 							</select>
-							<span class="hint">Nothing is sent while the station isn’t listening, or hears no sound from its microphone or stream: set the monitor to expect a call a little less often than this.</span>
+							<span class="hint">The station stops contacting the monitor when it isn’t listening or gets no sound. Set the monitor to expect a signal slightly less often than this, so it doesn’t warn you by mistake.</span>
 						</div>
 					{/if}
 				</li>
@@ -655,6 +679,50 @@
 		color: var(--moss-ink);
 		font-size: 14.5px;
 		font-weight: 650;
+	}
+
+	.is-on.have {
+		height: auto;
+		max-width: 100%;
+		margin: auto 0 10px;
+	}
+	.is-on.have span {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	.is-on.have + .btn {
+		margin-top: 0;
+	}
+
+	/* A phone that has just been connected. */
+	.joined {
+		display: flex;
+		align-items: center;
+		gap: 20px;
+		padding-top: 24px;
+		padding-bottom: 24px;
+	}
+	.tick {
+		display: grid;
+		flex: none;
+		place-items: center;
+		width: 64px;
+		height: 64px;
+		border-radius: 50%;
+		background: var(--moss-soft);
+		color: var(--moss-ink);
+	}
+	.joined p {
+		font-size: 15px;
+		line-height: 1.5;
+		color: var(--ink-2);
+	}
+	.joined .lead {
+		font-size: 18px;
+		color: var(--ink);
+	}
+	.probe.inset {
+		margin: 0 24px 18px;
 	}
 
 	/* Steps, one after another. */

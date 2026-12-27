@@ -9,8 +9,8 @@
 
 {#if on}
 	<p class="move-note">
-		<i aria-hidden="true"></i>Moved to Wrennie on {shortDate(on)}{thisYear ? '' : `, ${on.slice(0, 4)}`}. A newer BirdNET model names the birds from there, so a change at
-		the line may be the model’s.
+		<i aria-hidden="true"></i>You moved to Wrennie on {shortDate(on)}{thisYear ? '' : `, ${on.slice(0, 4)}`}. A newer BirdNET model has named the
+		birds since then, which may explain a change at this line.
 	</p>
 {/if}
 

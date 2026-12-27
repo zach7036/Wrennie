@@ -46,7 +46,7 @@ test('Sound check: marking recordings by ear, one at a time, each answer taken b
 	await expect(page).toHaveURL(/\/station\/sound-check$/);
 	await settled(page);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sound check');
-	await expect(page.locator('.lede')).toContainText('It only labels for now: nothing is taken out of your counts.');
+	await expect(page.locator('.lede')).toContainText('These are only labels, so your counts don’t change.');
 	const card = marking(page);
 	const question = card.getByRole('heading', { level: 3 });
 	const marked = card.locator('.n-of');
@@ -57,7 +57,7 @@ test('Sound check: marking recordings by ear, one at a time, each answer taken b
 	await expect(card).not.toContainText(/The check|might not be/i);
 	await expect(card.getByRole('group', { name: 'What it is' }).getByRole('button')).toHaveText([/^Yes, I hear it/, /^No, another bird/, /^No bird at all/, /^Can’t tell/]);
 	await expect(question).toHaveText(/^Do you hear an? .+\?$/);
-	await expect(card.locator('.still')).toHaveText('Other birds or noises in it too? Still yes.');
+	await expect(card.locator('.still')).toHaveText('Answer yes even if you also hear other birds or noises.');
 	// On an ordinary laptop the recording and its answers show whole on opening.
 	if (!isMobile) {
 		await page.setViewportSize({ width: 1536, height: 734 });
@@ -68,12 +68,12 @@ test('Sound check: marking recordings by ear, one at a time, each answer taken b
 
 	// No bird at all: said, what the check had thought is told, and another is played. Undo brings it back.
 	await card.getByRole('button', { name: /^No bird at all/ }).click();
-	await expect(card.locator('.done')).toContainText(first.check?.label ? 'No bird at all. The check found it too' : 'No bird at all. The check had missed it. It learns from that.');
+	await expect(card.locator('.done')).toContainText(first.check?.label ? 'No bird at all. The check got this one right' : 'No bird at all. The check missed this one. It will learn from your answer.');
 	await expect(marked).toHaveText(`${n + 1} of 150 marked`);
 	const second = (await get(page, '/api/v2/sound-check/next')).item;
 	expect(second.id).not.toBe(first.id);
 	await expect(question).toContainText(second.common_name);
-	const does = page.getByRole('region', { name: 'How the labels do on what you’ve marked' });
+	const does = page.getByRole('region', { name: 'How well the labels match your answers' });
 	await expect(does.locator('.fig').first()).toContainText('of 1');
 	await expect(does.getByRole('link', { name: 'Download the results' })).toHaveAttribute('href', '/api/v2/sound-check/results.csv');
 	await fitsAndReads(page, 'with a recording marked');
@@ -125,7 +125,7 @@ test('Sound check: its labels on Recordings and on a detection’s page, which s
 	await expect(rows.first()).toContainText(`Sounds like ${listed.items[0].might_not.sounds_like}`);
 	// What the label means is said where they are listed, and only there.
 	const means = page.locator('.labels-say');
-	await expect(means).toContainText('If you do hear the bird in one, open it and say yes: Wrennie learns from that too.');
+	await expect(means).toContainText('If you hear the bird in one, open it and say yes. Wrennie learns from that too.');
 	await expect(means.getByRole('link', { name: 'How the labels learn' })).toHaveAttribute('href', '/station/sound-check#learn');
 	await fitsAndReads(page, 'with the labelled recordings listed');
 	await page.getByRole('button', { name: 'Counted', exact: true }).click();
@@ -139,20 +139,20 @@ test('Sound check: its labels on Recordings and on a detection’s page, which s
 	await expect(doubt.getByRole('heading')).toHaveText('Why it might not be a bird');
 	await expect(doubt).toContainText(`BirdNET is surer of ${one.might_not.sounds_like} than of the bird`);
 	await expect(doubt).toContainText('If you do hear the bird, say yes. Wrennie learns from it.');
-	await expect(doubt).toContainText('It’s only a label: your counts stay the same.');
+	await expect(doubt).toContainText('This is only a label. Your counts stay the same.');
 	if (one.status === 'confirmed') await expect(page.locator('.head').getByText('Counted')).toBeVisible();
 	await fitsAndReads(page, 'on a detection that might not be a bird');
 	// Its owner's word ends the doubt, and Undo brings it back.
 	await page.getByRole('button', { name: 'No bird at all', exact: true }).click();
 	const answered = page.locator('section.ask');
 	await expect(answered).toContainText('You heard no bird at all');
-	await expect(answered).toContainText('It’s left out of every count.');
+	await expect(answered).toContainText('It isn’t counted.');
 	await expect(doubt).toHaveCount(0);
 	await answered.getByRole('button', { name: 'Undo' }).click();
 	await expect(doubt).toBeVisible();
 	// So does a yes, which says what it is good for.
 	await page.getByRole('button', { name: 'Yes, I hear it', exact: true }).click();
-	await expect(answered).toContainText('Confirmed, so it counts. The “Might not be a bird” label is gone, and Wrennie compares others with this one.');
+	await expect(answered).toContainText('Confirmed, so it counts. The “Might not be a bird” label is gone, and Wrennie will learn from your answer.');
 	await expect(doubt).toHaveCount(0);
 	await answered.getByRole('button', { name: 'Undo' }).click();
 	await expect(doubt).toBeVisible();
@@ -180,9 +180,9 @@ test('Why a label is there: what it sounds like, and that a yes teaches as much 
 	await page.goto(`/detections/${one.id}`);
 	await settled(page);
 	const doubt = page.locator('.doubt');
-	await expect(doubt).toContainText('It sounds more like recordings marked “No bird at all” than like ones marked “Yes”.');
+	await expect(doubt).toContainText('This sounds more like recordings marked “No bird at all” than ones marked “Yes”.');
 	await expect(doubt.getByRole('link', { name: /^The closest one: / })).toHaveAttribute('href', `/detections/${like.id}`);
-	await expect(doubt).toContainText(`No ${one.common_name} has a “Yes” yet, so there’s no real one to compare it with. If you hear one here, say yes. Wrennie learns from it.`);
+	await expect(doubt).toContainText(`No ${one.common_name} has been marked “Yes” yet, so there’s no real one to compare it with. If you hear one here, say yes. Wrennie learns from it.`);
 	await fitsAndReads(page, 'on a detection like ones marked no bird at all');
 	real = 3;
 	await page.reload();
@@ -200,7 +200,7 @@ test('Why a label is there: what it sounds like, and that a yes teaches as much 
 	const learn = page.getByRole('region', { name: 'How the labels learn' });
 	await expect(learn.locator('.kind')).toHaveText([/Yes, I hear it\s*teaches what real birds sound like here\./, /No bird at all\s*teaches what your wind, gate or dog sounds like\./]);
 	await expect(learn).toContainText('That’s why a yes matters as much as a no.');
-	await expect(learn).toContainText('Only the labels learn: BirdNET, and what it detects, stay the same.');
+	await expect(learn).toContainText('This only improves the labels. It doesn’t change BirdNET or what it detects.');
 	await expect(learn).not.toContainText('It starts at');
 	await expect(learn.getByRole('listitem')).toHaveCount(1);
 	await expect(learn.getByRole('listitem')).toContainText('“No bird at all” 7 times');
@@ -210,7 +210,7 @@ test('Why a label is there: what it sounds like, and that a yes teaches as much 
 	learning = false;
 	await page.reload();
 	await settled(page);
-	await expect(learn).toContainText('It starts at 5 of each: you have 3 with a bird and 2 without.');
+	await expect(learn).toContainText('It starts once you have 5 of each. So far, you have 3 with a bird and 2 without.');
 	await expect(learn.getByRole('listitem')).toHaveCount(0);
 });
 
@@ -222,7 +222,7 @@ test('Review: “No bird at all” drops a recording as a no does, and says so i
 	await settled(page);
 	const card = page.locator('section.ask');
 	const button = card.getByRole('button', { name: /^No bird at all/ });
-	await expect(button).toHaveAccessibleDescription('A dog, a gate, the wind: Wrennie learns the sound');
+	await expect(button).toHaveAccessibleDescription('A dog, a gate or the wind. Wrennie learns the sound');
 	await button.click();
 	await expect(page.locator('.done')).toBeVisible();
 	const answer = (await get(page, `/api/v2/reviews?species_id=${bird.species_id}`)).items[0];
@@ -276,7 +276,7 @@ test('Sound check: turning it on, a run, what went wrong, and turning it off aga
 	// Off: what it is, and that the first check is long. Nothing is downloaded for it.
 	const off = page.getByRole('region', { name: 'Two ways to tell a bird from a dog or a gate' });
 	await expect(off.getByRole('listitem')).toHaveCount(2);
-	await expect(off).toContainText('which can take hours. The station keeps listening.');
+	await expect(off).toContainText('can take hours. The station keeps listening while it runs.');
 	await expect(page.locator('main')).not.toContainText(/download|perch/i);
 	await fitsAndReads(page, 'with the sound check off');
 	const going = (name: string) => page.getByRole('region', { name });
@@ -289,8 +289,8 @@ test('Sound check: turning it on, a run, what went wrong, and turning it off aga
 	// The last check ended early: why, and a way to go on at once. What went wrong is no
 	// longer said once another check is on its way.
 	const now = Date.now();
-	Object.assign(state, { waiting: 120, checked: 40, error: 'The station’s memory card or disk was too busy for ten minutes to save more.' });
-	await expect(state_.getByRole('alert')).toHaveText('The last check stopped. The station’s memory card or disk was too busy for ten minutes to save more.', { timeout: 10_000 });
+	Object.assign(state, { waiting: 120, checked: 40, error: 'The station’s memory card or disk was too busy to save more.' });
+	await expect(state_.getByRole('alert')).toHaveText('The last check stopped. The station’s memory card or disk was too busy to save more.', { timeout: 10_000 });
 	await fitsAndReads(page, 'after a check that ended early');
 	await page.route('**/api/v2/sound-check/now', (route) => {
 		state.asked = true;

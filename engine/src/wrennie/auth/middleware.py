@@ -144,7 +144,7 @@ class AuthMiddleware:
             if identity.via_cookie:
                 offered = headers.get("x-csrf-token", "")
                 if not identity.csrf or not hmac.compare_digest(offered.encode(), identity.csrf.encode()):
-                    await _reply(send, 403, "This page is out of date: reload it and try again.")
+                    await _reply(send, 403, "This page is out of date. Reload it and try again.")
                     return
         refresh = (
             identity.via_cookie

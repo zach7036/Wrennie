@@ -60,7 +60,7 @@ def choose_photo(species_id: int, body: PhotoChoice, ctx: App, con: Db) -> dict:
     try:
         status = photos.choose(con, ctx.data, species_id, body.action, opener=ctx.photo_opener)
     except Exception as exc:
-        raise HTTPException(502, "Wikipedia couldn't be reached just now. Try again in a moment.") from exc
+        raise HTTPException(502, "Couldn't reach Wikipedia. Try again in a moment.") from exc
     after = con.execute("SELECT title FROM photos WHERE species_id = ?", (species_id,)).fetchone()
     sci = con.execute("SELECT sci_name FROM species WHERE id = ?", (species_id,)).fetchone()[0]
     return {

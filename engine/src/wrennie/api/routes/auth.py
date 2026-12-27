@@ -136,14 +136,12 @@ def setup(body: SetupIn, request: Request, response: Response, ctx: App, con: Db
     """Create the station's first account (an admin), with the station's setup code."""
     store = AuthStore(con)
     if store.has_users():
-        raise HTTPException(409, "This station is already set up: sign in instead.")
+        raise HTTPException(409, "This station is already set up. Sign in instead.")
     if (wait := ctx.throttle.wait("setup")) > 0:
         raise _too_many(wait)
     if not check_code(ctx.data.root, body.code):
         ctx.throttle.failed("setup")
-        raise HTTPException(
-            403, "That isn't this station's setup code. It's the one the installer ended with."
-        )
+        raise HTTPException(403, "That isn't this station's setup code. The installer showed it at the end.")
     now = ctx.clock()
     try:
         user_id = store.add_user(

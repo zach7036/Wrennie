@@ -211,14 +211,14 @@ def test_what_came_is_said_in_words(data, tmp_path, capsys):
     said = " ".join(lines)
     assert "4 detections of 2 birds came over, in " in said and ", with 1 answer you gave." in said
     assert (
-        "1 of its recordings plays in Wrennie, from where it is. BirdNET-Pi Enhanced no longer has the "
-        "recordings of the other 3 detections: they are here without their sound." in said
+        "1 recording plays in Wrennie, straight from BirdNET-Pi Enhanced’s folder. BirdNET-Pi Enhanced no "
+        "longer has the recordings of the other 3 detections, so they came over without sound." in said
     )
     assert (
-        "1 recording stays behind in BirdNET-Pi Enhanced’s folder: it has no detection to go with, or is "
-        "in a form the app can’t play." in said
+        "1 recording was left in BirdNET-Pi Enhanced’s folder, because it has no matching detection or the "
+        "app can’t play it." in said
     )
-    assert "What BirdNET-Pi Enhanced counted counts here: 4 visits of 2 kinds of birds." in said
+    assert "Birds that BirdNET-Pi Enhanced counted also count here: 4 visits of 2 kinds of birds." in said
     # Folded as the installer folds its own lines: none wider than a terminal, the rest set in.
     assert all(len(line) <= 100 for line in out.splitlines())
 
@@ -245,8 +245,8 @@ def test_in_words_says_only_what_there_is():
     assert in_words(full) == [
         "1,200 detections of 12 birds came over, in 1 minute 15 seconds, with 2 answers you gave, "
         "1 favorite, 3 notes, 1 recording you protected and the weather of 24 hours.",
-        "7 visits were here already, from the time before: nothing is there twice.",
-        "BirdNET-Pi no longer has the recording of 1 detection: it is here without its sound.",
+        "7 visits were already here, so nothing was added twice.",
+        "BirdNET-Pi no longer has the recording of 1 detection, so it came over without sound.",
         "Worth knowing.",
         "Worth putting right.",
     ]

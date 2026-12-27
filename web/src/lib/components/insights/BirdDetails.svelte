@@ -48,7 +48,7 @@
 		if (!w) return null;
 		if (w.basis === 'clock') {
 			const t = clockTime; // on the reader's own clock
-			return `Usually heard between ${t(w.early)} and ${t(w.late)}, most around ${t(w.middle)}.`;
+			return `Usually heard between ${t(w.early)} and ${t(w.late)}, most often around ${t(w.middle)}.`;
 		}
 		const rel = (m: number) => {
 			if (Math.abs(m) < 5) return 'sunrise';
@@ -57,7 +57,7 @@
 			const span = h ? `${h} h${mm ? ` ${mm} min` : ''}` : `${mm} min`;
 			return `${span} ${m < 0 ? 'before' : 'after'} sunrise`;
 		};
-		return `Usually heard from ${rel(w.early)} to ${rel(w.late)}; busiest around ${rel(w.middle)}.`;
+		return `Usually heard from ${rel(w.early)} to ${rel(w.late)}, most often around ${rel(w.middle)}.`;
 	});
 
 	/** "April 23": a day of the year, whichever year. */
@@ -66,8 +66,8 @@
 	const peak = $derived.by(() => {
 		const p = data?.peak;
 		if (!p || !p.available) return null;
-		if (p.even) return `Heard about as often all year round (on ${Math.round(p.share * 100)}% of days)`;
-		return `${dayOfYear(p.from)} to ${dayOfYear(p.to)}: heard on ${Math.round(p.share * 100)}% of days then, ${Math.round(p.year_share * 100)}% over the year`;
+		if (p.even) return `Heard about equally all year, on ${Math.round(p.share * 100)}% of days`;
+		return `${dayOfYear(p.from)} to ${dayOfYear(p.to)}: heard on ${Math.round(p.share * 100)}% of days then, compared with ${Math.round(p.year_share * 100)}% over the year`;
 	});
 
 	// How much of it there is: detections per listening day in each month, this year beside last.
@@ -84,7 +84,7 @@
 		const heardIn = cur.map((v, i) => ({ v: v ?? 0, i })).filter((m) => cur[m.i] !== null && m.i <= thisMonth && m.v > 0);
 		const loud = heardIn.length ? heardIn.reduce((a, b) => (b.v > a.v ? b : a)) : null;
 		const quiet = heardIn.length >= 3 ? heardIn.reduce((a, b) => (b.v < a.v ? b : a)) : null;
-		let against = hasPrev ? '' : 'Last year appears alongside once the station has a year of history.';
+		let against = hasPrev ? '' : 'Last year will show here too once the station has a year of history.';
 		if (hasPrev) {
 			let a = 0;
 			let b = 0;
@@ -96,7 +96,7 @@
 			});
 			if (a && b) {
 				const pct = Math.round((a / b - 1) * 100);
-				against = pct === 0 ? 'Right in line with last year so far.' : `This year is running ${Math.abs(pct)}% ${pct > 0 ? 'ahead of' : 'behind'} last year.`;
+				against = pct === 0 ? 'About the same as last year so far.' : `That’s ${Math.abs(pct)}% ${pct > 0 ? 'more' : 'fewer'} than last year so far.`;
 			}
 		}
 		return {
@@ -142,12 +142,12 @@
 				<p class="finding-line" id="peak">{peak}.</p>
 			{:else if !data.peak.available}
 				<p class="plain" id="peak">
-					Its peak weeks aren’t known yet. Named once the station has listened through most of a year ({data.peak.weeks} of {data.peak.needed} weeks so far).
+					Its peak weeks will show here once the station has listened for most of a year ({data.peak.weeks} of {data.peak.needed} weeks so far).
 				</p>
 			{/if}
 			{#if shares.length}
 				<LineChart series={shares} mark={shareMark} height={170} yMin={0} yMax={1} format={(v) => `${Math.round(v * 100)}%`} label="{name}, share of days heard by month" />
-				<p class="caption">The share of the days the station listened that it was heard on, month by month.</p>
+				<p class="caption">The percentage of days it was heard, by month. Only days the station was listening are included.</p>
 				{#if shareMark !== null}<MoveNote />{/if}
 			{/if}
 		{/if}
@@ -155,7 +155,7 @@
 
 	<section class="card pane" aria-labelledby="pt-months">
 		<div class="pane-head">
-			<h2 class="overline" id="pt-months">How much of it there is</h2>
+			<h2 class="overline" id="pt-months">How often it’s heard</h2>
 			{#if monthly.hasPrev}
 				<div class="key">
 					<span><i class="k-cur"></i>{monthly.years[0]}</span>
@@ -164,7 +164,7 @@
 			{/if}
 		</div>
 		{#if !monthly.enough}
-			<p class="plain">Not enough detections yet to chart through the year ({plural(monthly.yearTotal, 'detection')} this year).</p>
+			<p class="plain">Not enough detections yet to chart the year ({plural(monthly.yearTotal, 'detection')} this year).</p>
 		{:else if monthly.loud}
 			<p class="finding-line">
 				Loudest in <strong>{monthly.loud.month}</strong>{#if monthly.quiet}, quietest in <strong>{monthly.quiet.month}</strong>{/if}.
@@ -182,12 +182,12 @@
 			{#each monthly.bars as m, i (i)}<span>{m.label}</span>{/each}
 		</div>
 		<p class="caption">
-			Detections per listening day in each month{monthly.loud ? ` (${number(monthly.loud.a)} a day in ${monthly.loud.month})` : ''}. {monthly.against}
+			Average detections a day, by month{monthly.loud ? `, highest in ${monthly.loud.month} at ${number(monthly.loud.a)}` : ''}. {monthly.against}
 		</p>
 	</section>
 
 	<section class="card pane" aria-labelledby="pt-sure">
-		<h2 class="overline" id="pt-sure">How sure the IDs are</h2>
+		<h2 class="overline" id="pt-sure">How sure BirdNET was</h2>
 		{#if error}
 			<p class="plain">Couldn’t load this: {error}</p>
 		{:else if !data}
@@ -200,7 +200,7 @@
 				</p>
 			{/if}
 			<BarChart bars={confBars} height={90} showValues />
-			<p class="caption">Every detection of it, by the score BirdNET gave it.</p>
+			<p class="caption">All of its detections, grouped by BirdNET’s score.</p>
 		{/if}
 	</section>
 

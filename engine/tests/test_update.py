@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import tarfile
+import time
 
 import pytest
 
@@ -102,7 +103,7 @@ def test_a_damaged_or_unsigned_release_is_refused(tmp_path, installed):
         update.verify_signature(good, tmp_path / "missing.sig", installed.allowed_signers, machine.system())
     (tmp_path / "wrennie-0.2.0.tar.gz.sig").write_text("sig")
     machine.signature_ok = False
-    with pytest.raises(UpdateError, match="doesn't check out"):
+    with pytest.raises(UpdateError, match="signature isn't valid"):
         update.verify_signature(
             good, tmp_path / "wrennie-0.2.0.tar.gz.sig", installed.allowed_signers, machine.system()
         )
@@ -157,7 +158,7 @@ def test_new_files_from_birdnet_come_before_the_switch(tmp_path, installed):
     (tmp_path / "wrennie-0.2.0.tar.gz.sig").write_text("sig")
     machine = Machine("0.2.0")
     machine.files, machine.download_ok = {"0.2.0"}, False
-    with pytest.raises(UpdateError, match="couldn't be downloaded.*listens as before"):
+    with pytest.raises(UpdateError, match="couldn't be downloaded.*still listening"):
         update.apply(good, None, layout=installed, system=machine.system())
     assert installed.current.resolve().name == "0.1.0" and not (installed.releases / "0.2.0").exists()
     assert not any(c[0] == "systemctl" for c in machine.commands)
@@ -202,6 +203,106 @@ def test_a_station_that_listened_must_listen_afterwards(tmp_path, installed):
     assert installed.current.resolve().name == "0.1.0"
 
 
+class Hearing(Machine):
+    """A station whose versions get sound, or don't: ``sound`` says which of them do. Version 0.1.0 runs
+    until the restart, 0.2.0 after it, and 0.1.0 again once it is started."""
+
+    def __init__(self, sound: dict[str, bool], before: str = "ok") -> None:
+        super().__init__("0.1.0")
+        self.sound, self.status = sound, before
+        self.fresh, self.last, self.restarted = before == "ok", None, False
+
+    def run(self, command, **kwargs):
+        if command[:2] == ["systemctl", "restart"]:
+            self.healthy_version, self.fresh, self.restarted = "0.2.0", self.sound["0.2.0"], True
+        elif command[:2] == ["systemctl", "start"]:
+            self.healthy_version, self.fresh = "0.1.0", self.sound["0.1.0"]
+        return super().run(command, **kwargs)
+
+    def health(self, port):
+        if self.fresh:  # (told apart by a second: this stand-in restarts within a millisecond)
+            self.last = round(time.time() * 1000) + (1000 if self.restarted else -1000)
+        return {**super().health(port), "heard_utc_ms": self.last}
+
+
+def _update(tmp_path, installed, machine) -> dict:
+    """0.1.0 is updated to 0.2.0. Returns what the station is told of it, with ``message``."""
+    update.point_current(installed, installed.releases / "0.1.0")
+    good = bundle(tmp_path / "wrennie-0.2.0.tar.gz", "0.2.0")
+    (tmp_path / "wrennie-0.2.0.tar.gz.sig").write_text("sig")
+    try:
+        message = update.apply(good, None, layout=installed, system=machine.system())
+    except update.RolledBack as exc:
+        message = str(exc)
+    return {**json.loads(installed.status_file.read_text()), "message": message}
+
+
+@needs_symlinks
+def test_an_update_that_gets_no_sound_from_a_microphone_that_worked_is_undone(tmp_path, installed):
+    machine = Hearing({"0.1.0": True, "0.2.0": False})
+    told = _update(tmp_path, installed, machine)
+    assert told["state"] == "rolled back" and told["why"] == "sound" and "old_too" not in told
+    assert "didn't get any sound" in told["message"] and "went back to 0.1.0" in told["message"]
+    assert installed.current.resolve().name == "0.1.0" and not (installed.releases / "0.2.0").exists()
+    assert any("restore" in c for c in machine.commands)
+
+
+@needs_symlinks
+def test_an_update_isnt_blamed_for_a_microphone_that_was_unplugged(tmp_path, installed):
+    told = _update(tmp_path, installed, Hearing({"0.1.0": False, "0.2.0": False}))
+    assert told["state"] == "rolled back" and told["old_too"] is True
+    assert "0.1.0 doesn't get any either, so the update isn't the cause" in told["message"]
+
+
+@needs_symlinks
+@pytest.mark.parametrize(
+    "sound, before",
+    [
+        ({"0.1.0": True, "0.2.0": True}, "ok"),  # it hears as it did
+        ({"0.1.0": True, "0.2.0": False}, "paused"),  # someone had it paused: nobody knows if it works
+    ],
+)
+def test_an_update_that_hears_as_before_stays(tmp_path, installed, sound, before):
+    told = _update(tmp_path, installed, Hearing(sound, before))
+    assert told["state"] == "done" and installed.current.resolve().name == "0.2.0"
+
+
+@needs_symlinks
+def test_a_microphone_that_gave_nothing_before_an_update_isnt_asked_for_sound_after(tmp_path, installed):
+    machine = Hearing({"0.1.0": False, "0.2.0": False})
+    machine.fresh, machine.last = False, round(time.time() * 1000) - 3_600_000  # (an hour ago)
+    assert _update(tmp_path, installed, machine)["state"] == "done"
+
+
+def test_how_a_version_came_up(installed, monkeypatch):
+    """What the wait makes of each answer (on any system: nothing is installed here)."""
+    now = round(time.time() * 1000)
+
+    def came(body, **how):
+        return update.wait_healthy(
+            installed, System(run=None, sleep=lambda _s: None, health=lambda _p: body), "0.2.0", **how
+        )
+
+    up = {"status": "ok", "version": "0.2.0"}
+    assert came(None) == "down" and came({**up, "version": "0.1.0"}) == "down"
+    assert came(up) == "well" and came({**up, "status": "waiting"}) == "well"
+    assert came({**up, "status": "waiting"}, at_work=True) == "down"
+    asked = {"at_work": True, "heard_after": now}
+    assert came({**up, "heard_utc_ms": now + 1}, **asked) == "well"
+    # Sound from before the restart is the old version's; none at all is none.
+    assert (
+        came({**up, "heard_utc_ms": now - 1}, **asked)
+        == came({**up, "heard_utc_ms": None}, **asked)
+        == "silent"
+    )
+    assert came(up, **asked) == "well"  # (a version that doesn't say isn't held to it)
+    # A camera that takes a while: it is waited for, not judged by the first answer.
+    monkeypatch.setattr(update, "HEALTH_WAIT_S", 60)
+    answers = iter([None, {**up, "heard_utc_ms": None}, {**up, "heard_utc_ms": now + 5}])
+    system = System(run=None, sleep=lambda _s: None, health=lambda _p: next(answers))
+    assert update.wait_healthy(installed, system, "0.2.0", **asked) == "well"
+
+
 @needs_symlinks
 def test_an_unhealthy_update_is_undone_database_and_all(tmp_path, installed):
     update.point_current(installed, installed.releases / "0.1.0")
@@ -238,7 +339,7 @@ def test_an_undone_update_says_when_the_database_could_not_be_put_back(tmp_path,
 def test_the_command_keeps_the_status_an_undone_update_leaves(tmp_path, installed, monkeypatch):
     def undone(*_args, layout, **_kwargs):
         update._status(layout, state="rolled back", version="0.2.0", back_to="0.1.0")
-        raise update.RolledBack("Wrennie 0.2.0 didn't start healthy, so the station went back to 0.1.0.")
+        raise update.RolledBack("Wrennie 0.2.0 didn't start properly, so the station went back to 0.1.0.")
 
     monkeypatch.setattr(update, "apply", undone)
     args = ["--bundle", str(tmp_path / "wrennie-0.2.0.tar.gz"), "--root", str(installed.root)]

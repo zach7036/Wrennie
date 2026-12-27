@@ -44,7 +44,7 @@
 		{#if promise}
 			<p class="promise">
 				<Icon name="shield" size={17} />
-				<span>Your station keeps its recordings itself. None of them leaves it unless you set that up.</span>
+				<span>Your recordings stay on your station. They’re never sent anywhere unless you set that up.</span>
 			</p>
 		{/if}
 	</main>

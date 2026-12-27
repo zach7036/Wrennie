@@ -224,16 +224,16 @@ async def live_mp3(
     if not (allows(identity, "listen") or _key_opens(ctx, offered)):
         raise HTTPException(
             401,
-            "This address needs its key: make a new one on the Live page.",
+            "This address no longer works. Make a new one on the Live page.",
             headers={"WWW-Authenticate": 'Basic realm="Wrennie live sound"'},
         )
     sources = live_sources(ctx)
     if source >= len(sources):
         raise HTTPException(404, "Live audio is not available")
     if not mp3.available():
-        raise HTTPException(503, "This station can’t make MP3: its sound library is too old.")
+        raise HTTPException(503, "This station can’t make MP3 because its sound software is too old.")
     if ctx.mp3_listeners >= MP3_LISTENERS:
-        raise HTTPException(503, "As many apps as the station allows are already listening.")
+        raise HTTPException(503, "The station has reached its limit of apps listening at once.")
     src = sources[source]
 
     def listening(change: int) -> None:

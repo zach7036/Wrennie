@@ -801,11 +801,11 @@
 		<h2 class="section-title">{firstDate && date && date < firstDate ? 'The station wasn’t listening yet' : 'A silent day'}</h2>
 		<p>
 			{#if firstDate && date && date < firstDate}
-				Listening began on {longDate(firstDate)}.
+				The station started listening on {longDate(firstDate)}.
 			{:else if date === today}
-				Nothing heard yet today. Birds appear here the moment they’re heard.
+				Nothing heard yet today. Birds will show up here as soon as they’re heard.
 			{:else}
-				No birds were recorded on this day. The microphone may have been off, or it was simply quiet.
+				No birds were heard on this day. The microphone may have been off, or it may just have been quiet.
 			{/if}
 		</p>
 	</section>
@@ -839,9 +839,9 @@
 					{#if playIndex >= 0}
 						Playing {playIndex + 1} of {playlist.length}: <strong>{playlist[playIndex]?.name}</strong>{playlist[playIndex] ? `, ${time(playlist[playIndex].start, tz)}` : ''}
 					{:else if picks.length === 1}
-						The day’s one bird, at its clearest.
+						The clearest recording of the day’s only bird.
 					{:else}
-						{picks.length === 2 ? 'Both birds' : `All ${number(picks.length)} birds`}, each at its clearest, from the day’s first to its last{picks.length >= 8 ? `: about ${plural(reelMinutes, 'minute')}` : ''}.
+						Hear the clearest recording of {picks.length === 2 ? 'both birds' : `each of the day’s ${number(picks.length)} birds`}.{picks.length >= 8 ? ` Takes about ${plural(reelMinutes, 'minute')}.` : ''}
 					{/if}
 				</p>
 			</div>
@@ -870,7 +870,7 @@
 				{/if}
 			{/if}
 			<p class="legend">
-				<span>A bar is a visit. Fewer detections</span>
+				<span>Each bar is a visit. Fewer detections</span>
 				<span class="swatches" aria-hidden="true"><i class="h1"></i><i class="h2"></i><i class="h3"></i></span>
 				<span>more</span>
 				{#if view.unrecorded}<span class="swatches" aria-hidden="true"><i class="hollow"></i></span><span>no recording kept</span>{/if}
@@ -1034,7 +1034,7 @@
 				{/if}
 			</div>
 		{:else}
-			<p class="dock-empty"><Icon name="headphones" size={16} />Pick a visit in the chart to hear it. What the station knows about it comes up here.</p>
+			<p class="dock-empty"><Icon name="headphones" size={16} />Pick a visit in the chart to hear it and see its details here.</p>
 		{/if}
 	</section>
 
@@ -1042,7 +1042,7 @@
 	<p class="day-more">
 		<a class="more-link" href="/recordings?from={date}&to={date}">All of the day’s recordings<Icon name="arrowRight" size={15} /></a>
 		{#if date}
-			<a class="more-link" href={insights.detectionsCsvUrl({ from: date, to: date })} download title="Each detection of this day on its own line, for a spreadsheet">
+			<a class="more-link" href={insights.detectionsCsvUrl({ from: date, to: date })} download title="A spreadsheet file with one row for each detection on this day">
 				The day’s detections as a spreadsheet<Icon name="download" size={15} />
 			</a>
 		{/if}
@@ -1055,8 +1055,8 @@
 			<div>
 				<h2 id="sounds-title" class="section-title">Other sounds</h2>
 				<p>
-					Not birds, and never counted as birds. Press a bar to hear what the station took for one: the three clearest of each kind in each
-					hour are recorded, and kept for 30 days.
+					These are never counted as birds. Press a bar to hear what was recorded. The station records the three clearest of each kind every
+					hour and keeps them for 30 days.
 				</p>
 			</div>
 		</div>
@@ -1129,14 +1129,14 @@
 									<p class="s-note">Looking…</p>
 								{:else}
 									<p class="s-note">
-										Noted {soundHour.times === 1 ? 'once' : `${number(soundHour.times)} times`} in this hour.
+										Heard {soundHour.times === 1 ? 'once' : `${number(soundHour.times)} times`} during this hour.
 										{#if !kept.length}
-											No recording of it is here to play: they are kept for 30 days, only while the disk has room, and only since the station
-											began recording other sounds.
+											There’s no recording to play. Recordings of other sounds are only kept for 30 days, and only when there’s
+											enough space.
 										{:else if kept.length < soundHour.times}
-											The {kept.length === 1 ? 'clearest was' : `${number(kept.length)} clearest were`} recorded:
+											{kept.length === 1 ? 'Here’s the clearest one:' : `Here are the ${number(kept.length)} clearest:`}
 										{:else}
-											{kept.length === 1 ? 'It was recorded:' : 'Each was recorded:'}
+											{kept.length === 1 ? 'Here’s the recording:' : 'Here are the recordings:'}
 										{/if}
 									</p>
 									{#if kept.length}
@@ -1357,6 +1357,8 @@
 		flex-direction: column;
 		gap: 8px;
 		min-width: min(300px, 100%);
+		/* (Its note goes onto a second line before it takes room from the day's own sentence.) */
+		max-width: 360px;
 		padding: 12px 14px 12px 16px;
 		border-radius: var(--radius);
 	}
@@ -2140,6 +2142,7 @@
 		}
 		.reel {
 			min-width: 0;
+			max-width: none;
 		}
 		/* The week no longer fits across: it scrolls sideways, a day at a time. */
 		.week {

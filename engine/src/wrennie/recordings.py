@@ -366,8 +366,7 @@ def _render(source: Path, target: Path, codec: str, pitch: int) -> None:
         kind = source.suffix.lstrip(".").upper()
         if kind and source.suffix.lower() not in SUFFIX_MEDIA_TYPE:
             raise Unavailable(
-                f"This recording can’t be played here: it was saved as {kind}, a kind of sound file "
-                "Wrennie can’t read. It can still be downloaded as it is."
+                f"This recording can’t be played here: it was saved as {kind}, a type of sound file Wrennie can’t read. You can still download it."
             ) from exc
         raise Unavailable("This recording couldn't be read.") from exc
     mono = samples.mean(axis=1) if samples.shape[1] > 1 else samples[:, 0]

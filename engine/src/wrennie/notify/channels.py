@@ -68,7 +68,7 @@ def signature(key: str, timestamp: str, body: bytes) -> str:
 def _plain(exc: Exception, what: str) -> str:
     if isinstance(exc, urllib.error.HTTPError):
         if exc.code in (401, 403):
-            return f"{what} turned the station away ({exc.code}): check its token or password."
+            return f"{what} didn't accept the token or password ({exc.code}). Check it and try again."
         if exc.code == 404:
             return f"{what} doesn't know that address (404)."
         return f"{what} answered with an error ({exc.code})."
@@ -141,15 +141,15 @@ def _mailer(host: str, port: int):
 def _mail_trouble(exc: Exception, host: str) -> str:
     who = MAIL_NAMES.get(host, "The mail server")
     if isinstance(exc, smtplib.SMTPAuthenticationError):
-        return f"{who} didn't accept the password. It takes an app password, not the one you sign in with."
+        return f"{who} didn't accept the password. Use an app password, not the one you sign in with."
     if isinstance(exc, smtplib.SMTPRecipientsRefused):
-        return f"{who} wouldn't send to that address. Check how it's spelled."
+        return f"{who} couldn't send to that address. Check the spelling."
     if isinstance(exc, smtplib.SMTPResponseException):
         return f"{who} wouldn't take the message ({exc.smtp_code})."
     if isinstance(exc, (ssl.SSLError, smtplib.SMTPNotSupportedError)):
         return f"{who} didn't offer a secure connection. Check its address and port."
     if isinstance(exc, smtplib.SMTPServerDisconnected):
-        return f"{who} hung up. Check its address and port."
+        return f"{who} closed the connection. Check its address and port."
     return _plain(exc, who)
 
 
@@ -311,7 +311,7 @@ def mqtt(target, message: dict, *, station: str, client_factory=None) -> None:
         )
         info.wait_for_publish(timeout=10)
         if not info.is_published():
-            raise ChannelError("The MQTT broker didn't take the message in time.")
+            raise ChannelError("The MQTT broker took too long to accept the message.")
     except ChannelError:
         raise
     except Exception as exc:
@@ -358,7 +358,7 @@ def birdweather(
                 answer = json.loads(response.read() or b"{}")
             if not answer.get("success"):
                 raise ChannelError(
-                    f"BirdWeather didn't take the recording: {answer.get('message') or 'no reason given'}."
+                    f"BirdWeather didn't accept the recording: {answer.get('message') or 'no reason given'}."
                 )
             soundscape = answer["soundscape"]["id"]
             remember(soundscape)

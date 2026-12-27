@@ -7,7 +7,8 @@
 	 */
 	import BirdArt from './BirdArt.svelte';
 	import Logo from './Logo.svelte';
-	import { clockTime, weekdayDate } from '$lib/format';
+	import { time, weekdayDate } from '$lib/format';
+	import { station } from '$lib/station.svelte';
 
 	let {
 		messages,
@@ -21,10 +22,11 @@
 		caption?: string;
 	} = $props();
 
-	// The time on the phone is this device's own, as it stood when the page opened.
-	const opened = new Date();
-	const clock = clockTime(opened.getHours() * 60 + opened.getMinutes()).replace(/\s?[AP]M$/i, '');
-	const date = weekdayDate(opened.getTime(), Intl.DateTimeFormat().resolvedOptions().timeZone);
+	// The time on the phone is the station's, as it stood when the page opened: the words say when the
+	// bird was heard by the same clock.
+	const opened = Date.now();
+	const clock = $derived(time(opened, station.tz).replace(/\s?[AP]M$/i, ''));
+	const date = $derived(weekdayDate(opened, station.tz));
 </script>
 
 <div class="phone" role="group" aria-label="How an alert will look">

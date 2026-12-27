@@ -70,18 +70,18 @@
 	const now = $derived(data ? weekOf(data.today) : -1);
 	/** When people near here report the bird, in a sentence. */
 	function reported(b: ListenFor): string {
-		const most = b.peak && b.peak !== b.begins ? `, most in ${b.peak}` : '';
-		return b.begins ? `Reported often near you from ${b.begins}${most}.` : `Reported often near you now${most}.`;
+		const most = b.peak && b.peak !== b.begins ? `, especially in ${b.peak}` : '';
+		return b.begins ? `Often reported near you from ${b.begins}${most}.` : `Often reported near you now${most}.`;
 	}
 	/** Five steps for the strip, from hardly ever reported to reported most of the time. */
 	const step = (v: number) => (v < 10 ? 0 : v < 30 ? 1 : v < 50 ? 2 : v < 75 ? 3 : 4);
 	/** The strip in words, for a screen reader: the month it is reported most. */
-	const stripSaid = (b: ListenFor) => `Through the year, reported near you most in ${MONTHS[Math.floor(b.year.indexOf(Math.max(...b.year)) / 4)]}.`;
+	const stripSaid = (b: ListenFor) => `Reported near you most in ${MONTHS[Math.floor(b.year.indexOf(Math.max(...b.year)) / 4)]}.`;
 </script>
 
 <svelte:head><title>Seasons · Insights · Wrennie</title></svelte:head>
 
-<TopicHeader title="Seasons" description="Who is arriving, who has gone quiet, and who to listen for." />
+<TopicHeader title="Seasons" description="Which birds are arriving, which have gone quiet, and which to listen for next." />
 
 {#if error}
 	<p class="card say-so">Couldn’t load the seasons: {error}</p>
@@ -110,7 +110,7 @@
 						{/each}
 					</ul>
 				{:else}
-					<p class="panel-note">Nobody has arrived in the last 30 days.</p>
+					<p class="panel-note">No birds have arrived in the last 30 days.</p>
 				{/if}
 			</section>
 
@@ -134,17 +134,17 @@
 						{/each}
 					</ul>
 				{:else}
-					<p class="panel-note">Nobody has gone quiet lately.</p>
+					<p class="panel-note">No birds have gone quiet lately.</p>
 				{/if}
 			</section>
 
 			<section class="panel" aria-labelledby="next">
 				<div class="panel-head">
-					<div><h2 id="next">Listen for next</h2><span class="panel-note">Often reported near you about now, not heard here lately</span></div>
+					<div><h2 id="next">Listen for next</h2><span class="panel-note">Often reported near you at this time of year, but not heard here lately</span></div>
 				</div>
 				{#if !data.next.available}
 					<p class="panel-note">
-						Once the station knows where it is, this list says who to listen for. <a class="link" href="/station/settings/station">Set its place</a>
+						This list needs the station’s location, to know which birds live nearby. <a class="link" href="/station/settings/station">Set the location</a>
 					</p>
 				{:else if data.next.items.length}
 					<ul class="bird-list">
@@ -164,17 +164,17 @@
 						{/each}
 					</ul>
 					<p class="strip-key" aria-hidden="true">
-						<span>The strip is the year, January to December: the stronger the color, the more people near you report the bird.</span>
+						<span>Each strip shows the year, January to December. The stronger the color, the more often people near you report the bird.</span>
 						<span><i class="now"></i>Now</span>
 					</p>
 				{:else}
-					<p class="panel-note">Nobody new is expected in the next few weeks.</p>
+					<p class="panel-note">No new birds are expected in the next few weeks.</p>
 				{/if}
 			</section>
 		</div>
 		{#if longer && !open}
 			<button class="show-all" type="button" onclick={() => picked.set({ more: true })}>
-				Show every arrival, every bird gone quiet and more to listen for<Icon name="chevDown" size={15} />
+				Show more in all three lists<Icon name="chevDown" size={15} />
 			</button>
 		{/if}
 
@@ -182,7 +182,7 @@
 			<div class="panel-head">
 				<div>
 					<h2 id="calendar">The year, bird by bird</h2>
-					<span class="panel-note">The stronger the color, the more of that week’s days the bird was heard</span>
+					<span class="panel-note">The stronger the color, the more days that week the bird was heard</span>
 				</div>
 				<div class="tools">
 					{#if data.years.length > 1}

@@ -15,11 +15,14 @@ from collections import namedtuple
 import pytest
 
 from tests.conftest import signed_in
-from wrennie import backup
+from wrennie import backup, checkup
 from wrennie.api import create_app
+from wrennie.config import SecretStore
 from wrennie.demo import seed_demo
+from wrennie.notify import channels, delivery
+from wrennie.notify.targets import Targets
 from wrennie.runtime import open_store
-from wrennie.settings import DataDir
+from wrennie.settings import DataDir, Source
 from wrennie.store import connect
 from wrennie.timeutil import to_utc_ms, zone
 
@@ -108,6 +111,60 @@ def test_backups_are_kept_in_sensible_numbers(station):
     ]
 
 
+def test_a_backup_to_be_restored_is_never_tidied_away(station):
+    day = 86_400_000
+    made = [backup.make(station, "daily", now_ms=NOW + i * day) for i in range(3)]
+    backup.stage(station, made[0].name)  # for the next start, and three more nights go by before it
+    for i in range(3, 6):
+        backup.make(station, "daily", now_ms=NOW + i * day)
+    assert made[0].exists() and not made[1].exists()
+    # One that couldn't be restored can be asked for again, so it stays too.
+    (station.root / backup.PENDING).unlink()
+    (station.root / backup.PROBLEM).write_text(json.dumps({"name": made[0].name}), encoding="utf-8")
+    backup.make(station, "daily", now_ms=NOW + 6 * day)
+    assert made[0].exists() and backup.again(station) == made[0].name
+    # Once it isn't wanted any more it goes like the others.
+    backup.cancel(station)
+    backup.make(station, "daily", now_ms=NOW + 7 * day)
+    assert not made[0].exists() and len(list(station.backups.glob("*-daily-*"))) == 3
+
+
+@pytest.mark.parametrize("reason", sorted(backup.KEEP))
+def test_the_oldest_backup_of_every_kind_can_be_restored(station, reason):
+    """Restoring makes a backup of what it replaces, and the tidying after that once removed the
+    older of the two made that way: the very one being restored."""
+    before = events(station)
+    made = [backup.make(station, reason, now_ms=NOW + i * 1000) for i in range(backup.KEEP[reason])]
+    con = connect(station.db_path)
+    con.execute("DELETE FROM events")
+    con.close()
+    assert backup.restore(station, made[0], now_ms=NOW + 99_000) is not None
+    assert events(station) == before and made[0].exists()
+
+
+def test_settings_saved_while_a_backup_is_made_leave_it_whole(station, monkeypatch):
+    settings = station.load()
+    name, real = settings.station_name, backup._sha256
+
+    def then_saved(path):
+        digest = real(path)
+        settings.station_name = f"{settings.station_name}, renamed"
+        station.save(settings)
+        (station.root / "secrets.json").write_text(json.dumps({"changed": settings.station_name}))
+        return digest
+
+    monkeypatch.setattr(backup, "_sha256", then_saved)
+    made = backup.make(station, "manual", secrets=True)
+    assert backup.check(made, station)["station"] == name  # as it was when it was begun
+    with tarfile.open(made) as tar:
+        assert json.loads(tar.extractfile("wrennie.json").read())["station_name"] == name
+        assert "Roof" in json.loads(tar.extractfile("secrets.json").read())["sources"]
+        if os.name == "posix":  # passwords are as private in it as they are beside it
+            assert (
+                tar.getmember("secrets.json").mode == (station.root / "secrets.json").stat().st_mode & 0o777
+            )
+
+
 def test_no_room_no_backup(station, monkeypatch):
     usage = namedtuple("usage", "total used free")
     monkeypatch.setattr(backup.shutil, "disk_usage", lambda _p: usage(10**9, 10**9 - 10**6, 10**6))
@@ -134,6 +191,149 @@ def test_a_restore_from_the_app_happens_at_the_next_start(station):
     assert events(station) == count and not (station.root / backup.PENDING).exists()
     with pytest.raises(backup.BackupError):
         backup.stage(station, "../wrennie.db")
+
+
+# -- passwords, when a backup has none of its own ----------------------------------------------------
+
+
+def _with_passwords(data: DataDir, now_ms: int = NOW) -> dict:
+    """A station with a camera, two streams, Home Assistant and three places alerts go to, each with
+    its password. Returns what it keeps for them."""
+    settings = data.load()
+    settings.sources = [
+        Source(name="Roof", kind="stream", url="rtsp://roof.local/audio"),
+        Source(name="Pond", kind="stream", url="rtsp://pond.local/audio"),
+    ]
+    settings.front_page.camera_url = "http://porch.local/still.jpg"
+    settings.home_assistant.url = "http://homeassistant.local:8123"
+    data.save(settings)
+    store = SecretStore(data.root)
+    store.save(
+        {
+            "sources": {n: {"username": "cam", "password": f"{n} password"} for n in ("Roof", "Pond")},
+            "camera": {"username": "cam", "password": "porch password"},
+            "home_assistant": {"token": "a token"},
+            "vapid": {"private": "a key", "public": "its other half"},
+            "listening": {"hash": "of a key", "made_utc_ms": now_ms},
+        }
+    )
+    con = connect(data.db_path)
+    try:
+        con.execute("DELETE FROM notify_targets")
+        places = Targets(con, store)
+        mail = {"address": "me@example.com", "host": "smtp.example.com", "port": 465}
+        places.add("email", "Me", now_ms=now_ms, config=mail, secret={"password": "app password"})
+        places.add("webhook", "Lights", now_ms=now_ms + 1, secret={"url": "http://home.local/hook"})
+        places.add("apprise", "Chat", now_ms=now_ms + 2, secret={"urls": "json://chat.local/room"})
+    finally:
+        con.close()
+    return store.load()
+
+
+def test_a_backup_without_passwords_keeps_the_stations_own_where_nothing_changed(station):
+    held = _with_passwords(station)
+    made = backup.make(station, "manual")
+    assert backup.has_passwords(made) is False
+    con = connect(station.db_path)
+    con.execute("DELETE FROM events")
+    con.close()
+    before = backup.restore(station, made, now_ms=NOW + 5000)
+    assert SecretStore(station.root).load() == held and events(station)
+    assert backup.has_passwords(before) is True  # what is kept of the station before has them all
+
+
+def test_a_password_stays_only_with_what_it_was_typed_in_for(station):
+    held = _with_passwords(station)
+    made = backup.make(station, "manual")
+    # Since then: another place took the last one's number, the mail server changed, a camera was put
+    # somewhere else under its old name, and Home Assistant moved.
+    store = SecretStore(station.root)
+    con = connect(station.db_path)
+    try:
+        places = Targets(con, store)
+        email, webhook, chat = (t.id for t in places.all())
+        places.remove(chat)
+        new = places.add("apprise", "Someone else", now_ms=NOW + 9000, secret={"urls": "json://other.local"})
+        assert new == chat  # (a number is used again)
+        places.update(email, {"config": {"host": "smtp.elsewhere.com"}, "secret": {"password": "another"}})
+    finally:
+        con.close()
+    settings = station.load()
+    settings.sources[1].url = "rtsp://barn.local/audio"
+    settings.home_assistant.url = "http://elsewhere.local:8123"
+    station.save(settings)
+
+    backup.restore(station, made, now_ms=NOW + 20_000)
+    after = store.load()
+    assert set(after["targets"]) == {str(webhook)}
+    assert after["targets"][str(webhook)] == held["targets"][str(webhook)]
+    assert set(after["sources"]) == {"Roof"} and "home_assistant" not in after
+    # Its own keys, and a camera that is where it was, are as they were.
+    assert all(after[name] == held[name] for name in ("vapid", "listening", "camera"))
+    if os.name == "posix":
+        assert store.path.stat().st_mode & 0o077 == 0
+    # What it lost is asked for again: nothing is sent there, and the page and the check-up say so.
+    con = connect(station.db_path)
+    try:
+        set_up = {t.name: t.set_up for t in Targets(con, store).all()}
+        assert set_up == {"Me": False, "Lights": True, "Chat": False}
+        said = checkup._alerts(con, NOW, station)
+        assert said["state"] == "look" and said["text"].startswith("Me, Chat: the station doesn’t have")
+        con.execute(
+            "INSERT INTO outbox (target_id, kind, payload, created_utc_ms, expires_utc_ms, next_attempt_utc_ms, "
+            "dedupe_key) SELECT id, 'summary', '{}', ?, ?, ?, 'a' || id FROM notify_targets",
+            (NOW, NOW + 3_600_000, NOW),
+        )
+        sent = []
+        delivery.deliver(
+            con,
+            Targets(con, store).all(),
+            NOW,
+            zone("America/Chicago"),
+            lambda target, *_: sent.append(target.name),
+        )
+        assert sent == ["Lights"]
+        chat_place = Targets(con, store).get(chat)
+        with pytest.raises(channels.ChannelError, match="Remove it, then add it again"):
+            delivery.send_test(station, chat_place, "Maple Lane", zone("America/Chicago"))
+    finally:
+        con.close()
+
+
+def test_another_stations_backup_gets_none_of_this_ones_passwords(station, tmp_path):
+    _with_passwords(station)
+    made = backup.make(station, "manual")
+    there = DataDir(tmp_path / "elsewhere")
+    seed_demo(there, days=2, now_ms=NOW - 90 * 86_400_000, with_clips=False)
+    held = _with_passwords(there, NOW - 90 * 86_400_000)
+    settings = there.load()  # (cameras of the same names, at addresses of its own)
+    for source in settings.sources:
+        source.url = source.url.replace(".local", ".there")
+    settings.front_page.camera_url = "http://porch.there/still.jpg"
+    settings.home_assistant.url = "http://assistant.there:8123"
+    there.save(settings)
+    (there.backups).mkdir(exist_ok=True)
+    before = backup.restore(there, made, now_ms=NOW)
+    assert there.load().sources[0].url == "rtsp://roof.local/audio"
+    assert SecretStore(there.root).load() == {}
+    # Its own station's things come back with its own data.
+    backup.restore(there, before, now_ms=NOW + 5000)
+    assert SecretStore(there.root).load() == held
+
+
+def test_each_backup_says_whether_it_contains_passwords(station):
+    plain = backup.make(station, "daily", now_ms=NOW)
+    full = backup.make(station, "update", secrets=True, now_ms=NOW + 1000)
+    copy = station.backups / "wrennie-v12-1790000000000.db"
+    copy.write_bytes(b"a copy of the database alone")
+    odd = station.backups / "wrennie-upload-20260928-000000.tar.gz"
+    odd.write_bytes(b"\x1f\x8b not really gzip")
+    assert [backup.has_passwords(p) for p in (plain, full, copy, odd)] == [False, True, False, None]
+    app = create_app(station, clock=lambda: NOW, run_jobs=False)
+    items = signed_in(app, station).get("/api/v2/backups").json()["items"]
+    assert {i["name"]: i["passwords"] for i in items} == {
+        plain.name: False, full.name: True, copy.name: False, odd.name: None,
+    }  # fmt: skip
 
 
 def test_backups_in_the_app(station):

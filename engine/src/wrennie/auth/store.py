@@ -85,7 +85,7 @@ class AuthStore:
     def add_user(self, name: str, password: str, *, role: str, display_name: str | None, now_ms: int) -> int:
         name = name.strip()
         if not name or len(name) > 60:
-            raise ValueError("A name to sign in with is 1 to 60 characters.")
+            raise ValueError("Names must be 1 to 60 characters long.")
         if role not in ROLES:
             raise ValueError(f"The role is one of {', '.join(ROLES)}.")
         check_policy(password, name)

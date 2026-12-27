@@ -118,19 +118,19 @@
 		<p class="working" role="status">
 			<span class="dot" aria-hidden="true"></span>
 			{#if where.doing === 'back'}
-				<span><strong>Going back to {old}.</strong> This usually takes a minute or two, and this page may lose touch with the station for a moment.</span>
+				<span><strong>Going back to {old}.</strong> This usually takes a minute or two, and this page may briefly lose its connection to the station.</span>
 			{:else}
 				<span>
-					<strong>Switching over.</strong> {old} finishes what it had recorded, then Wrennie takes the microphone. This takes a few minutes, and
-					this page may lose touch with the station for a moment.
+					<strong>Switching over.</strong> {old} finishes analyzing its last recordings, then Wrennie takes over the microphone. This takes
+					a few minutes, and this page may briefly lose its connection to the station.
 				</span>
 			{/if}
 		</p>
 	{:else if where.switched}
 		<p class="say">
-			<strong class="done">Wrennie has taken {old}’s place.</strong> {old} is stopped, with everything of its own where it was.
-			{#if still}Your birds are still named by BirdNET, in its newer version (BirdNET+ V3.0).{/if}
-			{#if where.port_80}Wrennie’s pages open at this computer’s plain address too, where {old}’s were.{/if}
+			<strong class="done">Wrennie has taken {old}’s place.</strong> {old} is stopped, and everything in it is still there.
+			{#if still}Your birds are still named by BirdNET, in a newer version (BirdNET+ V3.0).{/if} {#if where.port_80}The web address you used for
+			{old} now opens Wrennie too.{/if}
 		</p>
 		{#if failed}<p class="form-error" role="alert">Going back didn’t work. {set(failed.message)}</p>{/if}
 		{#if steps.length}
@@ -145,36 +145,35 @@
 			<button class="btn btn-line" type="button" onclick={() => ask('back')}>Go back to {old}</button>
 		</div>
 	{:else}
-		{#if wentBack}<p class="said" role="status">{old} is back as it was, and Wrennie listens beside it again.</p>{/if}
+		{#if wentBack}<p class="said" role="status">{old} is running again, just as it was, and Wrennie is listening alongside it.</p>{/if}
 		{#if failed}<p class="form-error" role="alert">{failed.action === 'back' ? 'Going back' : 'Switching over'} didn’t work. {set(failed.message)}</p>{/if}
 		<!-- Where things stand comes first: whoever reads this is in Wrennie already, and may take it for
 		     the station, when it is BirdNET-Pi that has the microphone. Then why one would switch (what
 		     Wrennie is, said by what it has: nothing here is a promise it can't keep), then how it goes. -->
 		<p class="now">
-			<strong>Right now, both are running on this computer.</strong> {old} is still the one in charge: it has the microphone, and
-			carries on as it always has. Wrennie is running beside it for you to try, and never takes the microphone from it: it hears what
-			{old}’s live stream carries.
+			<strong>Right now, both are running on this computer.</strong> {old} is still in charge of the microphone and works the same as always.
+			Wrennie runs alongside it so you can try it out. It listens through {old}’s live stream and never takes the microphone.
 		</p>
 		<p class="say">
-			<strong>Switch over, and Wrennie runs your station by itself.</strong> It is a completely new app, built from the ground up: a live
-			view of who is singing right now, a journal of every day, a page for each of your birds, and insights that say how they were
-			measured, on your computer, your phone, or a screen on the wall.
+			<strong>Switch over, and Wrennie runs your station by itself.</strong> It’s a completely new app, built from the ground up. You get a live
+			view of what’s singing right now, a journal of every day, a page for each of your birds, and insights into their patterns. It works on
+			your computer, your phone or a screen on the wall.
 		</p>
 		{#if still}
 			<p class="say">
-				<strong>Your birds are still named by BirdNET, in its newer version.</strong> Wrennie listens with BirdNET+ V3.0, which knows nearly
-				10,000 birds, where the one {old} uses knows about 6,500.
+				<strong>Your birds are still named by BirdNET, in a newer version.</strong> Wrennie uses BirdNET+ V3.0, which knows nearly 10,000
+				birds, compared with about 6,500 in the version {old} uses.
 			</p>
 		{/if}
 		<p class="say">
-			Wrennie then listens to the microphone itself. {old} is stopped, not removed: its recordings, its history and its settings stay
-			where they are, and you can go back whenever you like.
+			After you switch, Wrennie listens to the microphone itself. {old} is stopped, not removed. Its recordings, history and settings stay where
+			they are, and you can go back whenever you like.
 		</p>
 		{#if !where.available}
-			<p class="hint">This station wasn’t set up by Wrennie’s installer, so it can’t do that by itself.</p>
+			<p class="hint">This station wasn’t set up with Wrennie’s installer, so it can’t do this automatically.</p>
 		{:else if !options.length}
 			<p class="hint">
-				No microphone was found on this computer, and Wrennie has nothing else of its own to listen to. Plug a microphone in, or
+				No microphone was found on this computer, and no streams are set up in Wrennie. Plug in a microphone or
 				<a href="/station/settings/listening">add a stream</a>.
 			</p>
 		{:else}
@@ -209,32 +208,31 @@
 		<!-- What you get comes first, then what happens. (Short enough to fit a phone held upright, whole.) -->
 		<ul class="happens">
 			<li>
-				<strong>Wrennie runs your station by itself.</strong> A completely new app, built from the ground up: a live view of who is singing, a journal
-				of every day, a page for each of your birds, and insights into them.
+				<strong>Wrennie runs your station by itself.</strong> It’s a completely new app, built from the ground up, with a live view of what’s
+				singing, a journal of every day, a page for each of your birds, and insights into their patterns.
 			</li>
 			{#if still}
 				<li>
-					<strong>Your birds are still named by BirdNET</strong>, in its newer version: it knows nearly 10,000 birds, where {old}’s knows
-					about 6,500.
+					<strong>Your birds are still named by BirdNET</strong>, in a newer version that knows nearly 10,000 birds instead of about 6,500.
 				</li>
 			{/if}
 			{#if microphone}
 				<li>
-					Wrennie listens to <strong>{microphone}</strong> itself. It is tried first: if it gives no sound, {old} is put back as it was.
+					Wrennie will listen to <strong>{microphone}</strong>. It tests the microphone first. If there’s no sound, {old} goes back to how it was.
 				</li>
 			{:else}
 				<li>Wrennie listens only to <strong>{own}</strong>, as it does now.</li>
 			{/if}
 			<li>
-				The {old} app stops recording, after finishing what it had recorded (a few minutes). Wrennie’s pages open where its pages were.
+				The {old} app finishes analyzing its last recordings, then stops. This takes a few minutes. Its web address will open Wrennie instead.
 			</li>
-			<li>Nothing of {old}’s is deleted. <strong>Go back to {old}</strong>, on this page, undoes all of it.</li>
+			<li>Nothing in {old} is deleted. To undo all of this, use <strong>Go back to {old}</strong> on this page.</li>
 		</ul>
 	{:else}
 		<ul class="happens">
-			<li>{old}’s services start again as they were, and it takes the microphone back. Its pages open where they did.</li>
-			<li>Wrennie carries on beside it, listening to {old}’s live stream, and keeps everything it has heard.</li>
-			<li>{old} has nothing for the time Wrennie was in its place.</li>
+			<li>{old} starts running again, just as it was, and takes back the microphone. Its pages open at the same address as before.</li>
+			<li>Wrennie keeps running alongside it, listening through {old}’s live stream, and keeps everything it has heard.</li>
+			<li>{old} won’t have any detections from the time Wrennie was running the station.</li>
 		</ul>
 		{#if ownAddress}
 			<!-- The one thing to take away: where Wrennie is afterwards. (Its owner went back, and then

@@ -330,7 +330,7 @@
 		{#if summary}
 			<p class="lede">
 				{summary.text}
-				{#if summary.waits}<a class="waits" href="/review">{number(summary.waits)} more {summary.waits === 1 ? 'needs' : 'need'} your yes<Icon name="arrowRight" size={14} /></a>{/if}
+				{#if summary.waits}<a class="waits" href="/review">{number(summary.waits)} more {summary.waits === 1 ? 'needs' : 'need'} your approval<Icon name="arrowRight" size={14} /></a>{/if}
 			</p>
 		{/if}
 	</div>
@@ -350,9 +350,9 @@
 {:else if list.total === 0}
 	<section class="card none">
 		<h2 class="section-title">No birds yet</h2>
-		<p>Once the station hears its first bird, its page appears here, and grows into a record of your yard through the seasons.</p>
+		<p>Every bird the station hears gets its own page here, with its recordings, patterns and history.</p>
 		{#if canSay && list.waiting}
-			<p><a class="more-link" href="/review">{plural(list.waiting, 'bird')} heard so far {list.waiting === 1 ? 'waits' : 'wait'} for your yes<Icon name="arrowRight" size={15} /></a></p>
+			<p><a class="more-link" href="/review">{plural(list.waiting, 'bird')} heard so far {list.waiting === 1 ? 'waits' : 'wait'} for your approval<Icon name="arrowRight" size={15} /></a></p>
 		{/if}
 	</section>
 {:else}
@@ -395,7 +395,7 @@
 	</div>
 
 	{#if quick && shown.length}
-		<p class="aside-note">These all count already. If you know you have a bird, say so here: there’s nothing to listen to.</p>
+		<p class="aside-note">These birds already count. If you know you have one, you can confirm it here without listening to anything.</p>
 	{/if}
 
 	{#if waiting}

@@ -42,8 +42,8 @@ export function placeName(t: NotifyTarget, devices: number, popups: Popups): str
 	if (t.kind !== 'push') return t.name;
 	const here = popups.mode === 'on';
 	const others = devices - (here ? 1 : 0);
-	if (!here) return others === 1 ? 'Another device' : `${others} other devices`;
-	return `This ${deviceWord()}${others < 1 ? '' : others === 1 ? ' and another device' : ` and ${others} others`}`;
+	if (!here) return others === 1 ? 'Another browser or device' : `${others} other browsers or devices`;
+	return `This ${deviceWord()}${others < 1 ? '' : ` and ${others} more`}`;
 }
 
 /**

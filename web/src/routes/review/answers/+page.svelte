@@ -134,7 +134,7 @@
 			await api.takeBackAnswer(item.answer.review_id);
 			void nowPlaying.check();
 			const many = item.answer.detections > 1 ? ` (the whole visit, ${item.answer.detections} detections)` : '';
-			note = `Taken back: your answer about the ${item.common_name}${many}. If the bird still needs your ear, Review asks again.`;
+			note = `Your answer about the ${item.common_name} was taken back${many}. If the bird still needs an answer, Review will ask again.`;
 			await refresh();
 		});
 
@@ -142,7 +142,7 @@
 	const takeBackWord = (b: AnsweredBird) =>
 		act(async () => {
 			await api.clearVerdict(b.species_id);
-			note = `Taken back: your word that you have the ${b.common_name}.`;
+			note = `Your answer that you have the ${b.common_name} was taken back.`;
 			await refresh();
 		});
 
@@ -193,7 +193,7 @@
 
 <svelte:head><title>Your answers · Review · Wrennie</title></svelte:head>
 
-{#snippet lede()}What you’ve told Wrennie. It makes it a little easier or stricter with each bird.{/snippet}
+{#snippet lede()}Everything you’ve told Wrennie in Review. Your answers make it a little more or less strict with each bird.{/snippet}
 
 <ReviewTop {lede} />
 
@@ -214,7 +214,7 @@
 	{#if !error}<div class="skeleton wait" aria-hidden="true"></div>{/if}
 {:else if !rows.length}
 	<section class="card none">
-		<p>{birds.length ? 'No answers of that kind.' : 'No answers yet. What you say in Review shows here.'}</p>
+		<p>{birds.length ? 'No answers of that kind.' : 'No answers yet. Your answers in Review will show up here.'}</p>
 	</section>
 {:else}
 	<ul class="card list">
@@ -248,12 +248,12 @@
 							</p>
 						{:else if b.verdict === 'not_here'}
 							<p class="word">
-								<span>You left this bird out, so nothing of it counts.</span>
+								<span>You left this bird out, so it isn’t counted.</span>
 								<a class="btn btn-line sm" href="/birds/{b.species_id}">Change that on its page</a>
 							</p>
 						{:else if b.dropped}
 							<p class="word">
-								<span>You said no to each recording Review played, so nothing of it counts for now. Take an answer back and Review asks again.</span>
+								<span>You said no to each recording Review played, so this bird isn’t counted for now. Take an answer back and Review will ask again.</span>
 							</p>
 						{/if}
 						{#if !answers}
@@ -285,7 +285,7 @@
 								<div class="more-row"><button class="btn btn-line sm" type="button" onclick={showMore} disabled={busy}>Show more</button></div>
 							{/if}
 						{:else if !b.verdict}
-							<p class="word"><span>No answer about a recording of it stands any more.</span></p>
+							<p class="word"><span>There are no answers left about its recordings.</span></p>
 						{/if}
 					</div>
 				{/if}

@@ -23,7 +23,7 @@
 			await api.finishPhone(told.code, told.answer);
 			done = true;
 		} catch (e) {
-			error = e instanceof ApiError ? e.message : 'The station could not be reached. Is it running?';
+			error = e instanceof ApiError ? e.message : 'The station couldn’t be reached. Is it running?';
 			over = e instanceof ApiError && e.status === 404;
 		}
 	}

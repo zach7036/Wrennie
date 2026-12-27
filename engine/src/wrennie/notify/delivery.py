@@ -30,7 +30,7 @@ from ..settings import Counting
 from ..timeutil import from_utc_ms, local_to_utc_ms
 from . import channels, compose
 from .news import COUNTED, classify, possible, wanted
-from .targets import GAP_MINUTES, MONITOR_MINUTES, Target, Targets
+from .targets import GAP_MINUTES, MONITOR_MINUTES, SET_UP_AGAIN, Target, Targets
 
 log = logging.getLogger("wrennie.notify")
 
@@ -358,7 +358,7 @@ def deliver(
     )  # a send that never finished (the station stopped): try again
     counts = {"sent": 0, "failed": 0, "waiting": 0}
     for target in targets:
-        if not target.enabled or (target.paused_until_utc_ms or 0) > now_ms:
+        if not target.enabled or not target.set_up or (target.paused_until_utc_ms or 0) > now_ms:
             continue
         due = con.execute(
             "SELECT id, kind, payload, attempts, event_id FROM outbox WHERE target_id = ? AND status = 'pending' "
@@ -585,6 +585,13 @@ def sender(
     return send
 
 
+def last_sound(status: dict) -> int | None:
+    """When a microphone or stream the engine listens to last gave it sound, by the engine's own last
+    word (``engine.status``). None when none of them is giving any."""
+    heard = (s.get("last_audio_utc_ms") for s in status.get("sources") or [] if s.get("state") == "running")
+    return max((int(ms) for ms in heard if ms is not None), default=None)
+
+
 def listening(con: sqlite3.Connection, now_ms: int) -> bool:
     """Whether the engine is up and doing as it was told, by its own last word: hearing sound from
     at least one microphone or stream (a station whose only stream has gone quiet hears nothing,
@@ -602,8 +609,8 @@ def listening(con: sqlite3.Connection, now_ms: int) -> bool:
         return False
     if (status.get("paused") or {}).get("by") == "pause":
         return True  # (with nothing to listen to, or every microphone turned off, it hears nothing: an alarm)
-    heard = (s.get("last_audio_utc_ms") for s in status.get("sources") or [] if s.get("state") == "running")
-    return any(ms is not None and now_ms - int(ms) < HEARD_MS for ms in heard)
+    heard = last_sound(status)
+    return heard is not None and now_ms - heard < HEARD_MS
 
 
 def tell_monitors(con: sqlite3.Connection, targets: list[Target], now_ms: int, *, opener=None) -> int:
@@ -614,6 +621,7 @@ def tell_monitors(con: sqlite3.Connection, targets: list[Target], now_ms: int, *
         for t in targets
         if t.kind == "monitor"
         and t.enabled
+        and t.set_up
         and now_ms - (t.last_sent_utc_ms or 0)
         >= int(t.config.get("every_minutes", MONITOR_MINUTES)) * 60_000 - 5_000
     ]
@@ -714,8 +722,12 @@ def run(data, *, now_ms: Callable[[], int], send=None, summaries_due: bool = Fal
 
 def send_test(data, target: Target, station: str, tz: ZoneInfo, **channel_kwargs) -> None:
     """Send a test straight away (for the Test button); raises ChannelError when it doesn't go."""
+    if not target.set_up:
+        raise channels.ChannelError(SET_UP_AGAIN)
     if target.kind == "birdweather":
-        raise channels.ChannelError("BirdWeather gets real detections only; the next one will show there.")
+        raise channels.ChannelError(
+            "BirdWeather only accepts real detections. The next one will show up there."
+        )
     send = sender(data, station, tz, **channel_kwargs)
     if any((target.config.get(k) or "").strip() for k in compose.TEMPLATE_FIELDS):
         # It has wording of its own: send a bird in those words, so the test shows what will come.

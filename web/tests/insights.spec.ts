@@ -125,15 +125,15 @@ test('Seasons: who is arriving, who has gone quiet, and who to listen for, in wo
 		const rows = next.locator('.bird-line');
 		await expect(rows).toHaveCount(Math.min(5, m.next.items.length));
 		await expect(rows.first()).toContainText(m.next.items[0].common_name);
-		await expect(rows.first()).toContainText('Reported often near you');
-		await expect(rows.first().getByRole('img', { name: /Through the year, reported near you most in/ })).toHaveCount(1);
+		await expect(rows.first()).toContainText('Often reported near you');
+		await expect(rows.first().getByRole('img', { name: /Reported near you most in/ })).toHaveCount(1);
 		await expect(rows.first().locator('.strip i')).toHaveCount(48);
 		await expect(rows.first().locator('.strip i.now')).toHaveCount(1);
 		expect(await next.innerText(), 'no “52 of 100”, no percentages').not.toMatch(/\d+ of 100|%/);
 	}
 
 	// The rest of each list is one press away, and the address remembers it.
-	const more = page.getByRole('button', { name: /Show every arrival/ });
+	const more = page.getByRole('button', { name: /Show more/ });
 	if (await more.count()) {
 		await more.click();
 		await expect(page).toHaveURL(/more=1/);
@@ -165,7 +165,7 @@ test('Daily song: who sings first, and the best time to listen', async ({ page }
 	if (r.profile.bins.length) {
 		const best = page.getByRole('region', { name: 'The best time to listen' });
 		if (r.profile.busiest_hour) await expect(best.locator('.finding-line')).toContainText('Go out');
-		await expect(best.getByRole('link', { name: /rain, wind and warmth/ })).toHaveAttribute('href', '/insights/weather');
+		await expect(best.getByRole('link', { name: 'How the weather affects song' })).toHaveAttribute('href', '/insights/weather');
 	}
 	if (r.clock.weeks.length) await expect(page.getByRole('heading', { name: 'A year of song, hour by hour' })).toBeVisible();
 	await fitsAndReads(page, 'on Daily song');

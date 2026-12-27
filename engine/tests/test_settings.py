@@ -287,7 +287,7 @@ def test_trying_a_microphone_says_how_it_sounds():
     heard = listen_briefly(Tone(0.05), seconds=1.0)
     assert heard.ok and -35 < heard.level_db < -25 and "clearly" in heard.message
     silent = listen_briefly(Tone(0.00001), seconds=1.0)
-    assert not silent.ok and "silent" in silent.message
+    assert not silent.ok and "there's no sound" in silent.message
     broken = listen_briefly(Tone(0.1, fail="ffmpeg stopped: rtsp://ann:hunter2@cam.local 401"), seconds=1.0)
     assert not broken.ok and "password" in broken.message
     assert "hunter2" not in broken.detail and "***@" in broken.detail

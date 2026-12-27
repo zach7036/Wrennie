@@ -157,14 +157,14 @@ test('Station: a paused station says so, and a listening one can restart its mic
 	// It asks first, as pausing does, and says what stops and for how long: cancelled, nothing is asked.
 	await tools.getByRole('button', { name: 'Restart listening' }).click();
 	const sure = page.getByRole('dialog', { name: 'Restart listening?' });
-	await expect(sure).toContainText('The station hears nothing for a few seconds, then carries on by itself. Nothing it has heard is lost');
-	await expect(sure).toContainText('It’s for when the sound has gone wrong');
+	await expect(sure).toContainText('The station misses a few seconds of sound, but you won’t lose any detections.');
+	await expect(sure).toContainText('Try this if there’s a problem with the sound');
 	await fitsAndReads(page, 'asking before listening is restarted');
 	await sure.getByRole('button', { name: 'Cancel' }).click();
 	expect(asked).toBe(0);
 	await tools.getByRole('button', { name: 'Restart listening' }).click();
 	await sure.getByRole('button', { name: 'Restart listening' }).click();
-	await expect(page.getByText('Every microphone and stream is starting again. It takes a few seconds, and the Live page picks up by itself.')).toBeVisible();
+	await expect(page.getByText('Every microphone and stream is restarting. This takes a few seconds.')).toBeVisible();
 	await expect(sure).toHaveCount(0);
 	expect(asked).toBe(1);
 });
@@ -187,7 +187,7 @@ test('Station: the computer, the software and what it can’t do for itself', as
 
 	// A station that wasn't set up by the installer can't restart itself, and says so instead of offering to.
 	const power = page.getByRole('region', { name: 'Restart or shut down' });
-	await expect(power.getByText(/can’t restart itself or its computer from here/)).toBeVisible();
+	await expect(power.getByText(/you can’t restart it from here/)).toBeVisible();
 	await expect(power.getByRole('button', { name: 'Shut down' })).toHaveCount(0);
 	await parts.getByRole('button', { name: /^Updates/ }).click();
 	const software = page.getByRole('region', { name: 'Updates', exact: true });
@@ -203,7 +203,7 @@ test('Station: the computer, the software and what it can’t do for itself', as
 		})
 	);
 	await software.getByRole('button', { name: 'Check for updates' }).click();
-	await expect(software.getByText(/Wrennie 99\.0\.0 is out\. This station wasn’t set up by Wrennie’s installer/)).toBeVisible();
+	await expect(software.getByText(/Wrennie 99\.0\.0 is out\. This station wasn’t set up with Wrennie’s installer/)).toBeVisible();
 	const notice = page.locator('.notice');
 	await expect(notice).toContainText('Wrennie 99.0.0 is out.');
 	await expect(notice.getByRole('link', { name: 'What’s new' })).toHaveAttribute('href', `${NOWHERE}/notes`);
@@ -216,6 +216,33 @@ test('Station: the computer, the software and what it can’t do for itself', as
 	await notice.getByRole('button', { name: 'Not now' }).click();
 	await expect(notice).toBeHidden();
 	await expect(dot).toHaveCount(0);
+});
+
+test('An update that was undone: why, and whether it is tried again', async ({ page }) => {
+	// Made up in what the page is told: nothing is installed here.
+	const real = await get(page, '/api/v2/update');
+	const latest = { ...real.latest, version: '99.1.0', available: true, error: null, checked_utc_ms: Date.now() - 3_600_000 };
+	const status = { state: 'rolled back', version: '99.1.0', back_to: real.version, why: 'sound', at_utc_ms: Date.now() - 3_600_000 };
+	let state: Record<string, unknown> = { ...real, installed: true, check: true, automatic: true, latest, status, failed_here: true };
+	await page.route('**/api/v2/update', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: state }) : route.fallback()));
+	await page.goto('/station#software'); // (with the Updates card open)
+	await settled(page);
+	const notice = page.locator('.notice').filter({ hasText: 'Wrennie 99.1.0 is out.' });
+	await expect(notice).toContainText(`This station runs ${real.version}.`);
+	await expect(notice).not.toContainText('tonight');
+	const said = page.locator('p').filter({ hasText: 'The last update, to 99.1.0,' });
+	await expect(said).toContainText('didn’t get any sound from your microphone or camera, so the station went back to the old version.');
+	await expect(said).toContainText('The station won’t install 99.1.0 again by itself, but you can try it again with the button below.');
+	await expect(said).not.toContainText('isn’t the cause');
+	await expect(page.getByRole('button', { name: 'Update to 99.1.0' })).toBeEnabled();
+	await fitsAndReads(page, 'on Station with an update that was undone');
+
+	// The old version heard nothing either: not the update's doing, and it is tried again.
+	state = { ...state, status: { ...status, old_too: true }, failed_here: false };
+	await page.reload();
+	await expect(notice).toContainText('will install the new one tonight');
+	await expect(said).toContainText('That one didn’t get any sound either, so the update isn’t the cause.');
+	await expect(said).toContainText('The station will install it tonight.');
 });
 
 test('Station: its parts stand on one line, Settings beside what restarts it, and Appearance a press away', async ({ page, isMobile }) => {
@@ -256,9 +283,9 @@ test('Station: its parts stand on one line, Settings beside what restarts it, an
 test('Check-up: what needs seeing to comes first, and a fix is one press', async ({ page }) => {
 	await page.goto('/station/checkup');
 	await settled(page);
-	await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Everything is working|Not listening yet|worth a look|seeing to/);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Everything is working|Not listening yet|worth a look|attention/);
 	await expect(page.getByRole('heading', { name: 'The last bird' })).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'Room on the disk' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Disk space' })).toBeVisible();
 	await fitsAndReads(page, 'on the check-up');
 
 	// The file to send when asking for help: a zip, with nothing in it that says where the station is.
@@ -277,21 +304,21 @@ test('Check-up: what needs seeing to comes first, and a fix is one press', async
 		...real.items.filter((i: { state: string }) => i.state === 'ok').slice(0, 2)
 	];
 	await page.route('**/api/v2/checkup', (route) =>
-		route.fulfill({ json: { ...real, items, counts: { problem: 1, look: 1, ok: 2, off: 0 }, summary: '1 thing needs seeing to' } })
+		route.fulfill({ json: { ...real, items, counts: { problem: 1, look: 1, ok: 2, off: 0 }, summary: '1 thing needs attention' } })
 	);
 	const pressed: string[] = [];
 	await page.route('**/api/v2/checkup/fix/*', (route) => {
 		const name = route.request().url().split('/').pop() ?? '';
 		pressed.push(name);
-		return route.fulfill({ json: { fix: name, said: 'Asked. The weather is fetched within a few seconds.' } });
+		return route.fulfill({ json: { fix: name, said: 'The weather will update in a few seconds.' } });
 	});
 	await page.getByRole('button', { name: 'Check again' }).click();
-	await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 thing needs seeing to.');
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 thing needs attention.');
 	const groups = page.locator('section.group h2');
-	await expect(groups).toHaveText(['Needs seeing to', 'Worth a look', 'Working']);
+	await expect(groups).toHaveText(['Needs attention', 'Worth a look', 'Working']);
 	await expect(page.getByRole('link', { name: 'Its settings' })).toHaveAttribute('href', '/station/settings/listening');
 	await page.getByRole('button', { name: 'Try again now' }).click();
-	await expect(page.getByText('Asked. The weather is fetched within a few seconds.')).toBeVisible();
+	await expect(page.getByText('The weather will update in a few seconds.')).toBeVisible();
 	expect(pressed).toEqual(['weather']);
 	await fitsAndReads(page, 'on a check-up with things to fix');
 });
@@ -363,12 +390,12 @@ test('Settings: the BirdNET model says what it is, what is missing and what the 
 	const birdnet = page.getByRole('region', { name: 'The BirdNET model' });
 
 	// Not here yet: what that means comes first, then what the button does, then the button.
-	await expect(birdnet).toContainText('BirdNET is the model that recognizes birds by their songs and calls');
-	await expect(birdnet).toContainText('BirdNET hasn’t been downloaded yet, so Wrennie can’t name any birds.');
-	await expect(birdnet).toContainText('Wrennie’s installer downloads it when it can; here that is still to do.');
-	await expect(birdnet).toContainText('Press the button and Wrennie downloads it from its makers (180 MB), checks that it arrived whole, and starts listening by itself.');
-	await expect(birdnet).toContainText('It is downloaded once: after that, naming birds needs no internet.');
-	await expect(birdnet).not.toContainText('light build');
+	await expect(birdnet).toContainText('BirdNET is the model that identifies every bird this station hears by its songs and calls.');
+	await expect(birdnet).toContainText('BirdNET hasn’t been downloaded yet, so Wrennie can’t identify any birds.');
+	await expect(birdnet).toContainText('The installer usually does this, but it hasn’t been done here yet.');
+	await expect(birdnet).toContainText('Press the button and Wrennie will download BirdNET from its makers (180 MB), check it and start listening.');
+	await expect(birdnet).toContainText('You only need to do this once. After that, it works without the internet.');
+	await expect(birdnet).not.toContainText('light version');
 	await expect(birdnet).not.toContainText('your BirdNET-Pi');
 	const download = birdnet.getByRole('button', { name: 'Download BirdNET (180 MB)' });
 	await expect(download).toBeVisible();
@@ -377,7 +404,7 @@ test('Settings: the BirdNET model says what it is, what is missing and what the 
 	// Pressing it: how far along it is, and that nothing more is asked.
 	await download.click();
 	await expect(birdnet).toContainText('Downloading BirdNET… 71.4 MB of 180 MB', { timeout: 15_000 });
-	await expect(birdnet).toContainText('Listening starts by itself when it is all here.');
+	await expect(birdnet).toContainText('Listening starts automatically when the download is done.');
 	await expect(birdnet.getByRole('button')).toHaveCount(0);
 	expect(asked).toEqual(['POST']);
 
@@ -386,7 +413,7 @@ test('Settings: the BirdNET model says what it is, what is missing and what the 
 	await page.reload();
 	await settled(page);
 	await expect(birdnet).toContainText('BirdNET+ V3.0 is downloaded and checked (180 MB).');
-	await expect(birdnet).toContainText('Nothing more to do here');
+	await expect(birdnet).toContainText('There’s nothing more to do.');
 	await expect(birdnet.getByRole('button')).toHaveCount(0);
 
 	// Beside a BirdNET-Pi, on a small computer: BirdNET-Pi's own, older BirdNET is told from the newer
@@ -394,16 +421,16 @@ test('Settings: the BirdNET model says what it is, what is missing and what the 
 	answer = files('light', true, 'missing');
 	await page.reload();
 	await settled(page);
-	await expect(birdnet).toContainText('The newer BirdNET that Wrennie uses hasn’t been downloaded yet, so Wrennie can’t name any birds.');
-	await expect(birdnet).toContainText('Your BirdNET-Pi has BirdNET too, in an older version, and keeps it.');
-	await expect(birdnet).toContainText('BirdNET+ V3.0, which BirdNET-Pi doesn’t have: that is why there is something to download.');
-	await expect(birdnet).toContainText('This computer gets the light build: under half the size of the full one and quicker, and a little less sure of what it hears.');
+	await expect(birdnet).toContainText('The newer BirdNET that Wrennie uses hasn’t been downloaded yet, so Wrennie can’t identify any birds.');
+	await expect(birdnet).toContainText('BirdNET-Pi also uses BirdNET, but an older version.');
+	await expect(birdnet).toContainText('Wrennie uses the newer BirdNET+ V3.0, so it needs its own download. The one in BirdNET-Pi isn’t changed.');
+	await expect(birdnet).toContainText('This computer will get the light version. It’s less than half the size of the full one and faster, but a little less certain of what it hears');
 	await expect(birdnet.getByRole('button', { name: 'Download BirdNET (78.9 MB)' })).toBeVisible();
 	await fitsAndReads(page, 'on Advanced, with the light build still to download');
 	answer = files('light', true, 'ready');
 	await page.reload();
 	await settled(page);
-	await expect(birdnet).toContainText('BirdNET+ V3.0, light build, is downloaded and checked (78.9 MB).');
+	await expect(birdnet).toContainText('BirdNET+ V3.0, light version, is downloaded and checked (78.9 MB).');
 });
 
 test('Settings: a microphone’s side, how the station updates, and starting over', async ({ page }) => {

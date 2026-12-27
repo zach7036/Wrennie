@@ -38,8 +38,8 @@
 				locating = false;
 				locateError =
 					err.code === err.PERMISSION_DENIED
-						? 'The browser said no. Allow location for this page, or type the numbers in.'
-						: 'Browsers only share location over a secure (https) address. Type the numbers in instead: any map app shows them.';
+						? 'Your browser blocked the location. Allow it for this page, or type the numbers in.'
+						: 'Browsers only share your location over a secure (https) address. Type the numbers in instead. Any map app can show them.';
 			},
 			{ timeout: 10_000 }
 		);

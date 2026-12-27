@@ -72,7 +72,7 @@ def test_a_return_across_the_move_says_what_may_be_behind_it(station):
     heard_on(s, SCREECH, [*range(-200, -150), *range(-5, 1)], moved=-6)
     listens(s, -6)
     back = next(f for f in migration(Ctx(s.con, TZ, NOW))["findings"] if "Screech-Owl is back" in f["title"])
-    assert "A newer BirdNET model names the birds here since September 22" in back["body"]
+    assert "A newer BirdNET model has named the birds here since September 22" in back["body"]
     assert "it may have been here all along" in back["body"] and back["strength"] == "early"
 
 
@@ -83,7 +83,7 @@ def test_a_change_since_last_year_may_be_the_models(station):
     listens(s, -60)
     changed = next(f for f in trends(Ctx(s.con, TZ, NOW))["findings"] if "Screech-Owl" in f["title"])
     assert changed["title"] == "Eastern Screech-Owl is heard less than last year"
-    assert "this may be the model’s doing" in changed["body"] and changed["strength"] == "early"
+    assert "the new model may explain this change" in changed["body"] and changed["strength"] == "early"
 
 
 def test_two_weeks_named_by_two_models_arent_set_side_by_side(station):

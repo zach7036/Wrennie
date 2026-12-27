@@ -53,7 +53,7 @@
 
 <svelte:head><title>Insights · Wrennie</title></svelte:head>
 
-<TopicHeader title="This week" description={week ? `${week}: the few things worth knowing.` : 'The few things worth knowing.'} />
+<TopicHeader title="This week" description={week ? `Highlights from ${week}.` : 'Highlights from the last seven days.'} />
 
 {#snippet bars(f: Finding)}
 	<div class="spark" aria-hidden="true">
@@ -70,13 +70,13 @@
 	</div>
 {:else if !data.first_listening_date}
 	<section class="card say-so">
-		<h2 class="section-title">Nothing to tell yet</h2>
-		<p>The station hasn’t heard a bird yet. After a few days of listening, this page says who has arrived, when the morning’s song starts, and what else stands out.</p>
+		<h2 class="section-title">Nothing to show yet</h2>
+		<p>The station hasn’t heard a bird yet. After a few days of listening, this page will show which birds have arrived, when the morning’s song starts, and anything else that stands out.</p>
 	</section>
 {:else if !lead}
 	<section class="card say-so">
 		<h2 class="section-title">A steady week</h2>
-		<p>Nothing stands out. When a bird arrives, a night is busy or a pattern changes, it is said here first.</p>
+		<p>Nothing unusual this week. New arrivals, busy nights and changes in the usual pattern will show up here.</p>
 	</section>
 {:else}
 	<div class="flow">

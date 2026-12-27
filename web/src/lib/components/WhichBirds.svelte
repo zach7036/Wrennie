@@ -36,21 +36,21 @@
 		{
 			key: 'never',
 			title: 'Never listen for',
-			hint: 'For a bird BirdNET keeps hearing in something else. It isn’t detected or recorded at all. (To keep what is heard of a bird and only leave it out of the counts, use “Never count this bird” on its page.)',
-			none: 'No bird is ignored.',
+			hint: 'For a bird BirdNET keeps detecting by mistake. It won’t be detected or recorded at all. To keep its recordings and only leave it out of your counts, use “Never count this bird” on its page instead.',
+			none: 'No birds on this list.',
 			pick: 'Which bird should the station never listen for?'
 		},
 		{
 			key: 'always',
 			title: 'Always allow',
-			hint: 'Counted however unlikely it is here: always listened for, never set aside, and never made to wait for your yes.',
-			none: 'No bird is counted against the odds.',
+			hint: 'These birds count even when they’re unlikely here. They’re never set aside and never wait for your approval.',
+			none: 'No birds on this list.',
 			pick: 'Which bird should always be allowed?'
 		},
 		{
 			key: 'only',
 			title: 'Listen only for',
-			hint: 'With any bird here, the station ignores every other bird: nothing else is detected or recorded.',
+			hint: 'If you add any birds here, the station ignores all others. Nothing else is detected or recorded.',
 			none: 'The station listens for every bird.',
 			pick: 'Which bird should the station listen for?'
 		}
@@ -90,7 +90,7 @@
 		if (adding === 'score') {
 			// A little under the station's own score to start from; the list lets it be set exactly.
 			const start = SCORES.reduce((best, s) => (Math.abs(s - (rules!.min_conf - 0.1)) < Math.abs(best - (rules!.min_conf - 0.1)) ? s : best));
-			change(bird, { min_conf: start }, `The ${bird.common_name} is now counted from ${fixed(start, 2)}.`);
+			change(bird, { min_conf: start }, `The ${bird.common_name} now needs a score of ${fixed(start, 2)} to count.`);
 			return;
 		}
 		if (adding === 'only' && rules && !rules.only.length) {
@@ -113,10 +113,10 @@
 	}
 
 	const remove = (bird: RuleBird, key: ListKey) =>
-		change(bird, { rule: 'auto' }, key === 'only' ? `The ${bird.common_name} is off the list.` : `The ${bird.common_name} is back to the station’s own rules.`);
+		change(bird, { rule: 'auto' }, key === 'only' ? `The ${bird.common_name} is off the list.` : `The ${bird.common_name} now follows the station’s usual rules.`);
 
 	const picker = $derived.by(() => {
-		if (adding === 'score') return { title: 'Which bird gets its own score?', lead: 'Lower catches more of a quiet bird you know is here; higher is stricter for one that’s often a mistake.' };
+		if (adding === 'score') return { title: 'Which bird gets its own score?', lead: 'Use a lower score for a quiet bird you know is here, or a higher one for a bird that’s often a mistake.' };
 		const list = LISTS.find((l) => l.key === adding)!;
 		return { title: list.pick, lead: list.hint };
 	});
@@ -132,8 +132,8 @@
 			<p class="only-on" role="note">
 				<Icon name="headphones" size={17} />
 				<span>
-					The station is listening only for {rules.only.length === 1 ? 'this one bird' : `these ${plural(rules.only.length, 'bird')}`}.
-					Every other bird is ignored until the “Listen only for” list below is empty again.
+					The station is only listening for {rules.only.length === 1 ? 'this one bird' : `these ${plural(rules.only.length, 'bird')}`}.
+					Every other bird is ignored until you clear the “Listen only for” list below.
 				</span>
 			</p>
 		</div>
@@ -154,7 +154,7 @@
 						<li>
 							<BirdArt sci={bird.sci_name} size={32} radius={9} />
 							<a class="bird-name" href="/birds/{bird.species_id}">{bird.common_name}</a>
-							<button class="x" type="button" disabled={busy} onclick={() => remove(bird, list.key)} aria-label="Take the {bird.common_name} off “{list.title}”">
+							<button class="x" type="button" disabled={busy} onclick={() => remove(bird, list.key)} aria-label="Remove the {bird.common_name} from “{list.title}”">
 								<Icon name="x" size={14} />
 							</button>
 						</li>
@@ -168,10 +168,10 @@
 	<div class="block list" id="rule-score">
 		<div class="list-head">
 			<div class="list-text">
-				<h3>A score of their own</h3>
+				<h3>Birds with their own score</h3>
 				<p class="hint">
-					Count a bird from its own score instead of the station’s ({fixed(rules.min_conf, 2)}): lower for a quiet bird you know is here, higher for one that’s
-					often a mistake. It applies from now on; what was heard before stays as it was.
+					Give a bird its own minimum score instead of the station’s ({fixed(rules.min_conf, 2)}). Use a lower score for a quiet bird you
+					know is here, or a higher one for a bird that’s often a mistake. This only affects new detections.
 				</p>
 			</div>
 			<button class="btn btn-line sm" type="button" disabled={busy} onclick={() => add('score')}><Icon name="plus" size={15} />Add a bird</button>
@@ -183,24 +183,24 @@
 						<BirdArt sci={bird.sci_name} size={32} radius={9} />
 						<a class="bird-name" href="/birds/{bird.species_id}">{bird.common_name}</a>
 						<label>
-							<span class="visually-hidden">Score to count the {bird.common_name} from</span>
+							<span class="visually-hidden">Minimum score for the {bird.common_name}</span>
 							<select
 								value={bird.min_conf}
 								disabled={busy}
-								onchange={(e) => change(bird, { min_conf: Number(e.currentTarget.value) }, `The ${bird.common_name} is now counted from ${fixed(Number(e.currentTarget.value), 2)}.`)}
+								onchange={(e) => change(bird, { min_conf: Number(e.currentTarget.value) }, `The ${bird.common_name} now needs a score of ${fixed(Number(e.currentTarget.value), 2)} to count.`)}
 							>
 								{#if !SCORES.includes(bird.min_conf)}<option value={bird.min_conf}>{fixed(bird.min_conf, 2)}</option>{/if}
 								{#each SCORES as s (s)}<option value={s}>{fixed(s, 2)}</option>{/each}
 							</select>
 						</label>
-						<button class="x" type="button" disabled={busy} onclick={() => change(bird, { min_conf: null }, `The ${bird.common_name} is counted from the station’s score again.`)} aria-label="Give the {bird.common_name} the station’s score again">
+						<button class="x" type="button" disabled={busy} onclick={() => change(bird, { min_conf: null }, `The ${bird.common_name} uses the station’s score again.`)} aria-label="Give the {bird.common_name} the station’s score again">
 							<Icon name="x" size={14} />
 						</button>
 					</li>
 				{/each}
 			</ul>
 		{:else}
-			<p class="none">Every bird is counted from the station’s score.</p>
+			<p class="none">Every bird uses the station’s score.</p>
 		{/if}
 	</div>
 	{#if said}<div class="block"><p class={said.ok ? 'saved' : 'form-error'} role="status">{said.text}</p></div>{/if}
@@ -210,8 +210,8 @@
 
 <ConfirmDialog bind:open={onlyOpen} title="Listen only for the {onlyFirst?.common_name ?? 'bird'}?" action="Listen only for it" {busy} onconfirm={listenOnly}>
 	<p>
-		From now on the station ignores every other bird: nothing else is detected, counted or recorded, until this list is empty again. What it
-		has already heard stays as it is.
+		The station will ignore every other bird. Nothing else will be detected, counted or recorded until this list is empty again. Earlier
+		detections aren’t affected.
 	</p>
 	<p>You can add more birds to listen for afterwards.</p>
 </ConfirmDialog>

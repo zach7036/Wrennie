@@ -30,9 +30,9 @@
 	/** What Wrennie does, in the order it does it. */
 	const DOES: { icon: IconName; name: string; text: string }[] = [
 		{ icon: 'mic', name: 'Listen', text: 'A microphone outside listens around the clock.' },
-		{ icon: 'sparkle', name: 'Identify', text: 'BirdNET names each bird it hears, on the station itself.' },
-		{ icon: 'birds', name: 'Explore', text: 'See who is singing now, and each day hour by hour.' },
-		{ icon: 'insights', name: 'Understand', text: 'Findings build as it listens: arrivals, the dawn chorus, the weather.' }
+		{ icon: 'sparkle', name: 'Identify', text: 'BirdNET identifies each bird, right on the station itself.' },
+		{ icon: 'birds', name: 'Explore', text: 'See what’s singing now and what was heard each day.' },
+		{ icon: 'insights', name: 'Understand', text: 'Learn about arrivals, the dawn chorus and the effect of weather.' }
 	];
 
 	async function begin() {
@@ -73,7 +73,7 @@
 			// On to the rest of setting up; or, on a station that has moved, to what came over with it.
 			await goto(auth.me?.moved_welcome ? '/setup/moved' : '/setup/station', { replaceState: true });
 		} catch (err) {
-			error = err instanceof ApiError ? err.message : 'The station could not be reached. Is it running?';
+			error = err instanceof ApiError ? err.message : 'The station couldn’t be reached. Is it running?';
 		} finally {
 			busy = false;
 		}
@@ -87,8 +87,8 @@
 		overline="Welcome"
 		title={moved ? 'Your station has moved to Wrennie.' : 'Let’s put your yard on the air.'}
 		lede={moved
-			? `Wrennie runs it now, with everything from ${old} brought along. All it needs is an account for you.`
-			: 'An account for you, then five short steps. You can change any of it later.'}
+			? `Wrennie now runs your station, with everything from ${old} brought over. You just need to create your account.`
+			: 'Create your account, then follow five short steps. You can change everything later.'}
 		wide
 	>
 		<ol class="does">
@@ -108,8 +108,8 @@
 	<AuthShell
 		title="Make this station yours."
 		lede={handed
-			? 'Your setup code came along with you. All that’s left is your name and a password.'
-			: 'To show it’s yours, enter the setup code the installer ended with.'}
+			? 'Your setup code is already filled in. Just add your name and a password.'
+			: 'Enter the setup code the installer showed at the end. It proves the station is yours.'}
 		wide
 	>
 		<form onsubmit={submit}>
@@ -126,7 +126,7 @@
 					maxlength="20"
 				/>
 				{#if handed}
-					<span class="hint">Filled in for you: it shows the station is yours. Leave it as it is.</span>
+					<span class="hint">This is filled in for you and proves the station is yours. You don’t need to change it.</span>
 				{:else}
 					<span class="hint">It’s also saved on the station, in a file called <span class="code">setup-code</span> in its data folder.</span>
 				{/if}
@@ -164,7 +164,7 @@
 				{#if problem}
 					<p class="form-error" id="password-hint" role="alert">{problem}</p>
 				{:else}
-					<p class="under" id="password-hint">At least 8 characters. A few words together is easy to remember and hard to guess.</p>
+					<p class="under" id="password-hint">At least 8 characters. A few words together are easy to remember and hard to guess.</p>
 				{/if}
 			</div>
 			{#if error && !problem}<p class="form-error" role="alert">{error}</p>{/if}
@@ -173,7 +173,7 @@
 			</button>
 		</form>
 		<p class="help">
-			You’ll be the station’s admin: you can add the rest of the household, and share it with friends, from Settings → People &amp; sharing.
+			You’ll be the station’s admin. You can add your family or share it with friends later in Settings → People &amp; sharing.
 		</p>
 	</AuthShell>
 {/if}

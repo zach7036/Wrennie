@@ -38,7 +38,7 @@
 <svelte:head><title>Arrival dates · Insights · Wrennie</title></svelte:head>
 
 <ResearchTrail title="Arrival dates" />
-<TopicHeader title="Arrival dates" description="Every arrival of the last twelve months, beside the one about a year before." />
+<TopicHeader title="Arrival dates" description="When each bird arrived over the last twelve months, compared with about a year earlier." />
 
 {#if error}
 	<p class="card say-so">Couldn’t load the arrival dates: {error}</p>
@@ -47,7 +47,7 @@
 {:else if !data.arrival_table.length}
 	<section class="card say-so">
 		<h2 class="section-title">No arrivals yet</h2>
-		<p>A bird arrives when it is heard for the first time, or again after three weeks or more of silence. Each one is listed here.</p>
+		<p>An arrival is a bird’s first time here, or its return after three weeks or more away. Each one will be listed here.</p>
 	</section>
 {:else}
 	<section class="panel">
@@ -75,7 +75,7 @@
 		{#if data.arrival_table.length > FEW && !picked.value.all}
 			<button class="show-all" type="button" onclick={() => picked.set({ all: true })}>Show all {data.arrival_table.length} arrivals<Icon name="chevDown" size={15} /></button>
 		{/if}
-		{#if unsure}<p class="panel-note">* The station was off for part of the two weeks before, so the bird may have arrived sooner.</p>{/if}
+		{#if unsure}<p class="panel-note">* The station was off for part of the two weeks before this date, so the bird may have arrived earlier.</p>{/if}
 	</section>
 {/if}
 

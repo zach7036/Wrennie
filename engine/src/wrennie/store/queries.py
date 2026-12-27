@@ -483,7 +483,7 @@ def now_summary(
                     "first_ever",
                     first,
                     f"{first['common_name']} is new here",
-                    f"First heard at {_hm(first['start_utc_ms'], tz)}. It has never been recorded here before.",
+                    f"First heard at {_hm(first['start_utc_ms'], tz)}. This is the first time it’s been heard here.",
                 )
             )
         elif standing == "back":
@@ -736,7 +736,7 @@ def _more_stories(
                         first,
                         f"{first['common_name']} is a rare visitor",
                         f"Heard at {_hm(first['start_utc_ms'], tz)}. It has been heard here on only "
-                        f"{heard_on} days in all.",
+                        f"{heard_on} days so far.",
                     )
                 )
             elif unusual_here(con, first["sci_name"], today):
@@ -745,8 +745,8 @@ def _more_stories(
                         "unusual_here",
                         first,
                         f"{first['common_name']} is unusual here this week",
-                        f"Heard at {_hm(first['start_utc_ms'], tz)}. BirdNET’s map of where birds live "
-                        "doesn’t expect it near you at this time of year: worth a listen.",
+                        f"Heard at {_hm(first['start_utc_ms'], tz)}. BirdNET doesn’t expect it near you at this time of year, so it’s worth a "
+                        "listen.",
                     )
                 )
 
@@ -835,7 +835,7 @@ def _more_stories(
                         "quiet",
                         "Quieter than usual",
                         f"{fmt.count(so_far)} detections by {by}, where about {fmt.count(usual)} is usual "
-                        "for this time of day. Rain and wind are the usual reasons.",
+                        "for this time of day. Rain or wind is often the reason.",
                         now_ms,
                     )
                 )

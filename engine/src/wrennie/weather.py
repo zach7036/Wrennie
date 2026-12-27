@@ -209,22 +209,22 @@ def _plain(exc: Exception, entity: str | None = None) -> str:
     if isinstance(exc, urllib.error.HTTPError):
         if exc.code in (401, 403):
             return (
-                "Home Assistant turned the station away: check the token (a long-lived access token, made "
-                "on your profile page in Home Assistant)."
+                "Home Assistant didn't accept the token. Check it, or make a new long-lived access token "
+                "on your profile page in Home Assistant."
             )
         if exc.code == 404:
             return f"Home Assistant doesn’t know {entity}." if entity else "Home Assistant answered 404."
         if 300 <= exc.code < 400:
             return (
-                "That address sends the station on to another one, and the token doesn’t follow. Use the "
-                "address Home Assistant itself answers at (https:// if that is where it lives)."
+                "That address redirects to another one, so the token can’t be used. Enter Home "
+                "Assistant’s final address instead, starting with https:// if that’s what it uses."
             )
         return f"Home Assistant answered with an error ({exc.code})."
     text = str(exc).lower()
     if any(
         s in text for s in ("getaddrinfo", "name resolution", "nodename", "no address", "name or service")
     ):
-        return "Home Assistant’s address couldn’t be found. Check it, and that the station is on the same network."
+        return "Home Assistant’s address couldn’t be found. Check the address and make sure the station is on the same network."
     if "timed out" in text or "timeout" in text:
         return "Home Assistant didn’t answer in time."
     if "refused" in text:
@@ -292,7 +292,7 @@ def _out_of_date(state: dict, now_ms: int) -> str | None:
         hours = age // 3_600_000
         return f"hasn’t reported for {'over an hour' if hours < 2 else f'{hours} hours'}"
     if age < -AHEAD_MS:
-        return "reports a time ahead of the station’s clock"
+        return "is reporting a time ahead of the station’s clock"
     return None
 
 
@@ -310,10 +310,10 @@ def read_sensors(
     last hour). Raises SensorError, in plain words, when Home Assistant can't be asked, doesn't know
     an entity, or has nothing up to date."""
     if not url or not (temperature or weather):
-        raise SensorError("Say where Home Assistant is, and which of its entities to read.")
+        raise SensorError("Enter Home Assistant’s address and which of its entities to use.")
     if not token:
         raise SensorError(
-            "Home Assistant needs a token: make a long-lived access token on your profile page there."
+            "Home Assistant needs a token. Make a long-lived access token on your profile page there."
         )
     now = now_ms if now_ms is not None else round(time.time() * 1000)
     out: dict = {}
@@ -350,13 +350,13 @@ def read_sensors(
             raise SensorError(
                 f"{temperature} {dated}."
                 if dated
-                else f"{temperature} isn’t giving a temperature just now (it says “{said[:40]}”)."
+                else f"{temperature} isn’t giving a temperature right now (it says “{said[:40]}”)."
             )
     if not out:
         if stale:
             raise SensorError(f"Nothing up to date from Home Assistant: {'; '.join(stale)}.")
         raise SensorError(
-            "Home Assistant answered, but with nothing Wrennie can use: no temperature, sky or wind."
+            "Home Assistant answered, but it didn’t send a temperature, sky or wind reading Wrennie can use."
         )
     return out
 

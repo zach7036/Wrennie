@@ -86,7 +86,7 @@
 	 */
 	const again = (b: DroppedBird) =>
 		act(async () => {
-			if (b.review_id == null) throw new Error(`“Your answers” lists each answer about the ${b.common_name}: take one back there, and Review asks again.`);
+			if (b.review_id == null) throw new Error(`Go to “Your answers”, find an answer about the ${b.common_name} and take it back. Review will then ask again.`);
 			// What that answer said, so that Undo can give it again.
 			const it = (await api.answers({ species_id: b.species_id, limit: 20 })).items.find((i) => i.answer.review_id === b.review_id);
 			await api.undoReview(b.review_id);
@@ -148,13 +148,13 @@
 			</ul>
 		</section>
 		<p class="foot">
-			BirdNET can be very sure of a sound and still be wrong. If you did see one of these, “It was here” counts it, now and for the next
-			{plural(data.season_days, 'day')}.
-			{#if auth.can('admin')}<a href="/station/settings/detection#which-birds-count">Which birds count</a> sets where the line is.{/if}
+			BirdNET can be very sure of a sound and still be wrong. If you did see one of these, press “It was here” and it will count, now and for
+			the next {plural(data.season_days, 'day')}.
+			{#if auth.can('admin')}You can change which birds are set aside in <a href="/station/settings/detection#which-birds-count">Which birds count</a>.{/if}
 		</p>
 	{:else}
 		<section class="card none">
-			<p>Nothing was set aside in the last {days} days: every bird heard clearly was likely enough here to count, or to ask you about.</p>
+			<p>Nothing was set aside in the last {days} days.</p>
 		</section>
 	{/if}
 
@@ -163,8 +163,9 @@
 			<div class="panel-top">
 				<h2 class="section-title" id="no-title">Set aside after your answers</h2>
 				<p>
-					You said no to each recording Review played of {dropped.length === 1 ? 'this bird' : 'these'}, so nothing of {dropped.length === 1 ? 'it' : 'them'} counts for now.
-					Wrennie asks again only if a clearly better recording comes.
+					You said no to each recording Review played of {dropped.length === 1 ? 'this bird' : 'these birds'}, so
+					{dropped.length === 1 ? 'it isn’t' : 'they aren’t'} counted for now. Wrennie will only ask again if it gets a clearly better
+					recording.
 				</p>
 			</div>
 			<ul class="rows">

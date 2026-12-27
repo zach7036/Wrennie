@@ -129,7 +129,7 @@ for (const kind of ['counted', 'waiting', 'set-aside'] as const) {
 		await check(page, `/birds/${bird!.species_id}`);
 		const box = page.getByRole('region', { name: 'At your station' });
 		await expect(box).toBeVisible();
-		await expect(box.locator('.standing')).toContainText(kind === 'counted' ? 'Counts.' : kind === 'waiting' ? 'Waits for your yes.' : 'Set aside.');
+		await expect(box.locator('.standing')).toContainText(kind === 'counted' ? 'Counts.' : kind === 'waiting' ? 'Waits for your approval.' : 'Set aside.');
 	});
 }
 

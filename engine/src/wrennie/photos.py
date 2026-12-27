@@ -395,7 +395,7 @@ def run(
     if not any(counts.values()):
         return "every bird has its photo"
     if unreachable >= 2 and not counts["ok"]:
-        return "Wikimedia couldn't be reached; trying again later"
+        return "Couldn't reach Wikimedia. Trying again later"
     parts = [f"{counts['ok']} photos fetched"]
     if counts["none"]:
         parts.append(f"{counts['none']} birds without a free photo")

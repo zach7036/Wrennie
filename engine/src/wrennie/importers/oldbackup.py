@@ -125,8 +125,8 @@ class Incoming:
         if b.database is None and not b.files and not b.recordings:
             self.discard()
             raise NotABackup(
-                "That file holds none of what a BirdNET-Pi backup does (birds.db, birdnet.conf, By_Date). "
-                "Choose the file BirdNET-Pi’s System Controls → Backup data made."
+                "That file doesn’t have anything from a BirdNET-Pi backup in it (birds.db, birdnet.conf, "
+                "By_Date). Choose the file you made in BirdNET-Pi with System Controls → Backup data."
             )
         return b
 
@@ -143,8 +143,8 @@ class Incoming:
             return self.error
         if isinstance(self.error, tarfile.TarError):
             return NotABackup(
-                "That file isn’t a backup made by BirdNET-Pi: its Tools → System Controls → Backup data "
-                "makes a file named like backup-20260927T101500.tar."
+                "That file isn’t a BirdNET-Pi backup. To make one, go to Tools → System Controls → "
+                "Backup data in BirdNET-Pi. The file’s name will look like backup-20260927T101500.tar."
             )
         return NotABackup(f"The backup couldn’t be written to the station: {self.error}")
 
@@ -171,9 +171,9 @@ class Incoming:
                 b.files[parts[0]] = tar.extractfile(member).read().decode("utf-8-sig", "replace")
         elif parts == ["birds.db"]:
             if member.size > MAX_DATABASE:
-                raise NotABackup("Its birds.db is far larger than any BirdNET-Pi database: that isn’t one.")
+                raise NotABackup("Its birds.db file is too large to be a BirdNET-Pi database.")
             if shutil.disk_usage(self.data.root).free < 2 * member.size + SPARE:
-                raise NotABackup("There isn’t room on the station for BirdNET-Pi’s history.")
+                raise NotABackup("There isn’t enough space on the station for BirdNET-Pi’s history.")
             part = self._database.with_suffix(".db.part")
             self._copy(tar, member, part)
             part.replace(self._database)

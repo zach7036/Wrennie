@@ -9,7 +9,12 @@ station's place only when Wrennie next starts.
 In the file, in this order: ``manifest.json`` (what this is, and the size and SHA-256 of the
 database and settings), ``wrennie.db``, ``wrennie.json``, ``secrets.json`` when the station's backups
 include them, every file under ``clips/``, ``trash/`` and ``media/``, and last ``recordings.json``:
-the size and SHA-256 of each of those files, worked out as they went past.
+the size and SHA-256 of each of those files, worked out as they went past, and the names of the
+recordings that couldn't be put in whole.
+
+A recording that is missing never stops a restore: one bad file mustn't make a whole backup
+useless. But it is always said, before anything is replaced: when a backup is read back, what it
+holds is compared with what its own database knows of, so it can't pass for complete.
 
 Nothing in an uploaded file is trusted. Only plain files with the names above are taken, each is
 written inside the staging folder and nowhere else, and every one must match its hash before the
@@ -21,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import logging
 import os
 import shutil
 import sqlite3
@@ -46,14 +52,16 @@ SMALL = 4 << 20  # the most a manifest may weigh
 # manifest's size once, and a backup of more than 32,500 recordings could be made but not restored.)
 LISTED = 256 << 20
 
+log = logging.getLogger("wrennie.backup")
+
 
 def carried(data: DataDir, database: Path | None = None) -> Iterator[tuple[str, Path]]:
     """Every file a full backup carries besides the database and settings: (its name in the
     backup, where it is), in a steady order.
 
-    The recordings are the ones the database knows (``database``: the copy being sent, so the
-    two agree to the moment; the station's own otherwise), not whatever lies in the folder: a
-    recording saved while the backup is on its way belongs to the next one. Recordings that were
+    The recordings, of birds and of other sounds, are the ones the database knows (``database``: the
+    copy being sent, so the two agree to the moment; the station's own otherwise), not whatever
+    lies in the folder: a recording saved while the backup is on its way belongs to the next one. Recordings that were
     only ever linked from a BirdNET-Pi beside the station stay where they are. What waits in
     Recently deleted, and the pictures, go as they are found.
     """
@@ -61,7 +69,13 @@ def carried(data: DataDir, database: Path | None = None) -> Iterator[tuple[str, 
     if source.exists():
         con = sqlite3.connect(f"{source.resolve().as_uri()}?mode=ro", uri=True)
         try:
-            paths = [r[0] for r in con.execute("SELECT path FROM clips WHERE external = 0 ORDER BY path")]
+            paths = [
+                r[0]
+                for r in con.execute(
+                    "SELECT path FROM clips WHERE external = 0 "
+                    "UNION SELECT clip_path FROM other_sounds WHERE clip_path IS NOT NULL ORDER BY 1"
+                )
+            ]
         except sqlite3.DatabaseError:
             paths = []
         finally:
@@ -84,6 +98,25 @@ def carried(data: DataDir, database: Path | None = None) -> Iterator[tuple[str, 
                 yield inside, path
 
 
+def recordings(con: sqlite3.Connection) -> dict:
+    """How many recordings a full backup made now would hold, of birds and of other sounds, and how
+    large they are; and the same of those that are only linked from a BirdNET-Pi beside the station,
+    which it wouldn't."""
+    own, own_bytes, linked, linked_bytes = con.execute(
+        "SELECT coalesce(sum(external = 0), 0), coalesce(sum(CASE WHEN external = 0 THEN bytes END), 0), "
+        "coalesce(sum(external = 1), 0), coalesce(sum(CASE WHEN external = 1 THEN bytes END), 0) FROM clips"
+    ).fetchone()
+    sounds, sound_bytes = con.execute(
+        "SELECT count(*), coalesce(sum(clip_bytes), 0) FROM other_sounds WHERE clip_path IS NOT NULL"
+    ).fetchone()
+    return {
+        "recordings": own + sounds,
+        "bytes": own_bytes + sound_bytes,
+        "linked": linked,
+        "linked_bytes": linked_bytes,
+    }
+
+
 def _header(name: str, size: int, mtime: int) -> bytes:
     info = tarfile.TarInfo(name)
     info.size = size
@@ -101,9 +134,11 @@ class Outgoing:
     answer at once if there is no room for that), and ``pieces`` then gives the file itself."""
 
     def __init__(self, data: DataDir, *, secrets: bool = False, now_ms: int | None = None) -> None:
+        from .backup import copied
         from .store import connect, schema_version
 
         self.data = data
+        self.missing: list[str] = []  # recordings that couldn't be put in, or not whole
         self.stamp = _stamp(now_ms)
         self.name = f"wrennie-full-{self.stamp}.tar"
         self._mtime = int((now_ms / 1000) if now_ms else time.time())
@@ -118,7 +153,8 @@ class Outgoing:
             )
         self._work = tempfile.TemporaryDirectory(dir=data.backups, prefix=".full-")
         try:
-            copy = Path(self._work.name) / "wrennie.db"
+            work = Path(self._work.name)
+            copy = work / "wrennie.db"
             con = connect(data.db_path)
             try:
                 con.execute("VACUUM INTO ?", (str(copy),))
@@ -127,12 +163,12 @@ class Outgoing:
                 con.close()
             self._first = {"wrennie.db": copy}
             if data.settings_path.exists():
-                self._first["wrennie.json"] = data.settings_path
+                self._first["wrennie.json"] = copied(data.settings_path, work)
             if secrets and (data.root / "secrets.json").exists():
-                self._first["secrets.json"] = data.root / "secrets.json"
+                self._first["secrets.json"] = copied(data.root / "secrets.json", work)
             settings = (
-                json.loads(data.settings_path.read_text(encoding="utf-8"))
-                if data.settings_path.exists()
+                json.loads(self._first["wrennie.json"].read_text(encoding="utf-8"))
+                if "wrennie.json" in self._first
                 else {}
             )
             self.manifest = {
@@ -161,27 +197,42 @@ class Outgoing:
             listed: dict[str, dict] = {}
             for name, path in carried(self.data, self._first["wrennie.db"]):
                 yield from self._file(name, path, listed)
-            body = json.dumps({"count": len(listed), "files": listed}).encode()
+            body = json.dumps({"count": len(listed), "files": listed, "missing": self.missing}).encode()
+            if self.missing:
+                log.warning("%d recordings couldn't be put in the full backup", len(self.missing))
             yield _member("recordings.json", body, self._mtime)
             yield b"\0" * (BLOCK * 2)
         finally:
             self._work.cleanup()
 
     def _file(self, name: str, path: Path, listed: dict[str, dict] | None = None) -> Iterator[bytes]:
-        """One file as it goes into the .tar; its size and hash are noted in ``listed``. A file
-        tidied away since it was found is simply not in the backup."""
+        """One file as it goes into the .tar; its size and hash are noted in ``listed``. A recording
+        that is gone, or can't be read to its end, is noted as ``missing``. (A picture, or something in
+        Recently deleted, that went since it was found is simply not in the backup.)"""
         try:
             fh = open(path, "rb")  # noqa: SIM115 (closed below, after the last piece)
         except OSError:
+            if listed is None:  # (the database or the settings: without them it is no backup)
+                raise
+            if name.startswith("clips/"):
+                self.missing.append(name)
             return
         with fh:
             size = os.fstat(fh.fileno()).st_size
             digest = hashlib.sha256()
             yield _header(name, size, self._mtime)
-            left = size
+            left, whole = size, True
             while left:
-                piece = fh.read(min(CHUNK, left))
-                if not piece:  # shorter than it said it was: the rest goes as zeros, and is hashed as sent
+                try:
+                    piece = fh.read(min(CHUNK, left)) if whole else b""
+                except OSError:  # (a card with a bad spot in it)
+                    piece = b""
+                if not piece:
+                    # Shorter than it said it was. Its size has gone out already, so the rest goes as
+                    # zeros; and it is noted, so that it is never put back as if it were the recording.
+                    if listed is None:
+                        raise BackupError(f"{name} couldn't be read to its end, so there is no backup.")
+                    whole = False
                     piece = b"\0" * min(CHUNK, left)
                 left -= len(piece)
                 digest.update(piece)
@@ -190,6 +241,8 @@ class Outgoing:
                 yield b"\0" * (-size % BLOCK)
             if listed is not None:
                 listed[name] = {"sha256": digest.hexdigest(), "bytes": size}
+                if not whole:
+                    self.missing.append(name)
 
     def discard(self) -> None:
         self._work.cleanup()
@@ -319,7 +372,7 @@ class Incoming:
         if small and info.size > (SMALL if name == "manifest.json" else LISTED):
             raise BackupError("That file isn’t a full backup made by Wrennie.")
         if shutil.disk_usage(self.data.root).free < info.size + SPARE:
-            raise BackupError("The station ran out of room for the backup.")
+            raise BackupError("The station ran out of space for the backup.")
         self._digest = hashlib.sha256()
         self._padding = -info.size % BLOCK
         if small:
@@ -366,20 +419,21 @@ class Incoming:
                 self._out.close()
                 self._out = None
             if self._member is not None or not self._ended or self.manifest is None or self._listed is None:
-                raise BackupError("The backup stopped part-way: the whole file didn’t arrive.")
+                raise BackupError("The upload stopped before the whole backup arrived.")
             for name, expected in self.manifest["files"].items():
                 got = self._seen.get(name)
                 if name not in TOP or got is None or got.get("sha256") != expected.get("sha256"):
                     raise BackupError(f"{name} in the backup is missing or damaged.")
             if "wrennie.db" not in self.manifest["files"]:
-                raise BackupError("The backup has no database in it.")
+                raise BackupError("The backup doesn’t include a database.")
             said = set(self.manifest["files"]) | {"manifest.json", "recordings.json"}
             if any(name in TOP and name not in said for name in self._seen):
                 raise BackupError(
                     "That file isn’t a full backup made by Wrennie (it holds something it shouldn’t)."
                 )
             listed = self._listed.get("files")
-            if not isinstance(listed, dict):
+            broken = self._listed.get("missing") or []  # (backups made before 1.0.0 don't have it)
+            if not isinstance(listed, dict) or not isinstance(broken, list):
                 raise BackupError("The backup’s list of recordings can’t be read.")
             carried = {n: v for n, v in self._seen.items() if n not in TOP}
             if set(carried) != set(listed):
@@ -398,12 +452,17 @@ class Incoming:
             con = sqlite3.connect(self.staging / "wrennie.db")
             try:
                 result = con.execute("PRAGMA integrity_check").fetchone()[0]
+                own, linked = _known(con)
             except sqlite3.DatabaseError as exc:
                 raise BackupError("The backup’s database is damaged.") from exc
             finally:
                 con.close()
             if result != "ok":
                 raise BackupError(f"The backup’s database is damaged ({result}).")
+            for name in {n for n in broken if isinstance(n, str)} & set(carried):
+                # (Only part of it could be read when the backup was made: the rest is zeros.)
+                self.staging.joinpath(*name.split("/")).unlink(missing_ok=True)
+                del carried[name]
             summary = {
                 "kind": "full",
                 "created": self.manifest.get("created"),
@@ -411,6 +470,10 @@ class Incoming:
                 "wrennie": self.manifest.get("wrennie"),
                 "secrets": "secrets.json" in self.manifest["files"],
                 "recordings": sum(1 for n in carried if n.startswith("clips/")),
+                # Recordings its detections had that it can't bring back: ones it doesn't hold whole, and
+                # ones that only played from a BirdNET-Pi's own folder, which isn't here.
+                "missing": sum(1 for n in own if n not in carried),
+                "linked": sum(1 for path in linked if not os.path.isfile(path)),
                 "bytes": self.received,
             }
             (self.staging / READY).write_text(json.dumps(summary), encoding="utf-8")
@@ -424,6 +487,41 @@ class Incoming:
             self._out.close()
             self._out = None
         shutil.rmtree(self.staging, ignore_errors=True)
+
+
+def _known(con: sqlite3.Connection) -> tuple[list[str], list[str]]:
+    """The recordings a database knows of: its own, by their names in a full backup, and the paths
+    of those that are only linked from a BirdNET-Pi."""
+    own, linked = [], []
+    for path, external in con.execute("SELECT path, external FROM clips"):
+        linked.append(path) if external else own.append(f"clips/{path}")
+    try:
+        sounds = con.execute("SELECT clip_path FROM other_sounds WHERE clip_path IS NOT NULL").fetchall()
+    except sqlite3.OperationalError:  # (a database from before other sounds were noted)
+        sounds = []
+    return own + [f"clips/{r[0]}" for r in sounds], linked
+
+
+def shortfall(held: dict) -> list[str]:
+    """What a backup that was read back can't bring, in words, for whoever is about to restore it."""
+    out = []
+    if missing := held.get("missing"):
+        one = missing == 1
+        out.append(
+            f"{missing:,} recording{' is' if one else 's are'} missing from this backup. "
+            f"{'Its detection is' if one else 'Their detections are'} in it."
+        )
+    if linked := held.get("linked"):
+        out.append(
+            f"{linked:,} recording{' was' if linked == 1 else 's were'} kept in BirdNET-Pi's own folder, "
+            "which isn't on this station."
+        )
+    if not held.get("secrets"):
+        out.append(
+            "It has no passwords in it. The station keeps its own for cameras and alerts that are the same "
+            "in the backup. Any others have to be typed in again."
+        )
+    return out
 
 
 def staged(data: DataDir) -> dict | None:
@@ -453,7 +551,8 @@ def apply(
     from .backup import make, put_back
 
     staging = data.root / STAGING
-    if staged(data) is None:
+    held = staged(data)
+    if held is None:
         discard(data)
         return None
     before = None
@@ -463,7 +562,9 @@ def apply(
         for folder in FOLDERS:  # (one the backup has nothing in is empty on the station after it)
             (staging / folder).mkdir(exist_ok=True)
     names = [n for n in ("wrennie.db", "wrennie.json", "secrets.json") if (staging / n).exists()]
-    put_back(data, staging, names, folders=FOLDERS, moving=moving)
+    # (Whether it has passwords is what it said when it was read: of one cut short, they may be in
+    # their place already.)
+    put_back(data, staging, names, passwords=bool(held.get("secrets")), folders=FOLDERS, moving=moving)
     # Copies made for playing: of recordings that are no longer the station's.
     shutil.rmtree(data.cache, ignore_errors=True)
     discard(data)

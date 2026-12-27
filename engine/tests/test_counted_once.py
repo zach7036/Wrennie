@@ -4,7 +4,7 @@ import datetime as dt
 
 import pytest
 
-from wrennie import export, likely
+from wrennie import likely
 from wrennie.models.base import ModelInfo
 from wrennie.store import library
 from wrennie.store import queries as q
@@ -162,9 +162,7 @@ def test_it_is_still_a_yes_to_the_bird(repo):
     assert jay in standing.established and jay in standing.allowed and jay in standing.listed
     assert q._review_counts(con)[jay] == {"verified": 1}
     assert {r[0] for r in con.execute(q.CONFIRMED_BIRDS)} == {jay}
-    # A checklist of what was confirmed by listening has the bird; and it is in "You said yes".
-    rows = export.ebird_rows(con, TZ, location="Yard", latitude=None, longitude=None)
-    assert [r[0] for r in rows] == ["Blue Jay"]
+    # And it is in "You said yes".
     assert library._filters(
         TZ, species_id=None, first=None, last=None, min_conf=None, pinned=False, answer="yes"
     )

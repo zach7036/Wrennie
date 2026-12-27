@@ -8,7 +8,12 @@ A clip is the event's clearest window with some sound before and after it. It is
 once every window it reaches into has been scored, and is cut short of any window a voice
 was heard in, so no saved audio comes from a moment speech was detected, however long the
 clip is asked to be. An event that closes before then (or at shutdown) gets what has been
-scored that far, never audio a window has still to hear.
+scored that far, never audio a window has still to hear. An event whose clearest window has a
+voice reaching into it (possible where windows start less than half a window apart: then more
+than its two neighbours overlap it) still counts, and that window isn't kept.
+
+What a voice scores is taken as the model gave it. The station's sensitivity bends every score,
+for the birds' sake, and mustn't turn the voice filter down (or up) with them.
 """
 
 from __future__ import annotations
@@ -20,7 +25,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..likely import Lines, mark
-from ..models.base import HUMAN_CLASSES, NON_BIRD_CLASSES, Classifier
+from ..models.base import HUMAN_CLASSES, NON_BIRD_CLASSES, Classifier, sharpen
 from .events import ClosedEvent, EventBuilder
 
 
@@ -167,6 +172,7 @@ class Detector:
         self.config = config
         self.rate = classifier.info.sample_rate
         self.window_samples = classifier.info.window_samples
+        self.slope = float(classifier.info.params.get("slope") or 1.0)  # the sensitivity its scores have
         self.hop_samples = max(1, round(config.hop_seconds * self.rate))
         # Around the best window: as much before and after as the asked-for length leaves.
         extra = max(0.0, config.clip_seconds - self.window_samples / self.rate)
@@ -194,12 +200,12 @@ class Detector:
             padded[: len(samples)] = samples
             samples = padded
         scores = self.classifier.scores(samples[None, :])[0]
-        # (A threshold of 0 is the filter switched off, not "every score is a voice".)
-        speech = bool(
-            self.config.privacy_threshold > 0
-            and len(self.species.human)
-            and scores[self.species.human].max() >= self.config.privacy_threshold
-        )
+        # A voice is heard by its score as the model gave it: no recording has any of this window
+        # then. The birds in and beside it are dropped where the voice still scores as much with the
+        # station's sensitivity in it, so turning that up never costs a bird that counted before.
+        voice, bent = self._voice(scores)
+        heard = voice >= self.config.privacy_threshold
+        speech = heard and bent >= self.config.privacy_threshold
         cand = self.species.candidates
         hit_idx = cand[scores[cand] >= self.species.floors(self.config.min_conf)]
         others = self.species.others
@@ -216,16 +222,25 @@ class Detector:
         if self._first_scored is None:
             self._first_scored = start_sample
         self._scored_until = window.end_sample
-        if speech:
+        if heard:
             self._speech.append((window.start_sample, window.end_sample))
         self.stats["windows"] += 1
-        self.stats["speech_windows"] += int(speech)
+        self.stats["speech_windows"] += int(heard)
         out: list[DetectedEvent] = []
         if self._pending is not None:
             out += self._commit(self._pending, next_speech=speech)
         self._pending = window
         self._serve_wants()
         return out
+
+    def _voice(self, scores: np.ndarray) -> tuple[float, float]:
+        """The window's highest score for a voice: as the model gave it, and with the station's
+        sensitivity in it. (With the filter switched off, a threshold of 0, there is never one: not
+        "every score is a voice".)"""
+        if self.config.privacy_threshold <= 0 or not len(self.species.human):
+            return -1.0, -1.0
+        bent = scores[self.species.human].max()
+        return float(sharpen(np.asarray(bent), 1.0 / self.slope)), float(bent)
 
     def flush(self) -> list[DetectedEvent]:
         """Commit the last window and close every open event (end of stream or shutdown)."""
@@ -293,7 +308,11 @@ class Detector:
 
     def _cut(self, want: _Want) -> tuple[np.ndarray, int] | None:
         """The clip for ``want``: its clearest window with as much around it as was asked for, as
-        far as windows have been scored, and short of any window a voice was heard in."""
+        far as windows have been scored, and short of any window a voice was heard in. None when
+        one reaches into the clearest window itself (the event keeps what was cut for it before,
+        if anything was), or when the audio has gone."""
+        if any(a < want.best_end and b > want.best_start for a, b in self._speech):
+            return None
         start = max(want.start, self._first_scored or 0, 0)
         # Only sound every window reaching into it has scored (the newest window's last stretch is
         # still to be heard by the next one), but always the clearest window itself.

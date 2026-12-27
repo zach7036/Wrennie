@@ -111,47 +111,49 @@ def fix(name: str, request: Request, ctx: App, con: Db, identity: Me, body: FixI
     now = ctx.clock()
     if name == "resume":
         ctx.settings = ctx.settings_store.set(pause=None)
-        said = "Listening starts again within a few seconds."
+        said = "Listening will start again in a few seconds."
     elif name == "use-microphone":
         # In place of a BirdNET-Pi's live stream, once BirdNET-Pi no longer records: never while it
         # does, or the two would fight over the microphone (and BirdNET-Pi would stop recording).
         if system.others_recording():
             raise HTTPException(
                 409,
-                "BirdNET-Pi (or another program) is still recording from the microphone, so Wrennie can’t "
-                "use it as well. Stop that recording first, then try again.",
+                "BirdNET-Pi or another program is still using the microphone, so Wrennie can’t. Stop "
+                "that program first, then try again.",
             )
         current = ctx.settings_store.current()
         stream = any(runtime.birdnet_pi_stream(s) and s.enabled for s in current.sources)
         ctx.settings = ctx.settings_store.set(sources=runtime.with_microphone(current))
-        said = "Wrennie listens to the microphone within a few seconds." + (
-            " BirdNET-Pi’s live stream is turned off (in Settings → Listening, where it can be turned on again)."
+        said = "Wrennie will start listening to the microphone in a few seconds." + (
+            " BirdNET-Pi’s live stream is turned off. You can turn it back on in Settings → Listening."
             if stream
             else ""
         )
     elif name == "restart-listening":
         Repository(con).bump_meta(RESTART_KEY)
-        said = "Every microphone and stream is being started again."
+        said = "Every microphone and stream is restarting."
     elif name in ("restart-wrennie", "clock"):
         if not power.available():
             raise HTTPException(
-                409, "This station wasn't set up by Wrennie's installer, so it can't do that itself."
+                409, "This station wasn't set up with Wrennie's installer, so it can't do this automatically."
             )
         if name == "clock":
             if body is None or body.utc_ms is None:
                 raise HTTPException(422, "The time to set it to is missing.")
             power.ask(ctx.data.root, "clock", utc_ms=body.utc_ms)
-            said = "Asked. The clock is set within a few seconds, unless the computer keeps it right itself."
+            said = (
+                "The clock will be set in a few seconds, unless the computer already sets it automatically."
+            )
         else:
             power.ask(ctx.data.root, "restart")
-            said = "Wrennie is restarting. The app is back in about half a minute."
+            said = "Wrennie is restarting. It will be back in about half a minute."
     elif name == "weather":
         jobs.poke(con, "weather", now)
         jobs.poke(con, "sensors", now)
-        said = "Asked. The weather is fetched within a few seconds."
+        said = "The weather will update in a few seconds."
     elif name == "photos":
         jobs.poke(con, "photos", now)
-        said = "Asked. Photos are fetched within a few seconds."
+        said = "Photos will start downloading in a few seconds."
     else:
         started = backup_task(ctx).start(ctx.data, ctx.settings.storage.backup_secrets)
         said = "A backup is being made." if started else "A backup is already being made."
@@ -343,7 +345,7 @@ def ask_power(body: PowerIn, request: Request, ctx: App, con: Db, identity: Me) 
     """Restart Wrennie, or restart or shut down the computer it runs on."""
     if not power.available():
         raise HTTPException(
-            409, "This station wasn't set up by Wrennie's installer, so it can't do that itself."
+            409, "This station wasn't set up with Wrennie's installer, so it can't do this automatically."
         )
     power.ask(ctx.data.root, body.action)
     _audit(ctx, con, request, identity, f"power_{body.action}")
@@ -360,7 +362,7 @@ def set_clock(body: ClockIn, request: Request, ctx: App, con: Db, identity: Me) 
     isn't keeping its clock right itself."""
     if not power.available():
         raise HTTPException(
-            409, "This station wasn't set up by Wrennie's installer, so it can't do that itself."
+            409, "This station wasn't set up with Wrennie's installer, so it can't do this automatically."
         )
     power.ask(ctx.data.root, "clock", utc_ms=body.utc_ms)
     _audit(ctx, con, request, identity, "clock_set", utc_ms=body.utc_ms)
@@ -387,7 +389,7 @@ def start_over(body: StartOverIn, request: Request, ctx: App, con: Db, identity:
     if body.confirm.strip().lower() != startover.CONFIRM:
         raise HTTPException(422, f"Type “{startover.CONFIRM}” to go ahead.")
     if ctx.importer.running:
-        raise HTTPException(409, "History is being brought in right now. Wait for it to finish first.")
+        raise HTTPException(409, "History is being brought over right now. Wait for it to finish first.")
     if backup_task(ctx).state.get("running"):
         raise HTTPException(409, "A backup is being made right now. Wait for it to finish first.")
     removed = startover.start_over(ctx.data)

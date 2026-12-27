@@ -74,7 +74,7 @@
 		// A .tar says so in its first block: anything else is turned away before any of it is sent.
 		const start = new Uint8Array(await file.slice(0, 512).arrayBuffer());
 		if (start.length < 512 || new TextDecoder().decode(start.slice(257, 262)) !== 'ustar') {
-			refused = `That file isn’t a backup made by ${old}: its ${oldTools()} → System Controls → Backup data makes a file named like backup-20260927T101500.tar.`;
+			refused = `That file isn’t a ${old} backup. To make one, open ${oldTools()} → System Controls and press Backup data. The file’s name looks like backup-20260927T101500.tar.`;
 			return;
 		}
 		if (withRecordings && there && file.size + SPARE > there.free_bytes) {
@@ -84,7 +84,7 @@
 		const held = await history?.sendBackup(file, withRecordings);
 		if (!held) return;
 		if (Object.keys(held.files).length) await settings?.give(held.files, true);
-		if (held.no_room) said = `There wasn’t room for ${number(held.no_room)} of its recordings; the rest came.`;
+		if (held.no_room) said = `There wasn’t enough space for ${number(held.no_room)} of its recordings. The rest were copied.`;
 		else if (!held.history) said = 'That backup had no birds.db in it, so there was no history to bring in. Its settings are listed below.';
 	}
 
@@ -102,18 +102,17 @@
 {#snippet backup()}
 	<ol class="steps">
 		<li>
-			In {old}, open <strong>{oldTools()} → System Controls</strong> and press <strong>Backup data</strong>. One file downloads
-			(<span class="code">backup-….tar</span>) with what it heard, how it was set up and its recordings. With years of recordings it is
-			large, and takes a while. (Recordings {old} couldn’t finish with, in its <span class="code">BirdSongs/Failed</span> folder,
-			aren’t in it.)
+			In {old}, open <strong>{oldTools()} → System Controls</strong> and press <strong>Backup data</strong>. This downloads one file
+			(<span class="code">backup-….tar</span>) with its history, settings and recordings. If you have years of recordings, the file is large and
+			takes a while. (It doesn’t include recordings {old} couldn’t process, which are in its <span class="code">BirdSongs/Failed</span> folder.)
 		</li>
-		<li>Choose that file here. What it heard starts coming in, and its settings are listed for you to look through before anything changes.</li>
+		<li>Choose that file here. Its history starts coming over right away. Its settings are listed for you to look through first, before anything changes.</li>
 	</ol>
 	<label class="check">
 		<input type="checkbox" bind:checked={withRecordings} disabled={working} />
 		<span>
 			Bring its recordings too
-			<small>They need about as much room here as the file is large{there ? ` (the station has ${bytes(there.free_bytes)} free)` : ''}.</small>
+			<small>You’ll need about as much free space as the size of the file{there ? ` (the station has ${bytes(there.free_bytes)} free)` : ''}.</small>
 		</span>
 	</label>
 	<label class="btn {beside ? 'btn-line' : 'btn-ink'} choose" class:off={working}>
@@ -135,9 +134,8 @@
 		<section class="way" aria-labelledby="way-beside">
 			<svelte:element this={heading} id="way-beside" class="part-title">The {old} on this computer</svelte:element>
 			<p class="say">
-				Wrennie reads it where it is, and changes nothing of it.
-				{#if there.recordings}Its recordings play here from its own folder (not those it couldn’t finish with, in
-					<span class="code">BirdSongs/Failed</span>, which stay with it).{/if}
+				Wrennie only reads its files and never changes them. {#if there.recordings}Its recordings play here from its own folder, except the
+				ones it couldn’t process (in <span class="code">BirdSongs/Failed</span>).{/if}
 			</p>
 			<div class="row">
 				{#if there.history}
@@ -174,11 +172,11 @@
 		{#if linked && !copying}
 			<p class="say">
 				{number(linked)}
-				{linked === 1 ? 'recording still plays' : 'recordings still play'} from {old}’s own folder ({bytes(there?.linked.bytes ?? 0)}). They go
-				when {old} does. Keep copies here and they stay; {old}’s own files are only read.
+				{linked === 1 ? 'recording still plays' : 'recordings still play'} from {old}’s folder ({bytes(there?.linked.bytes ?? 0)}). If {old}
+				is ever removed, they’re lost too, unless you keep copies here. {old}’s own files aren’t changed.
 			</p>
 			{#if !room}
-				<p class="hint">Copies of them all need more room than the station has free ({bytes(there?.free_bytes ?? 0)}).</p>
+				<p class="hint">There isn’t enough free space to copy them all. The station has {bytes(there?.free_bytes ?? 0)} free.</p>
 			{/if}
 			<div class="row">
 				<button class="btn btn-line" type="button" onclick={() => copies?.keep()} disabled={working || !room}>Keep copies here</button>

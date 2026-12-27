@@ -116,8 +116,12 @@ row per 3-second chunk; visits group events further for the UI.
   everything heard before is gone through again a bird at a time (`likely.look_again`, the
   `likely` job): history brought over from BirdNET-Pi Enhanced included. Raising the first line
   leaves the birds on the list there; lowering it counts what waited between the two.
-- *Privacy gate.* When human speech is detected, the surrounding audio is discarded and never stored or
-  uploaded. The speech classifier is separate from the species model, so it works with any model.
+- *Privacy gate.* The model also names human voices. A window with one in it, and the windows on
+  either side, count no birds, and no recording holds any of it. A voice's score is taken as the
+  model gave it: the station's sensitivity, which bends every score for the birds' sake, can't turn
+  the filter down with them. (With the sensitivity turned up, a voice whose bent score falls short
+  of the bar leaves the birds counted and only the sound out.) It is as good as the model: a faint
+  or distant voice can be missed, and what the app says of it says so.
 - *Noise gate* for wind, rain and clipping, reported as station health.
 - *Rules*, one per bird (`species_prefs`): **never** counted; **always** counted, however unlikely it is here
   (always listened for, never set aside, never made to wait); or one of the birds the station listens **only** for (with any such bird, every other is
@@ -316,7 +320,9 @@ answers caught without it.) Its files are removed from a station that has them
 station asks for (`storage.clip_seconds`, 3 to 15 seconds in all; 6 by default). It is cut from the
 ring buffer only once every window that reaches into it has been scored, and cut short of any
 window a voice was heard in, so no saved audio comes from a moment speech was detected, however
-long the recording is. An event that closes sooner (a restart, the end of a file) gets what has
+long the recording is. Where windows start less than half a window apart (an overlap of more
+than 1.5 seconds, which a BirdNET-Pi may bring along), a voice two or more windows away can still
+reach into the clearest one: the bird counts, and that window isn't kept. An event that closes sooner (a restart, the end of a file) gets what has
 been scored so far, never audio no window has heard. Recordings are stored as Opus, which is much
 smaller than today’s MP3-plus-PNG pair; spectrograms are drawn in the browser, so no images are
 stored. A recording is kept only while there is room for it (see Storage, retention and backups).
@@ -411,23 +417,37 @@ Reviewed false positives are excluded through one shared query layer, so every p
   database made with `VACUUM INTO` while listening carries on, plus the settings and, only if asked,
   `secrets.json`, in one `.tar.gz` readable only by the station's user, with a manifest listing each
   file's SHA-256. Kept: 3 nightly, 2 weekly, 2 before updates, 2 before upgrades (the copies
-  migrations make), 5 made by hand. A backup that won't fit is skipped and the Station page says so.
+  migrations make), 5 made by hand. One that is waiting to be restored, or is being restored, is never tidied away. A
+  backup that won't fit is skipped and the Station page says so. The Backups page says which ones
+  contain passwords.
+- **Passwords after a restore** (`wrennie/passwords.py`). A backup without `secrets.json` leaves the
+  station's own in place, and those are kept by a stream's name or by the number of the place an
+  alert goes to, which every station counts from 1. So only what still fits is kept: a place's when
+  it is the same place (its number, kind and the moment it was made, and its mail server or broker),
+  a stream's or a camera's when its address is the same, and the station's own keys when the backup
+  is of this station. The rest is taken out before anything else is moved, and nothing is sent to a
+  place that has lost its password: the Notifications page and the check-up say to set it up again.
 - **Restoring** checks every hash and the database's `integrity_check` first, refuses a backup
   made by a newer Wrennie than the station runs, and backs up what it replaces. `wrennie backup
   restore <file>` does it while Wrennie is stopped; from the app, a restore is staged and done at
   the next start, before anything opens the database.
 - **The full backup** (`wrennie/fullbackup.py`) holds the recordings too: `GET /backups/full.tar`
   writes one ordinary `.tar` straight to whoever is downloading it, piece by piece, so nothing as
-  large as a station's recordings is kept twice on its disk (only the database is copied first, so
-  that what is sent is one moment). In it, in order: a manifest with the hashes of the database
-  and settings, those files, every recording the database knows (not whatever lies in the
-  folder), what waits in Recently deleted, the pictures, and last a list of each of those files
-  with its size and SHA-256, worked out as it went past.
+  large as a station's recordings is kept twice on its disk (only the database, the settings and
+  the passwords are copied first, so that what is sent is one moment, whatever is saved meanwhile). In it, in order: a manifest with the hashes of the database
+  and settings, those files, every recording the database knows, of birds and of other sounds (not
+  whatever lies in the folder, nor what only plays from a BirdNET-Pi's own folder: the Backups page
+  says how many those are, and where to keep copies of them first), what waits in Recently deleted, the pictures, and last a list of each of those files
+  with its size and SHA-256, worked out as it went past. A recording that is gone, or that can't be
+  read to its end, doesn't stop the backup: that list names it as `missing`.
 - **Restoring from a file** (`POST /backups/upload`, the file itself as the body): one of the
   station's ordinary backups is kept beside the others and staged; a full backup is read as it
   arrives, each file written into a staging folder and nowhere else. Nothing in an uploaded file
   is trusted: only plain files with the names Wrennie writes are taken (no links, no folders, no
-  path that climbs out), and every one must match its hash before the backup is called good.
+  path that climbs out), and every one must match its hash before the backup is called good. The
+  recordings it holds are then compared with what its own database knows of, and how many are missing
+  is said before it is restored (in the app and by `wrennie backup restore`). Restoring it is still
+  possible: the detections are all there.
   Staged, it takes the station's place at the next start: database, settings and recordings (the
   recordings it replaces are not kept: a disk rarely has room for both).
 - **A restore is done whole or not at all** (`backup.put_back`). The room for it, with the copy of
@@ -529,7 +549,7 @@ Reviewed false positives are excluded through one shared query layer, so every p
   that fails to load leaves the old one listening and reports why; only the sources whose settings
   changed restart, each with its own stop, while the others keep capturing. The heartbeat carries
   the revision in use, so the app can say "Saved. The station is using these settings."
-- **Said before it is saved.** Settings → Detection opens with "In force now": what the station
+- **Said before it is saved.** Settings → Detection opens with "Current settings": what the station
   goes by at this moment, read from the saved settings and never from the controls under it (the
   score a bird counts at and in how many windows, from how likely a new bird counts by itself,
   under how likely a bird is set aside, how many birds have rules of their own, whether voices
@@ -645,8 +665,8 @@ Reviewed false positives are excluded through one shared query layer, so every p
 - **Review, in its own words.** Three pages headed "Review", with a line under that saying what
   the page is for and the way to the other two (`ReviewTop.svelte`): To check, Your answers and
   Set aside. To check asks one question at a time: the bird ("Do you hear a Purple Finch?", and
-  under it "Other birds or noises in it too? Still yes.", as most recordings have several), a
-  chip saying where it stands ("Waits for your yes", "Counts already", "Not counted"), why it is
+  under it "Answer yes even if you also hear other birds or noises.", as most recordings have several), a
+  chip saying where it stands ("Waits for your approval", "Counts already", "Not counted"), why it is
   asked in a line under that, its recording with which of the bird's recordings it is ("1 of
   3"), and four answers, each with what it does written under it (`ReviewAnswer.svelte`):
   "Yes, I hear it", "No, another bird" (which asks which one, or takes "I don't know which"),
@@ -680,7 +700,7 @@ Reviewed false positives are excluded through one shared query layer, so every p
   last day, week, 30 days, 90 days, year) and Sort; all of it is in the address (`show`,
   `heard`, `sort`, `q`). The line under the page's name is short on purpose: how many species
   and since when ("196 species since March 2026"). The birds that wait for a yes are not among
-  those, so they stand apart on a pill beside it ("22 more need your yes", the way to Review);
+  those, so they stand apart on a pill beside it ("22 more need your approval", the way to Review);
   how many the owner has confirmed is the number on that filter. The find box also finds birds
   that aren't on the list, under a heading of their own ("Not on your list") below the
   station's birds and never among them. Under "Identified by BirdNET" each card has "Yes, I have this bird", so
@@ -701,7 +721,7 @@ Reviewed false positives are excluded through one shared query layer, so every p
   about it, the five facts, when it calls, its year (days heard but not counted are hatched)
   and its last visits, with "Its last day in the Journal". How the station treats it is one
   box, "At your station" (`BirdAtStation.svelte`), beside those when the bird counts and first
-  on the page when it doesn't: where it stands in words (Counts, Waits for your yes, Set
+  on the page when it doesn't: where it stands in words (Counts, Waits for your approval, Set
   aside, Left out, Not counted yet) and why; "Confirmed by you", or "Identified by BirdNET" of a
   bird that counts and "Not confirmed yet" of one that doesn't; a line when the station doesn't
   listen for the bird, with why (a rule of its owner's, or the location model never expecting it
@@ -884,7 +904,7 @@ Reviewed false positives are excluded through one shared query layer, so every p
   back to the list, narrowed. Delete asks what to delete (`DeleteChoice.svelte`: the detection
   with its recording, or only the recording). Recently deleted, for whoever runs the station,
   lists what waits: recordings deleted on their own, then detections in the groups they were
-  deleted in, each with "Put back" and "Remove for good". Removing for good asks first, in the
+  deleted in, each with "Restore" and "Remove for good". Removing for good asks first, in the
   app's own dialog (`ConfirmDialog.svelte`); "Remove all for good" stands last and apart.
 - **Display mode** (`/display`, opened from Live or the Station page): the station on a wall, a
   spare screen, or left
@@ -1412,10 +1432,10 @@ comes: a photo of each bird, and the weather at its place. Each has its switch.)
   the station, a bird back after a while, a bird that is rare here; the days behind the last two
   are Detection's, a link away), then asks how much the place in view hears: only what is news,
   news and each bird's first visit of the day, every visit, or no birds; "A new bird waiting for
-  your yes" is a switch under it. "How often" holds the gap before the same bird is told of again, quiet
+  your approval" is a switch under it. "How often" holds the gap before the same bird is told of again, quiet
   hours, the summary of the day and the weekly report. "What an alert says" keeps Wrennie's own wording until
   "Change the wording" is pressed, and has the switch for the bird's photo. "Which birds" is for
-  every place at once, and "Sent lately" lists what went out and what failed. The engine keeps
+  every place at once, and "Recently sent" lists what went out and what failed. The engine keeps
   one set of choices for each place, so with more than one place that hears about birds, "Choices
   for" picks whose choices the cards under it show. The alert itself is drawn
   as a phone shows it (`PhoneAlert.svelte`), from the station's latest bird and the wording as it
@@ -1474,7 +1494,8 @@ comes: a photo of each bird, and the weather at its place. Each has its switch.)
   `/phone` page, over the network at home, with what the phone answered. Both are told what they need
   in the part of the address after the #, which a browser never sends, so the website isn't told
   either. Nobody need be signed in on the phone: the code is long and random, and good for one phone
-  and for an hour, or for as long as it is on a screen (`phones.py`). The code has the station's
+  and for an hour, or for as long as it is on a screen (`phones.py`). Until a phone has used it,
+  asking for a code again gives the same one, so the page never waits for a code no phone was shown. The code has the station's
   address by name and by number, because not every phone finds a name ending in `.local`. The phone
   is a place once a test gets through to it, and a press on an alert opens the station at its web
   address, where it has one.
@@ -1492,14 +1513,6 @@ comes: a photo of each bird, and the weather at its place. Each has its switch.)
   called every few minutes while the engine says it is listening, by its own last word. When the
   station stops listening nothing is sent, and the monitor's own alarm does the telling: an outage
   is noticed even when the station can't say anything at all.
-- **eBird** takes birds a person identified, so its export (`wrennie/export.py`, from Insights → Explore the data) holds
-  only detections confirmed in Review, as hourly checklists in eBird's Record Format. Whoever
-  exports says what the checklists say of themselves: the location's name, state and country codes,
-  how many people were listening, comments, and whether they are stationary (as long as the station
-  really listened that hour) or incidental (no claim about how long). `GET /export/ebird` answers
-  with how much the file would hold and its first lines, which the dialog shows before anything is
-  downloaded; what was typed is remembered on the device. A station doesn't travel, so there is no
-  distance.
 - **Field guides.** A bird's page links to All About Birds, Wikipedia and xeno-canto, under
   "Read more elsewhere" (`wrennie/guides.py`). Every address is built from the bird's own names, so there is no table of
   another site's codes to keep current: All About Birds files a bird under its English name (read
@@ -1555,7 +1568,8 @@ and says what came back, or what is wrong, in plain words, and keeps nothing.
 - **Deny by default.** A pure ASGI middleware (so live streams pass straight through) checks every
   `/api` request against the route list in `engine/src/wrennie/auth/policy.py`; a route that isn't
   listed needs an admin, and a test fails if any route is unlisted. Before signing in, `/api/v2/health`
-  says only whether the station is up.
+  says only whether the station is up, and when it last had sound from a microphone or camera (for
+  the updater, which asks before and after an update).
 - **The listening address** for other apps carries a key that opens the MP3 stream and nothing
   else. The station keeps only the key's SHA-256 (in `secrets.json`), so the address is shown once,
   when it is made; making another stops the old one working, and it can be turned off. Wrennie
@@ -1664,7 +1678,10 @@ and says what came back, or what is wrong, in plain words, and keeps nothing.
   update request) checks the signature and files, installs beside the running release, backs the
   station up, switches `current` in one step, restarts, and waits three minutes for the new version to
   answer healthy; if it doesn't, it **goes back automatically**, restoring the backup too since a
-  migration may have changed the database. CI builds a release and installs it on a fresh machine
+  migration may have changed the database. Where a microphone or camera was giving sound just before,
+  healthy means getting sound from one of them again: any sound, so a quiet yard is no trouble, and
+  one that works is enough. When the version it went back to gets no sound either, the update wasn't
+  the cause (`old_too` in its status), and it is tried again another night. CI builds a release and installs it on a fresh machine
   with `install.sh` on every change. `.github/workflows/upgrade.yml` goes further whenever the
   installer, the updater or the dependencies change, and weekly: on a machine with systemd it
   installs a signed release, claims the station, updates to a newer one, then gives it a release

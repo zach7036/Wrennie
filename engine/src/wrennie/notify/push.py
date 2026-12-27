@@ -188,7 +188,7 @@ def _why(exc: Exception, endpoint: str) -> str:
     log.warning("no alert to %s: %s", host, type(exc).__name__, exc_info=exc)
     if isinstance(exc, OSError):  # (every way requests has of not getting through is one)
         return f"{service} couldn't be reached. Check the station's internet connection."
-    return "The station couldn't prepare the alert. Its log says why."
+    return "The station couldn't prepare the alert. Check its logs for details."
 
 
 def to_phone(
@@ -202,14 +202,14 @@ def to_phone(
     """Send ``message`` to one phone: ``phone`` is what its browser answered, {endpoint, p256dh, auth}.
     A press on it opens the station at its web address, where it has one: a phone is often not at home."""
     if not phone:  # (one from a trial version, which used another app)
-        raise ChannelError("Phones are set up another way now. Remove this one, then set it up again.")
+        raise ChannelError("Phones are now set up in a different way. Remove this one, then set it up again.")
     tell = _teller(secrets, message, webpush, message.get("url"))
     try:
         tell(phone["endpoint"], phone["p256dh"], phone["auth"], new)
     except Exception as exc:
         if _status(exc) in GONE:
             raise ChannelError(
-                "This phone stopped taking alerts. Remove it here, then set it up again."
+                "This phone stopped accepting alerts. Remove it here, then set it up again."
             ) from exc
         raise ChannelError(_why(exc, phone["endpoint"])) from exc
 

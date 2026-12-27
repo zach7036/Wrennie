@@ -112,8 +112,8 @@ class Unavailable(Exception):
 
 
 BUSY = (
-    "The station’s memory card or disk was too busy for ten minutes to save more. What was checked is "
-    "kept, and the rest is tried again within the hour."
+    "The station’s memory card or disk was too busy to save more. What was already checked is saved, and "
+    "the rest will be tried again within the hour."
 )
 
 
@@ -143,7 +143,7 @@ def availability(settings: Settings, data: DataDir) -> tuple[bool, str | None]:
     if det.model != "birdnet-3.0":
         return (
             False,
-            "The sound check goes with the new BirdNET model (V3.0), which this station isn’t using.",
+            "The sound check needs the newer BirdNET model (V3.0), which this station isn’t using.",
         )
     model_dir = data.model_dir(settings)
     for name in (birdnet3.MODEL_FILES[det.model_size], birdnet3.LABELS_FILE):
@@ -167,7 +167,7 @@ def short_of_memory(which: str, meminfo: str | Path = "/proc/meminfo") -> str | 
         return None
     return (
         f"There isn’t enough free memory for a second copy of the BirdNET model just now: about {need:,} MB is needed and "
-        f"{free_kb // 1024:,} MB is free. Listening carries on as it was, and this is tried again in an hour."
+        f"{free_kb // 1024:,} MB is free. The station keeps listening and will try this again in an hour."
     )
 
 
@@ -787,7 +787,7 @@ def _spawn(data: DataDir) -> dict:
     if done.returncode == -signal.SIGTERM:  # (the station is stopping: nothing went wrong)
         return {"report": {"stopped": True}}
     if done.returncode in (-9, 137):
-        return {"failed": "The computer stopped it, most likely because memory was running out."}
+        return {"failed": "The computer stopped it, most likely because it was running out of memory."}
     said_last = [t.strip() for t in done.stderr.splitlines() if t.strip()]
     said_last = [t for t in said_last if not t.startswith(("INFO:", "WARNING:"))]
     return {"failed": (said_last[-1] if said_last else f"It stopped (exit status {done.returncode}).")[:300]}

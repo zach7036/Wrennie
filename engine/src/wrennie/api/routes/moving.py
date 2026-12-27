@@ -64,18 +64,18 @@ def _ready(ctx: AppContext, timezone: str | None = None) -> str:
     nothing else is being brought in and the station has a place (BirdNET-Pi's times are local ones:
     without the zone they can't be read right)."""
     if ctx.importer.running:
-        raise HTTPException(409, "Something is already being brought in. Wait for it to finish.")
+        raise HTTPException(409, "Something is already being brought over. Wait for it to finish.")
     if timezone:
         try:
             ZoneInfo(timezone)
         except (ZoneInfoNotFoundError, ValueError) as exc:
-            raise HTTPException(422, f"{timezone} isn’t a time zone Wrennie knows.") from exc
+            raise HTTPException(422, f"{timezone} isn’t a time zone Wrennie recognizes.") from exc
         return timezone
     settings = ctx.settings
     if settings.location.timezone == "UTC" and not settings.location.is_set:
         raise HTTPException(
             422,
-            "Tell Wrennie where the station is first (its time zone), so BirdNET-Pi's times convert correctly.",
+            "Set the station's location first, so Wrennie knows which time zone BirdNET-Pi's times are in.",
         )
     return settings.location.timezone
 
@@ -103,7 +103,9 @@ def _room_for(ctx: AppContext, size: int) -> None:
     free, spare = shutil.disk_usage(ctx.data.root).free, _spare(ctx)
     if free < 2 * size + spare:
         need = (2 * size + spare - free) / 1024**2
-        raise HTTPException(507, f"The station needs about {need:,.0f} MB more free space to bring this in.")
+        raise HTTPException(
+            507, f"The station needs about {need:,.0f} MB more free space to bring this over."
+        )
 
 
 def _noted(ctx: AppContext, request: Request, identity, action: str, **details) -> None:
@@ -142,9 +144,9 @@ async def import_birdnetpi(request: Request, ctx: App, identity: Me, timezone: s
     except ValueError:
         length = 0
     if length <= 0:
-        raise HTTPException(411, "Choose the birds.db file to bring in.")
+        raise HTTPException(411, "Choose the birds.db file to bring over.")
     if length > MAX_UPLOAD:
-        raise HTTPException(413, "That file is far larger than a BirdNET-Pi database; choose birds.db.")
+        raise HTTPException(413, "That file is too large to be a BirdNET-Pi database. Choose birds.db.")
     _room_for(ctx, length)
     folder = ctx.data.root / "imports"
     folder.mkdir(parents=True, exist_ok=True)
@@ -155,10 +157,10 @@ async def import_birdnetpi(request: Request, ctx: App, identity: Me, timezone: s
             async for chunk in request.stream():
                 written += len(chunk)
                 if written > length:
-                    raise HTTPException(400, "The upload was longer than it said it would be.")
+                    raise HTTPException(400, "The upload didn’t match the file’s size. Try again.")
                 out.write(chunk)
         if written != length:
-            raise HTTPException(400, "The upload stopped before the whole file arrived. Try again.")
+            raise HTTPException(400, "The upload stopped before it finished. Try again.")
         detections = check_upload(part)
         upload = part.with_suffix("")  # birdnetpi-<ms>.db
         part.replace(upload)
@@ -170,7 +172,7 @@ async def import_birdnetpi(request: Request, ctx: App, identity: Me, timezone: s
         raise
     if not ctx.importer.start(upload, timezone, detections, remove=(upload,)):
         upload.unlink(missing_ok=True)
-        raise HTTPException(409, "Something is already being brought in. Wait for it to finish.")
+        raise HTTPException(409, "Something is already being brought over. Wait for it to finish.")
     _noted(ctx, request, identity, "history_import", detections=detections)
     return _history(ctx)
 
@@ -205,7 +207,7 @@ async def import_backup(
         raise HTTPException(422, str(exc)) from exc
     except ClientDisconnect:
         await run_in_threadpool(incoming.discard)
-        raise HTTPException(400, "The upload stopped before the whole file had arrived.") from None
+        raise HTTPException(400, "The upload stopped before it finished.") from None
     except BaseException:
         incoming.discard()  # (not awaited: when the request itself is being cancelled, nothing awaited would run)
         raise
@@ -225,7 +227,7 @@ async def import_backup(
             if conf is not None:
                 conf.unlink(missing_ok=True)
             await run_in_threadpool(incoming.discard)
-            raise HTTPException(409, "Something is already being brought in. Wait for it to finish.")
+            raise HTTPException(409, "Something is already being brought over. Wait for it to finish.")
     elif brought.folder is not None:  # recordings with no history to join
         await run_in_threadpool(shutil.rmtree, brought.folder, True)
     _noted(
@@ -285,7 +287,7 @@ def import_beside(request: Request, ctx: App, identity: Me, timezone: str | None
     except (NotBirdNetPi, OSError) as exc:
         raise HTTPException(
             422,
-            "BirdNET-Pi’s database on this computer couldn’t be read. Its history can still come from a copy of birds.db.",
+            "BirdNET-Pi’s database on this computer couldn’t be read. You can still bring over its history from a copy of birds.db.",
         ) from exc
     # Nothing of BirdNET-Pi's is removed afterwards: only the import's own copies are.
     conf = _conf_copy(ctx, ctx.beside.files().get("birdnet.conf"))
@@ -301,7 +303,7 @@ def import_beside(request: Request, ctx: App, identity: Me, timezone: str | None
     ):
         if conf is not None:
             conf.unlink(missing_ok=True)
-        raise HTTPException(409, "Something is already being brought in. Wait for it to finish.")
+        raise HTTPException(409, "Something is already being brought over. Wait for it to finish.")
     _noted(ctx, request, identity, "history_import", detections=detections, beside=True)
     return _history(ctx)
 
@@ -311,10 +313,12 @@ def keep_recordings(request: Request, ctx: App, con: Db, identity: Me) -> dict:
     """Keep copies of the recordings that play from a BirdNET-Pi's own folder, so they stay when
     BirdNET-Pi is gone. BirdNET-Pi's files are only read. Progress is in ``GET /import/birdnetpi``."""
     if ctx.importer.running:
-        raise HTTPException(409, "Something is already being brought in. Wait for it to finish.")
+        raise HTTPException(409, "Something is already being brought over. Wait for it to finish.")
     count, size = library.linked(con)
     if not count:
-        raise HTTPException(409, "No recordings play from a BirdNET-Pi’s folder: there is nothing to copy.")
+        raise HTTPException(
+            409, "There’s nothing to copy. No recordings are playing from BirdNET-Pi’s folder."
+        )
     free, spare = shutil.disk_usage(ctx.data.root).free, _spare(ctx)
     if free < size + spare:
         need = (size + spare - free) / 1024**2
@@ -322,7 +326,7 @@ def keep_recordings(request: Request, ctx: App, con: Db, identity: Me) -> dict:
             507, f"The station needs about {need:,.0f} MB more free space to keep copies of them all."
         )
     if not ctx.importer.keep(count):
-        raise HTTPException(409, "Something is already being brought in. Wait for it to finish.")
+        raise HTTPException(409, "Something is already being brought over. Wait for it to finish.")
     AuthStore(con).audit(
         "recordings_kept",
         now_ms=ctx.clock(),
@@ -350,12 +354,12 @@ def _old_files(body: MovingIn, ctx: AppContext) -> dict[str, str]:
     if strangers:
         raise HTTPException(
             422,
-            f"{strangers[0]} isn’t one of BirdNET-Pi’s settings files. The ones read are: "
+            f"{strangers[0]} isn’t one of BirdNET-Pi’s settings files. Wrennie can read these: "
             + ", ".join(moving.FILES)
             + ".",
         )
     if any(len(text) > moving.largest(name) for name, text in body.files.items()):
-        raise HTTPException(413, "That file is far larger than any of BirdNET-Pi’s settings files.")
+        raise HTTPException(413, "That file is too large to be one of BirdNET-Pi’s settings files.")
     return {**(ctx.beside.files() if body.beside else {}), **body.files}
 
 
@@ -514,7 +518,7 @@ def _take(body: MovingIn, request: Request, ctx: AppContext, con: sqlite3.Connec
             settling.append(p)
     if settling and ctx.settings_store.current().revision != revision:
         ctx.settings = ctx.settings_store.current()
-        raise HTTPException(409, "Someone saved the settings a moment ago. Look through the list again.")
+        raise HTTPException(409, "Someone else just changed the settings. Look through the list again.")
     after = Settings.model_validate({**settings_of(settling), "revision": revision})
     names = ctx.bird_names()
     targets = Targets(con, ctx.settings_store.secrets)
@@ -527,7 +531,7 @@ def _take(body: MovingIn, request: Request, ctx: AppContext, con: sqlite3.Connec
             failed[p.key] = str(exc)
         except Exception as exc:  # whatever went wrong with one, the rest are still taken
             log.warning("bringing %s over from BirdNET-Pi failed: %s", p.key, exc)
-            failed[p.key] = "It couldn’t be done just now. Look through the list again and try it once more."
+            failed[p.key] = "That didn’t work. Look through the list and try again."
     settling = [p for p in settling if p.key not in failed]
     if settling:
         try:
@@ -535,7 +539,7 @@ def _take(body: MovingIn, request: Request, ctx: AppContext, con: sqlite3.Connec
         except StaleSettings:
             ctx.settings = ctx.settings_store.current()
             raise HTTPException(
-                409, "Someone saved the settings a moment ago. Look through the list again."
+                409, "Someone else just changed the settings. Look through the list again."
             ) from None
         except SettingsRejected as exc:  # (each held up; the station's own check of them all said no)
             failed.update((p.key, exc.errors[0]["message"] if exc.errors else str(exc)) for p in settling)
@@ -591,7 +595,7 @@ def settle(request: Request, ctx: App, con: Db, identity: Me) -> dict:
     did, nor what both would send while it still runs). Done once, as a station that has moved is
     first opened: what became of each is kept, and asking again changes nothing."""
     if not ctx.beside.found:
-        raise HTTPException(409, "There’s no BirdNET-Pi on this computer to bring settings over from.")
+        raise HTTPException(409, "BirdNET-Pi isn’t on this computer, so there are no settings to bring over.")
     settle_once(request, ctx, con, identity.user_id)
     return _moved(ctx, con)
 
@@ -745,13 +749,13 @@ def switch_ask(body: SwitchIn, request: Request, ctx: App, identity: Me) -> dict
     (``wrennie/switch.py``), and leaves word of how it went for ``GET /switch``."""
     state = _switch_state(ctx)
     if not state["beside"]:
-        raise HTTPException(409, "There’s no BirdNET-Pi on this computer to take over from.")
+        raise HTTPException(409, "BirdNET-Pi isn’t on this computer, so there’s nothing to switch from.")
     if not state["available"]:
         raise HTTPException(
-            409, "This station wasn’t set up by Wrennie’s installer, so it can’t do that itself."
+            409, "This station wasn’t set up with Wrennie’s installer, so it can’t do this automatically."
         )
     if state["under_way"]:
-        raise HTTPException(409, "That is already under way. Give it a few minutes.")
+        raise HTTPException(409, "That’s already in progress. Give it a few minutes.")
     microphone = (body.microphone or "").strip() or None
     if body.action == "over":
         if state["switched"]:
@@ -764,7 +768,7 @@ def switch_ask(body: SwitchIn, request: Request, ctx: App, identity: Me) -> dict
             raise HTTPException(422, str(exc)) from exc
     else:
         if not state["switched"]:
-            raise HTTPException(409, "BirdNET-Pi already runs as it did: there’s nothing to go back from.")
+            raise HTTPException(409, "BirdNET-Pi is already running, so there’s nothing to go back from.")
         switch.ask(ctx.data.root, "back")
     _noted(
         ctx, request, identity, f"switch_{body.action}", **({"microphone": microphone} if microphone else {})

@@ -75,7 +75,7 @@ test('Setting up: the switches people change most are in one list, every one on 
 	// The second of six steps, straight after the place (which the weather is asked about).
 	await expect(page.getByRole('heading', { level: 1, name: 'Choose what’s switched on' })).toBeVisible();
 	await expect(page.getByRole('main')).toContainText('Step 2 of 6');
-	await expect(page.getByRole('main')).toContainText('The settings people turn on and off most, all in one place. Turn off anything you don’t want.');
+	await expect(page.getByRole('main')).toContainText('These are the settings people change most. Turn off anything you don’t want.');
 	await expect(page.getByRole('navigation', { name: 'Setting up' }).locator('.step-label')).toHaveText(['Name and place', 'What’s on', 'Listening', 'BirdNET', 'History', 'Ready']);
 	const list = page.getByRole('region', { name: 'Choose what’s switched on' });
 	await expect(list.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/setup/station');
@@ -97,7 +97,7 @@ test('Setting up: the switches people change most are in one list, every one on 
 	await expect(list.getByText(/^Was off in/)).toHaveCount(0); // (said only of a station that has moved)
 	// Each says in a line what it does, and what leaves the station where anything does.
 	await expect(list).toContainText('One per bird, from Wikipedia and Wikimedia Commons, with the photographer’s credit.');
-	await expect(list).toContainText('Asks GitHub for the newest version’s number. Nothing about your station is sent.');
+	await expect(list).toContainText('Checks GitHub for a newer version. Nothing about your station is sent.');
 
 	// The whole list and the way on fit a short window, with nothing to scroll for.
 	if (!isMobile) {
@@ -207,7 +207,7 @@ test('A station that has moved: the same list says which switches were off befor
 	// The second half of its welcome: no steps, the list as the station has it now, and the way in.
 	await expect(page.getByRole('heading', { level: 1, name: 'Choose what’s switched on' })).toBeVisible();
 	await expect(page.getByRole('main')).toContainText('Welcome · 2 of 2');
-	await expect(page.getByRole('main')).toContainText('The settings people turn on and off most, as they stand on your station now.');
+	await expect(page.getByRole('main')).toContainText('These are the settings people change most, as they are on your station now.');
 	await expect(page.getByRole('navigation', { name: 'Setting up' })).toBeHidden();
 	const list = page.getByRole('region', { name: 'Choose what’s switched on' });
 	await expect(list.getByRole('checkbox')).toHaveCount(ROWS.length);

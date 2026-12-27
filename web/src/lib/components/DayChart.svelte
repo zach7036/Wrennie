@@ -125,7 +125,7 @@
 		bind:clientWidth={width}
 		role="slider"
 		tabindex="0"
-		aria-label="The day, a stretch at a time"
+		aria-label="Choose a time of day"
 		aria-valuemin={0}
 		aria-valuemax={bars.length - 1}
 		aria-valuenow={picked ?? current}

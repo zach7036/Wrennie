@@ -241,7 +241,7 @@ def test_the_job_is_gentle_and_patient(station):
     due_first = photos.due(con, NOW)
     assert len(due_first) == photos.PER_RUN  # a few birds at a time
     first = photos.run(station, opener=wiki, now_ms=lambda: NOW, pause_s=0)
-    assert first == "Wikimedia couldn't be reached; trying again later"
+    assert first == "Couldn't reach Wikimedia. Trying again later"
     assert len(wiki.asked) == 2  # offline: it stops after two tries instead of failing bird after bird
     tried = due_first[:2]
     assert not set(tried) & set(photos.due(con, NOW + 60_000))  # none asked again before its retry time

@@ -5,10 +5,10 @@ contact_links:
     about: Ask, suggest something, or show what your station heard.
   - name: Help
     url: https://zach7036.github.io/wrennie/help.html
-    about: Fixes for the usual troubles.
+    about: Fixes for common problems.
   - name: A problem with BirdNET-Pi Enhanced
     url: https://github.com/zach7036/BirdNET-Pi-Enhanced-Version/issues
-    about: Enhanced has a place of its own.
+    about: Please report these on Enhanced's own page.
   - name: A security problem
     url: https://github.com/zach7036/Wrennie/security/advisories/new
-    about: Tell me privately, please, not in an issue.
+    about: Please report it privately, not in an issue.

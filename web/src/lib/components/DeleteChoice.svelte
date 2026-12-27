@@ -42,22 +42,22 @@
 				<input type="radio" name="delete-what" value="detections" bind:group={what} />
 				<span>
 					<strong>{one ? 'The detection and its recording' : 'The detections and their recordings'}</strong>
-					<span>{one ? 'It leaves' : 'They leave'} your counts, as if never heard.</span>
+					<span>{one ? 'It’s' : 'They’re'} removed from your counts.</span>
 				</span>
 			</label>
 			<label class:on={what === 'recordings'}>
 				<input type="radio" name="delete-what" value="recordings" bind:group={what} />
 				<span>
 					<strong>Only the {one ? 'recording' : 'recordings'}</strong>
-					<span>The {one ? 'detection stays and still counts' : 'detections stay and still count'}; you just can’t play {one ? 'it' : 'them'}.</span>
+					<span>The {one ? 'detection stays and still counts' : 'detections stay and still count'}, but there will be nothing to play.</span>
 				</span>
 			</label>
 		</div>
-		<p>Either way {one ? 'it waits' : 'they wait'} in Recently deleted for 30 days, and can be put back from there.</p>
+		<p>You can restore {one ? 'it' : 'them'} from Recently deleted for 30 days.</p>
 	{:else}
 		<p>
-			{one ? 'This detection leaves' : 'These detections leave'} your counts, as if never heard. {one ? 'It waits' : 'They wait'} in Recently deleted for 30 days, and can be put
-			back from there.
+			{one ? 'This detection' : 'These detections'} will be removed from your counts. You can restore {one ? 'it' : 'them'} from Recently
+			deleted for 30 days.
 		</p>
 	{/if}
 </ConfirmDialog>

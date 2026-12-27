@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from ... import __version__, jobs, picture
 from ...auth import AuthStore, client_address
 from ...checkup import full_as_theirs
+from ...notify.delivery import last_sound
 from ...runtime import not_listening
 from ...store import queries as q
 from ...store import schema_version
@@ -118,7 +119,7 @@ async def upload_picture(request: Request, ctx: App, identity: Me) -> dict:
     async for chunk in request.stream():
         body += chunk
         if len(body) > picture.MAX_BYTES:
-            raise HTTPException(413, "That picture is larger than 8 MB. A smaller one will do.")
+            raise HTTPException(413, "That picture is larger than 8 MB. Choose a smaller one.")
 
     def keep() -> dict:
         kept = picture.save_upload(ctx.data, bytes(body))
@@ -199,13 +200,23 @@ def health(ctx: App, con: Db, identity: Me) -> dict:
         status = "paused" if engine_status.get("paused") or pause else "ok"
     else:
         status = "degraded"  # it says it is running but has gone quiet
+    # When a microphone or camera last gave sound (or now, while someone has it paused). The updater
+    # asks before and after an update: one that leaves the station without sound is undone.
+    on_hold = status == "paused" and asked == "pause"
+    heard = now if on_hold else last_sound(engine_status or {})
     if not identity.at_least("viewer"):
         from ...auth import AuthStore
 
-        return {"status": status, "version": __version__, "setup_needed": not AuthStore(con).has_users()}
+        return {
+            "status": status,
+            "version": __version__,
+            "heard_utc_ms": heard,
+            "setup_needed": not AuthStore(con).has_users(),
+        }
     return {
         "status": status,
         "version": __version__,
+        "heard_utc_ms": heard,
         "engine": engine_status,
         "pause": pause,
         "database": {

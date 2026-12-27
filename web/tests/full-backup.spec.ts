@@ -40,6 +40,28 @@ async function fitsAndReads(page: Page, what: string) {
 	).toEqual([]);
 }
 
+test('Backups: recordings that only play from the old station are named as not in a full backup', async ({ page }) => {
+	let linked = 1204;
+	await page.route('**/api/v2/backups', async (route) => {
+		const real = await (await route.fetch()).json();
+		return route.fulfill({ json: { ...real, full: { bytes: 5.2e8, recordings: 312, linked, linked_bytes: 1.94e9 } } });
+	});
+	await page.goto('/station/settings/backups');
+	await settled(page);
+	const everything = page.getByRole('region', { name: 'Everything, with recordings' });
+	await expect(everything).toContainText('with 312 recordings');
+	await expect(everything.locator('.left-out')).toContainText(/1,204 recordings from BirdNET-Pi( Enhanced)? aren’t in it/);
+	await fitsAndReads(page, 'on Backups with recordings left out');
+	await everything.getByRole('link', { name: 'Settings → Advanced' }).click();
+	await expect(page.getByRole('heading', { name: /^Coming from BirdNET-Pi/ })).toBeInViewport();
+
+	// A station with none of those isn't told about any.
+	linked = 0;
+	await page.goto('/station/settings/backups');
+	await expect(everything).toContainText('with 312 recordings');
+	await expect(everything.locator('.left-out')).toHaveCount(0);
+});
+
 test('Backups: everything with recordings comes down as one file, and goes back up to be restored', async ({ page }) => {
 	const before = await get(page, '/api/v2/backups');
 	expect(before.restore_pending).toBeNull();
@@ -73,10 +95,14 @@ test('Backups: everything with recordings comes down as one file, and goes back 
 	await restore.locator('input[type=file]').setInputFiles(path);
 	const waiting = page.locator('.pending');
 	await expect(waiting).toContainText('Restart Wrennie to finish restoring the full backup', { timeout: 30_000 });
-	await expect(waiting).toContainText('The recordings the station has now will be replaced');
+	await expect(waiting).toContainText('The station’s current recordings will be replaced');
 	const staged = await get(page, '/api/v2/backups');
 	expect(staged.restore_pending).toBe('full');
 	expect(staged.restore_full.recordings).toBe(before.full.recordings);
+	// Every recording is in it, so none is said to be missing; and what becomes of the passwords is said.
+	expect([staged.restore_full.missing, staged.restore_full.linked]).toEqual([0, 0]);
+	await expect(waiting).not.toContainText('missing');
+	await expect(waiting).toContainText('This backup doesn’t contain passwords. The station keeps its own for cameras and alerts that are the same in the backup.');
 	expect((await get(page, '/api/v2/now')).today).toEqual(heard);
 	await fitsAndReads(page, 'on Backups with a full backup waiting');
 
@@ -84,6 +110,62 @@ test('Backups: everything with recordings comes down as one file, and goes back 
 	await waiting.getByRole('button', { name: 'Don’t restore' }).click();
 	await expect(waiting).toHaveCount(0);
 	expect((await get(page, '/api/v2/backups')).restore_pending).toBeNull();
+});
+
+test('Before a restore: the recordings a backup is missing, and whether it contains passwords', async ({ page }) => {
+	// Made up in what the page is told: nothing of the demo's is staged or restored.
+	const real = await get(page, '/api/v2/backups');
+	const item = (name: string, reason: string, passwords: boolean | null) => ({ name, reason, passwords, bytes: 31_000_000, created_utc_ms: Date.UTC(2026, 11, 20, 9, 15) });
+	const items = [
+		item('wrennie-update-20261220-091500.tar.gz', 'update', true),
+		item('wrennie-daily-20261219-091500.tar.gz', 'daily', false),
+		item('wrennie-upload-20261218-091500.tar.gz', 'upload', null)
+	];
+	const full = { kind: 'full', created: '20261220-141500', station: 'Maple Lane', recordings: 1200, bytes: 9_000_000_000, secrets: false, missing: 3, linked: 12 };
+	let state: Record<string, unknown> = { items, secrets: true, restore_pending: 'full', restore_full: full, restore_problem: null };
+	await page.route('**/api/v2/backups', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { ...real, ...state } }) : route.fallback()));
+	await page.goto('/station/settings/backups');
+	await settled(page);
+	const waiting = page.locator('.pending');
+	await expect(waiting).toContainText('3 recordings are missing from this backup. Their detections are in it.');
+	await expect(waiting).toContainText(/12 recordings were kept in BirdNET-Pi( Enhanced)?’s own folder, which isn’t on this station\./);
+	await expect(waiting.getByRole('button', { name: 'Don’t restore' })).toBeVisible(); // (still a choice, either way)
+	// Which backups contain passwords is on each of them, and beside the full backup's button.
+	const rows = page.getByRole('region', { name: 'Kept on the station' }).locator('.list li');
+	await expect(rows.nth(0)).toContainText('Before an update · 31.0 MB · Contains passwords');
+	await expect(rows.nth(1)).not.toContainText('passwords');
+	await expect(rows.nth(2)).not.toContainText('passwords'); // (one that doesn't say)
+	await expect(page.getByRole('region', { name: 'Everything, with recordings' })).toContainText('Contains passwords');
+	await fitsAndReads(page, 'on Backups with recordings missing');
+
+	// One recording reads as one; and a backup with passwords says they replace the station's.
+	state = { ...state, restore_full: { ...full, missing: 1, linked: 0, secrets: true } };
+	await page.reload();
+	await expect(waiting).toContainText('1 recording is missing from this backup. Its detection is in it.');
+	await expect(waiting).not.toContainText('own folder');
+	await expect(waiting).toContainText('This backup contains passwords for cameras and alerts. They’ll replace the ones on the station.');
+	// An ordinary backup says the same of its passwords.
+	state = { ...state, restore_pending: items[1].name, restore_full: null };
+	await page.reload();
+	await expect(waiting).toContainText(`Restart Wrennie to finish restoring ${items[1].name}.`);
+	await expect(waiting).toContainText('This backup doesn’t contain passwords.');
+});
+
+test('A place alerts go to whose password wasn’t in the backup asks to be set up again', async ({ page }) => {
+	const real = await get(page, '/api/v2/notify/targets');
+	const place = {
+		id: 901, kind: 'email', name: 'me@example.com', enabled: true, level: 'unusual', daily_summary: false, weekly_report: false,
+		quiet_from: null, quiet_to: null, config: {}, failures: 0, failing_since_utc_ms: null, paused_until_utc_ms: null, last_error: null,
+		last_sent_utc_ms: Date.now() - 3_600_000, created_utc_ms: Date.now() - 86_400_000, password_set: false, set_up: false
+	};
+	await page.route('**/api/v2/notify/targets', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { ...real, items: [place] } }) : route.fallback()));
+	await page.goto('/station/settings/notifications');
+	await settled(page);
+	const row = page.locator('.target').filter({ hasText: 'me@example.com' });
+	await expect(row).toContainText('The station doesn’t have the password or address for this. Remove it, then add it again.');
+	await expect(row.getByRole('button', { name: 'Send a test' })).toBeDisabled();
+	await expect(row.getByRole('button', { name: 'Remove' })).toBeEnabled();
+	await fitsAndReads(page, 'on Notifications with a place to set up again');
 });
 
 test('A restore that couldn’t be done is said, with why, and tried again only when asked', async ({ page }) => {
@@ -105,7 +187,7 @@ test('A restore that couldn’t be done is said, with why, and tried again only 
 	await expect(told).toContainText('The full backup made');
 	await expect(told).toContainText('wasn’t restored.');
 	await expect(told).toContainText(why);
-	await expect(told).toContainText('The station is as it was, and the backup is still here.');
+	await expect(told).toContainText('Nothing on the station has changed, and the backup is still here.');
 	await expect(page.locator('.pending')).toHaveCount(1); // (nothing is waiting for a restart)
 	await fitsAndReads(page, 'on Backups with a restore that couldn’t be done');
 

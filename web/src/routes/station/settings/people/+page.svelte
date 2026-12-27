@@ -36,7 +36,7 @@
 	let resetPassword = $state('');
 
 	const ROLES: { value: Role; label: string; text: string }[] = [
-		{ value: 'admin', label: 'Admin', text: 'Changes settings, adds people and shares the station' },
+		{ value: 'admin', label: 'Admin', text: 'Can change settings, add people and share the station' },
 		{ value: 'member', label: 'Member', text: 'Reviews detections, keeps favorites and notes' },
 		{ value: 'viewer', label: 'Viewer', text: 'Looks around and listens' }
 	];
@@ -202,7 +202,7 @@
 				<label class="field">
 					<span class="label">A first password</span>
 					<input type="password" bind:value={newPerson.password} autocomplete="new-password" minlength="8" required />
-					<span class="hint">Tell them in person; they can change it in Your account.</span>
+					<span class="hint">Tell them this password in person. They can change it later in Your account.</span>
 				</label>
 			</div>
 			<div class="row-actions">
@@ -220,17 +220,17 @@
 <SettingGroup title="Share links" titleId="links-title" lead="A link lets anyone who has it look around the station, without an account. Turn it off any time.">
 	{#if madeLink}
 		<div class="block"><div class="made">
-			<span class="label">Here’s the link. Copy it now: it won’t be shown again.</span>
+			<span class="label">Here’s the link. Copy it now, because it won’t be shown again.</span>
 			<code>{madeLink}</code>
 			{#if madeHere}
 				<span class="hint">
-					This one starts with an address only this device can open. Tell the station its web address
-					(<a href="/station/settings/station#address-title">Settings → Station</a>) and links will start with that.
+					This link only works on this device. For links that work anywhere, set the station’s web address in
+					<a href="/station/settings/station#address-title">Settings → Station</a> first.
 				</span>
 			{/if}
 			<div class="row-actions">
 				<button class="btn btn-ink" type="button" onclick={() => copy(madeLink!)}>Copy link</button>
-				<button class="btn btn-line" type="button" id="display-link" onclick={() => copy(`${madeLink}?to=display`)} title="The same link, opening as a full-screen display for a television or a tablet on the wall">
+				<button class="btn btn-line" type="button" id="display-link" onclick={() => copy(`${madeLink}?to=display`)} title="The same link, but it opens as a full-screen display for a TV or a tablet on the wall">
 					Copy it for a wall display
 				</button>
 				<button class="btn btn-line" type="button" onclick={() => (madeLink = null)}>Done</button>
@@ -258,7 +258,7 @@
 		<div class="field-row">
 			<label class="field"><span class="label">What it’s for</span><input bind:value={linkLabel} maxlength="60" /></label>
 			<label class="field">
-				<span class="label">Lasts</span>
+				<span class="label">How long it works</span>
 				<select bind:value={linkDays}>
 					<option value="">Until I turn it off</option>
 					<option value={1}>A day</option>
@@ -269,7 +269,7 @@
 			</label>
 		</div>
 		<label class="switch-row">
-			<span class="text"><span class="title">Can hear the microphone</span><span class="hint">Lets visitors listen live, as well as look.</span></span>
+			<span class="text"><span class="title">Can hear the microphone</span><span class="hint">Lets visitors listen live too.</span></span>
 			<input class="switch" type="checkbox" bind:checked={linkListen} />
 		</label>
 		<div class="row-actions"><button class="btn btn-ink" type="submit"><Icon name="link" size={16} />Make a link</button></div>
@@ -303,7 +303,7 @@
 	<form class="block add-form inline" onsubmit={makeToken}>
 		<label class="field grow"><span class="label">What it’s for</span><input bind:value={tokenLabel} placeholder="Home Assistant" maxlength="60" required /></label>
 		<label class="field">
-			<span class="label">It can</span>
+			<span class="label">Access</span>
 			<select bind:value={tokenScope}><option value="read">Read</option><option value="write">Read and change</option></select>
 		</label>
 		<button class="btn btn-ink" type="submit"><Icon name="key" size={16} />Make a token</button>

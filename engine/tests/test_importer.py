@@ -304,10 +304,10 @@ def test_what_birdnet_pi_counted_counts_and_the_weak_ones_are_marked(repo, tmp_p
     # (The one bird is the sparrow: the warbler has a person's yes.)
     assert report.on_birdnet_pi_word == {"events": 2, "birds": 1}
     assert report.remarks[1:] == [  # (after the one about the zone its times were read in)
-        "What BirdNET-Pi counted counts here: 4 visits of 3 kinds of birds. What Wrennie hears from now on "
-        "counts by its own rule: heard clearly twice, or once very clearly.",
-        "1 bird was only ever heard faintly or once. It counts here as on BirdNET-Pi; if you know it isn’t "
-        "around, its own page can leave it out.",
+        "Birds that BirdNET-Pi counted also count here: 4 visits of 3 kinds of birds. From now on, Wrennie "
+        "counts a bird when it’s heard clearly twice, or once very clearly.",
+        "1 bird was only ever heard faintly or once. It counts here because BirdNET-Pi counted it. If you know "
+        "it isn’t around, you can leave it out on its page.",
     ]
 
 
@@ -469,8 +469,8 @@ def test_history_is_judged_by_how_likely_each_bird_was_there(repo, tmp_path):
     }
     assert report.wrennie_counts == {"events": 2, "birds": 1}
     assert (
-        "1 bird less usual at your place waits in Review for your yes. Set aside: 1 visit of birds that "
-        "were unlikely at your place when they were heard." in report.remarks[1]
+        "1 bird that is less usual near you waits in Review for your approval. Set aside: 1 visit of birds that "
+        "were unlikely near you when they were heard." in report.remarks[1]
     )
     others = reviewing.without_recording(repo.con, Evidence(), set())
     assert [(o["common_name"], o["days"]) for o in others] == [("Barred Owl", 2)]

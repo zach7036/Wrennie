@@ -185,7 +185,7 @@ def _set_counting(ctx: AppContext, con: sqlite3.Connection, species_id: int, fie
     if "min_conf" in fields and fields["min_conf"] is None:
         fields["score_past"] = 0  # (back to the station's score: what was held back for its own counts again)
     if fields.get("score_past") and fields.get("min_conf", had.get("min_conf")) is None:
-        raise HTTPException(422, "Give the bird its own score first.")
+        raise HTTPException(422, "Set a score for this bird first.")
     if not fields:
         return {}
     repo.set_pref(species_id, **fields)
@@ -208,7 +208,7 @@ def set_prefs(species_id: int, body: PrefsIn, request: Request, ctx: App, con: D
         fields["min_conf"] = body.min_conf  # null: back to the station's
     counting = fields.keys() & {"rule", "min_conf", "score_past"}
     if counting and not identity.at_least("admin"):
-        raise HTTPException(403, "Which birds the station counts is for an admin to change.")
+        raise HTTPException(403, "Only an admin can change which birds count.")
     changed = _set_counting(ctx, con, species_id, fields)
     if counting:
         _rule_changed(ctx, con, request, identity, species_id, fields)

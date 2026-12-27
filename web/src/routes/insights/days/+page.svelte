@@ -36,7 +36,7 @@
 <svelte:head><title>Busy and quiet days · Insights · Wrennie</title></svelte:head>
 
 <ResearchTrail title="Busy and quiet days" />
-<TopicHeader title="Busy and quiet days" description={u ? `The days that stood out in the last ${u.span} days, beside what was usual.` : 'The days that stood out, beside what was usual.'} />
+<TopicHeader title="Busy and quiet days" description={u ? `Days in the last ${u.span} that were much busier or quieter than usual.` : 'Days that were much busier or quieter than usual.'} />
 
 {#if error}
 	<p class="card say-so">Couldn’t load the days: {error}</p>
@@ -45,7 +45,7 @@
 {:else if !u.busy.length && !u.quiet.length}
 	<section class="card say-so">
 		<h2 class="section-title">No day has stood out</h2>
-		<p>A day is busy when it brought at least half as much again as the days around it, and quiet when it brought half as much or less. None has in the last {u.span} days.</p>
+		<p>A busy day has at least 1.5 times as many detections as the days around it. A quiet day has half as many or fewer. There hasn’t been one of either in the last {u.span} days.</p>
 	</section>
 {:else}
 	<section class="panel">

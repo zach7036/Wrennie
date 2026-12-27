@@ -55,7 +55,7 @@
 
 <svelte:head><title>Daily song · Insights · Wrennie</title></svelte:head>
 
-<TopicHeader title="Daily song" description="When the yard sings, measured from sunrise." />
+<TopicHeader title="Daily song" description="When birds sing through the day, measured from sunrise." />
 
 {#if error}
 	<p class="card say-so">Couldn’t load the daily song: {error}</p>
@@ -63,8 +63,8 @@
 	<div class="skeleton" style="height: 420px; border-radius: 22px" aria-hidden="true"></div>
 {:else if !data.dawn.length && !bars.length && !data.clock.weeks.length}
 	<section class="card say-so">
-		<h2 class="section-title">Nothing to tell yet</h2>
-		<p>After a week or so of listening, this page says who sings first and when the yard is at its busiest.</p>
+		<h2 class="section-title">Nothing to show yet</h2>
+		<p>After about a week of listening, this page will show which birds sing first and when your yard is busiest.</p>
 	</section>
 {:else}
 	<div class="flow">
@@ -72,26 +72,26 @@
 			{#if data.dawn.length}
 				<section class="panel" aria-labelledby="dawn">
 					<div class="panel-head">
-						<div><h2 id="dawn">Who sings first</h2><span class="panel-note">Each bird’s usual first song this past month</span></div>
+						<div><h2 id="dawn">Who sings first</h2><span class="panel-note">When each bird usually starts singing, based on the past month</span></div>
 					</div>
 					<DawnOrder items={dawn} />
 					{#if data.dawn.length > DAWN && !picked.value.all}
 						<button class="show-all" type="button" onclick={() => picked.set({ all: true })}>Show all {data.dawn.length} birds<Icon name="chevDown" size={15} /></button>
 					{/if}
 					<p class="panel-note">
-						The dot is the usual time, the bar the middle half of its mornings.{#if data.dawn_later.length}
-							Later risers: {data.dawn_later.map((d) => d.common_name).join(', ')}.{/if}
+						The dot shows the usual time, and the bar shows the range on about half of its mornings.{#if data.dawn_later.length} Birds
+							that start later: {data.dawn_later.map((d) => d.common_name).join(', ')}.{/if}
 					</p>
 				</section>
 			{/if}
 			{#if bars.length}
 				<section class="panel" aria-labelledby="best">
 					<div class="panel-head">
-						<div><h2 id="best">The best time to listen</h2><span class="panel-note">Species heard in 20 minutes, through a usual day this month</span></div>
+						<div><h2 id="best">The best time to listen</h2><span class="panel-note">How many species are usually heard in 20 minutes, by time of day this month</span></div>
 					</div>
 					{#if best}<p class="finding-line">Go out <strong>{fromSunrise(best.offset)}</strong>.</p>{/if}
 					<BarChart {bars} height={140} format={(v) => fixed(v, 1)} label="Species heard in 20 minutes, through the day" />
-					<a class="more-link" href="/insights/weather">What rain, wind and warmth do to the song<Icon name="arrowRight" size={15} /></a>
+					<a class="more-link" href="/insights/weather">How the weather affects song<Icon name="arrowRight" size={15} /></a>
 				</section>
 			{/if}
 		</div>
@@ -101,7 +101,7 @@
 				<div class="panel-head">
 					<div>
 						<h2 id="clock">A year of song, hour by hour</h2>
-						<span class="panel-note">Each column is a week, each row an hour: the stronger the color, the more was heard</span>
+						<span class="panel-note">Each column is a week and each row is an hour of the day. The stronger the color, the more detections.</span>
 					</div>
 				</div>
 				<ChorusClock clock={data.clock} />

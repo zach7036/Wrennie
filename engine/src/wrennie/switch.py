@@ -213,7 +213,7 @@ def listen_to(data, to: str, microphone: str | None = None, *, check: bool = Fal
             for s in sources
         ]
         if not any(s.enabled for s in sources):
-            raise Refused("Choose a microphone or a stream for Wrennie to listen to first.")
+            raise Refused("First, choose a microphone or stream for Wrennie to listen to.")
         said = "Wrennie listens to its own microphones and streams."
     elif to == "microphone":
         if not microphone or not MICROPHONE.fullmatch(microphone):
@@ -602,15 +602,15 @@ def choose(host: Host) -> str | None:
     cameras = [u for u in re.split(r"[,\s]+", conf.get("RTSP_STREAM", "")) if u]
     if cameras:
         raise Refused(
-            f"BirdNET-Pi listens to {len(cameras)} camera stream{'s' if len(cameras) != 1 else ''}, not to a "
-            "microphone, and Wrennie isn't listening to them yet (their addresses come over without their "
-            "passwords). Add them in Wrennie (Settings → Listening), then switch over there: Settings → Advanced."
+            f"BirdNET-Pi listens to {len(cameras)} camera stream{'s' if len(cameras) != 1 else ''}, not to a microphone, and they aren't set up in Wrennie yet (their addresses come over "
+            "without passwords). Add them in Wrennie under Settings → Listening, then switch over in "
+            "Settings → Advanced."
         )
     device = pick(conf, _cards(host.run))
     if device is None:
         raise Refused(
-            "No microphone was found on this computer for Wrennie to listen to. Plug one in, then switch "
-            "over in Wrennie: Settings → Advanced."
+            "No microphone was found on this computer. Plug one in, then switch over in Wrennie under "
+            "Settings → Advanced."
         )
     return device
 
@@ -739,7 +739,7 @@ def undo_unfinished(host: Host) -> bool:
     if state is None or state.get("switched") or not isinstance(state.get("units"), dict):
         return False
     if _running(state):
-        raise Refused("Wrennie is taking over already: give it a few minutes.")
+        raise Refused("Wrennie is already taking over. Give it a few minutes.")
     _undo(host, state)
     return True
 
@@ -766,7 +766,7 @@ def over(host: Host, microphone: str | None) -> list[str]:
     undo_unfinished(host)  # (before a service is looked at: how each stood is in that one's note)
     units = {u: s for u in birdnet_pi_units(host) if (s := standing(host, u)) is not None}
     if "birdnet_analysis.service" not in units:
-        raise Refused("There's no BirdNET-Pi on this computer to take over from.")
+        raise Refused("BirdNET-Pi isn't on this computer, so there's nothing to switch from.")
     if not microphone:  # (before anything stops: Wrennie must have something of its own to listen to)
         _station_must(
             host,
@@ -842,10 +842,10 @@ def _take_over(host: Host, microphone: str | None, state: dict, original: str | 
             raise Refused(heard.get("message") or "The microphone couldn't be tried.")
         if not heard.get("sound"):
             raise Refused(
-                "The microphone gave no sound at all: check that it is plugged in and not muted, "
-                "then try again."
+                "There was no sound from the microphone. Make sure it's plugged in and not muted, then "
+                "try again."
             )
-        done.append("The microphone was tried, and it hears.")
+        done.append("The microphone was tested, and it works.")
     _must(host, _systemctl(host, "stop", f"{host.service}.service"), "Stopping Wrennie")
     if microphone:
         _station_must(
@@ -853,7 +853,7 @@ def _take_over(host: Host, microphone: str | None, state: dict, original: str | 
             "Setting Wrennie to listen to the microphone",
             *("sources", "--data", str(host.data), "--to", "microphone", "--device", microphone),
         )
-        done.append(f"Wrennie listens to the microphone now ({microphone}).")
+        done.append(f"Wrennie is now listening to the microphone ({microphone}).")
     else:  # (its own streams, a camera's say: BirdNET-Pi's stream is turned off)
         _station_must(
             host,
@@ -864,7 +864,7 @@ def _take_over(host: Host, microphone: str | None, state: dict, original: str | 
             "--to",
             "own",
         )
-        done.append("Wrennie listens to its own microphones and streams now.")
+        done.append("Wrennie is now listening to its own microphones and streams.")
     keep = room_to_keep(host)
     if keep is not None:
         said = _as_station(host, "room", "--data", str(host.data), "--keep-free-gb", str(keep), "--at-most")
@@ -876,8 +876,8 @@ def _take_over(host: Host, microphone: str | None, state: dict, original: str | 
             state["keep_free_gb"] = kept.get("was")  # for going back
             _keep_state(host, state)
             done.append(
-                f"Wrennie keeps {kept.get('now')} GB of the disk free now (beside BirdNET-Pi it kept "
-                f"{kept.get('was')} GB free)."
+                f"Wrennie now keeps {kept.get('now')} GB of the disk free. It kept {kept.get('was')} GB "
+                "free while running alongside BirdNET-Pi."
             )
     for unit in [*THE_REST, *(u for u in units if PHP.match(u))]:
         if unit in units:
@@ -886,23 +886,22 @@ def _take_over(host: Host, microphone: str | None, state: dict, original: str | 
         if stood["enabled"] == "masked":
             continue  # masked by its owner already: left so, and so it stays on going back
         _mask(host, unit, state)
-    done.append("BirdNET-Pi's services are stopped, and kept from starting again.")
+    done.append("BirdNET-Pi is stopped and won't start again on its own.")
     tidying = tidying_carries_on(_conf(host.conf))
     paused = _crontab(host, lambda text: pause_jobs(text, keep_tidying=tidying))
     if paused:
         done.append(f"BirdNET-Pi's {paused} scheduled job{'s are' if paused != 1 else ' is'} paused.")
     if tidying and TIDYING in (original or ""):
         done.append(
-            "BirdNET-Pi's tidying of its recordings carries on, so the disk doesn't fill: once it is as "
-            "full as BirdNET-Pi's settings allow, its oldest recordings are deleted, as they always were "
-            "(only the sound: every detection stays)."
+            "BirdNET-Pi will keep removing its oldest recordings when the disk gets as full as its "
+            "settings allow, just as it did before. Only the sound is removed. Every detection stays."
         )
     port_free = host.port_free or _port_free
     if port_free(80):
         _write_root_file(host.drop_in, PORT_DROP_IN, 0o644)
-        done.append("Wrennie answers on port 80 too, where BirdNET-Pi did.")
+        done.append("BirdNET-Pi's web address (port 80) now opens Wrennie too.")
     else:
-        done.append("Something else answers on port 80, so Wrennie stays on its own port only.")
+        done.append("Another program is using port 80, so Wrennie is only available on its own port.")
     _systemctl(host, "daemon-reload")
     _must(host, _systemctl(host, "start", f"{host.service}.service"), "Starting Wrennie again")
     return done
@@ -941,7 +940,7 @@ def put_back(host: Host, state: dict | None) -> tuple[list[str], list[str]]:
     done.append(
         "Wrennie listens to BirdNET-Pi's live stream again."
         if switched
-        else "Wrennie couldn't be set back to BirdNET-Pi's stream: choose it in Settings → Listening."
+        else "Wrennie couldn't switch back to BirdNET-Pi's stream. Choose it in Settings → Listening."
     )
     kept = (state or {}).get("keep_free_gb")
     if isinstance(kept, (int, float)) and not isinstance(kept, bool):
@@ -952,7 +951,7 @@ def put_back(host: Host, state: dict | None) -> tuple[list[str], list[str]]:
             pass  # (Settings → Storage has it)
     try:
         host.drop_in.unlink()
-        done.append("Wrennie answers on its own port only.")
+        done.append("Wrennie is now only available on its own port.")
     except FileNotFoundError:
         pass
     except OSError as exc:
@@ -1026,7 +1025,7 @@ def put_back(host: Host, state: dict | None) -> tuple[list[str], list[str]]:
             "BirdNET-Pi's services are no longer held back."
         )
     if not held and not silent:
-        done.append("BirdNET-Pi's services are as they were, and it listens again.")
+        done.append("BirdNET-Pi is running again and listening.")
     control("start", f"{host.service}.service")
     return done, held
 
@@ -1077,7 +1076,7 @@ def handle(request_file: Path, host: Host) -> int:
                 status["message"] = "Wrennie has taken over from BirdNET-Pi."
             else:
                 status["steps"] = back(host)
-                status["message"] = "BirdNET-Pi is back, and Wrennie listens beside it again."
+                status["message"] = "BirdNET-Pi is back, and Wrennie is listening alongside it."
             status["ok"] = True
         except Refused as exc:
             status["message"] = str(exc)

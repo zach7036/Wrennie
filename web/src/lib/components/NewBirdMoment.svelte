@@ -135,7 +135,7 @@
 				<p class="name bird-name">{name}</p>
 				<p class="when">First heard {when}</p>
 				{#if found.more}
-					<p class="when">{found.more === 1 ? 'One more bird is new today: it is' : `${number(found.more)} more birds are new today: they are`} under the bell.</p>
+					<p class="when">{found.more === 1 ? 'One more bird is new today. Find it' : `${number(found.more)} more birds are new today. Find them`} under the bell.</p>
 				{/if}
 				<div class="acts">
 					<PlayButton {clip} size={44} label="{name}, first heard {when}" />

@@ -8,16 +8,16 @@
 	 * down the side of a settings page, the trail above it): what each is called and what it is for.
 	 */
 	export const SETTINGS_PAGES: { key: SettingsKey; href: string; label: string; icon: IconName; admin: boolean; lede: string }[] = [
-		{ key: 'station', href: '/station/settings/station', label: 'Station', icon: 'place', admin: true, lede: 'The station’s name and place, its web address, the weather it keeps and what it adds to Today.' },
-		{ key: 'listening', href: '/station/settings/listening', label: 'Listening', icon: 'mic', admin: true, lede: 'The microphones and streams the station listens to, and who may hear them live.' },
-		{ key: 'detection', href: '/station/settings/detection', label: 'Detection', icon: 'settings', admin: true, lede: 'How sure the station must be before it counts a bird, and which birds it listens for.' },
-		{ key: 'notifications', href: '/station/settings/notifications', label: 'Notifications', icon: 'bell', admin: true, lede: 'Wrennie speaks up only when something is worth your attention.' },
-		{ key: 'recordings', href: '/station/settings/recordings', label: 'Recordings & photos', icon: 'headphones', admin: true, lede: 'What is kept of each recording and for how long, and where birds’ photos come from.' },
-		{ key: 'appearance', href: '/station/settings/appearance', label: 'Appearance & units', icon: 'sun', admin: true, lede: 'How Wrennie looks and reads for everyone who uses this station.' },
-		{ key: 'people', href: '/station/settings/people', label: 'People & sharing', icon: 'users', admin: true, lede: 'Who can sign in and what each can do, with links for visitors and tokens for other programs.' },
-		{ key: 'backups', href: '/station/settings/backups', label: 'Backups', icon: 'storage', admin: true, lede: 'Copies of what the station has heard and how it is set up, to keep and to put back.' },
-		{ key: 'account', href: '/station/settings/account', label: 'Your account', icon: 'user', admin: false, lede: 'Your own corner: how Wrennie looks and sounds for you, your password, and where you’re signed in.' },
-		{ key: 'advanced', href: '/station/settings/advanced', label: 'Advanced', icon: 'cpu', admin: true, lede: 'The fine detail of how the station listens. The defaults suit almost every station.' }
+		{ key: 'station', href: '/station/settings/station', label: 'Station', icon: 'place', admin: true, lede: 'The station’s name, location and web address, its weather records, and extras for the Today page.' },
+		{ key: 'listening', href: '/station/settings/listening', label: 'Listening', icon: 'mic', admin: true, lede: 'The microphones and streams the station listens to, and who can hear them live.' },
+		{ key: 'detection', href: '/station/settings/detection', label: 'Detection', icon: 'settings', admin: true, lede: 'What it takes for a bird to count, and which birds the station listens for.' },
+		{ key: 'notifications', href: '/station/settings/notifications', label: 'Notifications', icon: 'bell', admin: true, lede: 'Where alerts go, which birds they’re about, and how often you get them.' },
+		{ key: 'recordings', href: '/station/settings/recordings', label: 'Recordings & photos', icon: 'headphones', admin: true, lede: 'How recordings are saved, how long they’re kept, and where bird photos come from.' },
+		{ key: 'appearance', href: '/station/settings/appearance', label: 'Appearance & units', icon: 'sun', admin: true, lede: 'The theme, clock, units and bird guide links for everyone who uses this station.' },
+		{ key: 'people', href: '/station/settings/people', label: 'People & sharing', icon: 'users', admin: true, lede: 'Who can sign in and what they can do, plus share links for visitors and tokens for other programs.' },
+		{ key: 'backups', href: '/station/settings/backups', label: 'Backups', icon: 'storage', admin: true, lede: 'Back up the station’s detections and settings, and restore them if you ever need to.' },
+		{ key: 'account', href: '/station/settings/account', label: 'Your account', icon: 'user', admin: false, lede: 'Your own display and sound settings, your password, and where you’re signed in.' },
+		{ key: 'advanced', href: '/station/settings/advanced', label: 'Advanced', icon: 'cpu', admin: true, lede: 'Technical settings and updates. The defaults work well for almost every station.' }
 	];
 
 	/** A time zone as people say it ("Central time"), or its own name where the browser has no words for it. */
@@ -66,7 +66,7 @@
 		const s = settings;
 		if (!s) return out;
 
-		out.station = `${s.station_name} · ${zoneWords(s.location.timezone)}${s.location.latitude === null ? ' · no place set yet' : ''}`;
+		out.station = `${s.station_name} · ${zoneWords(s.location.timezone)}${s.location.latitude === null ? ' · no location set yet' : ''}`;
 
 		// With none set up, the station listens to its computer's default microphone.
 		const on = s.sources.filter((x) => x.enabled);
@@ -83,7 +83,7 @@
 
 		if (targets) {
 			const to = targets.filter((t) => t.enabled).map((t) => t.name);
-			out.notifications = !to.length ? 'Alerts go nowhere yet' : `Alerts go to ${to.length <= 2 ? to.join(' and ') : `${to[0]} and ${to.length - 1} more`}`;
+			out.notifications = !to.length ? 'No alerts set up yet' : `Alerts go to ${to.length <= 2 ? to.join(' and ') : `${to[0]} and ${to.length - 1} more`}`;
 		}
 
 		out.recordings = s.storage.tidy
@@ -116,7 +116,7 @@
 	{/each}
 </div>
 {#if !auth.can('admin')}
-	<p class="only">Only the station’s admins can change how it listens. Here you can look after your own account.</p>
+	<p class="only">Only admins can change the station’s settings. You can manage your own account here.</p>
 {/if}
 
 <style>

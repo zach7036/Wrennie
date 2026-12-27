@@ -122,7 +122,7 @@
 	<SettingsWaiting again={open} />
 {:else}
 	<SettingGroup title="Name" titleId="name-title">
-		<SettingRow label title="Station name" hint="What the app calls this station, on every page and in anything it shares." error={error('station_name')}>
+		<SettingRow label title="Station name" hint="The station’s name, shown in the app and on anything you share." error={error('station_name')}>
 			<input class="name" bind:value={name} maxlength="60" required />
 		</SettingRow>
 	</SettingGroup>
@@ -130,7 +130,7 @@
 	<SettingGroup
 		title="Where it listens"
 		titleId="where-title"
-		lead="For sunrise times, the local date and the birds expected here. The exact spot stays on the station: the weather record below (while it is on) and pages you share get it rounded to about a kilometer."
+		lead="Used for sunrise times, the local date and which birds live nearby. Your exact location stays on the station. The weather service and pages you share only get it to within about a kilometer."
 	>
 		<div class="block stack"><PlaceFields bind:latitude bind:longitude bind:timezone {error} /></div>
 	</SettingGroup>
@@ -138,13 +138,13 @@
 	<SettingGroup
 		title="Its web address"
 		titleId="address-title"
-		lead="Where people open this station. With it, an alert about a bird carries a link straight to its recording, and share links start with it; without it, alerts carry no link."
+		lead="The address people use to open this station. It’s used for share links and lets alerts link straight to a bird’s recording. Without it, alerts won’t have links."
 	>
 		<SettingRow
 			label
 			control="wide"
 			title="Web address"
-			hint="Use the address that works where you read alerts: the one on your home network, or the one a VPN such as Tailscale gives the station if you read them away from home."
+			hint="Use an address that works wherever you read alerts. At home, that’s the station’s address on your home network. Away from home, it’s the address from a VPN such as Tailscale."
 			error={error('web_address')}
 			below={here && webAddress.trim() !== here ? useHere : undefined}
 		>
@@ -157,7 +157,7 @@
 			label
 			control="switch"
 			title="Keep a record of the weather here"
-			hint="Each hour the station asks Open-Meteo for the temperature, sky and wind at its place (to about a kilometer, nothing else), for Insights → Weather. The first time, it fills in the last three months."
+			hint="The station gets the temperature, sky and wind from Open-Meteo every hour for Insights → Weather. Only its location is sent, to within about a kilometer. The first time, it also gets the last three months."
 			below={noPlace && weatherOn ? needsPlace : undefined}
 		>
 			<input class="switch" type="checkbox" bind:checked={weatherOn} />
@@ -168,7 +168,7 @@
 				<div class="own-text">
 					<h3>Your own sensors</h3>
 					<p class="hint">
-						If Home Assistant knows the temperature in your garden, the station can use what was measured instead of an estimate.
+						If Home Assistant measures the weather in your yard, the station can use those readings instead of an estimate.
 					</p>
 				</div>
 				{#if !sensorsOpen}
@@ -177,8 +177,8 @@
 			</div>
 			{#if sensorsOpen}
 				<p class="hint">
-					The station reads them every ten minutes over your own network, and what they say takes the place of Open-Meteo’s figure for
-					that hour. They work with the weather record above on or off.
+					The station checks them every ten minutes over your home network and uses them in place of Open-Meteo’s numbers. This works even
+					if the weather setting above is off.
 				</p>
 				<label class="field">
 					<span class="label">Home Assistant’s address</span>
@@ -207,7 +207,7 @@
 						maxlength="600"
 						placeholder={tokenSet && !forgetToken ? 'One is set. Type another to replace it.' : 'A long-lived access token'}
 					/>
-					<span class="hint">Made on your profile page in Home Assistant (Security → Long-lived access tokens). Kept on the station and never shown again.</span>
+					<span class="hint">You can create one on your profile page in Home Assistant, under Security → Long-lived access tokens. It’s saved on the station and never shown again.</span>
 				</label>
 				<div class="inline">
 					<button class="btn btn-line sm" type="button" onclick={readSensors} disabled={probing || !haUrl.trim() || !(haTemperature.trim() || haWeather.trim())}>
@@ -216,7 +216,7 @@
 					{#if tokenSet && !forgetToken}
 						<button class="btn btn-quiet sm" type="button" onclick={() => ((forgetToken = true), (haToken = ''))}>Forget the token</button>
 					{:else if forgetToken}
-						<span class="hint">The token will be forgotten when you save.</span>
+						<span class="hint">The token will be removed when you save.</span>
 					{/if}
 				</div>
 				{#if probe}<p class="probe" class:ok={probe.ok} role="status">{probe.message}</p>{/if}
@@ -237,7 +237,7 @@
 {/snippet}
 
 {#snippet needsPlace()}
-	<p class="hint">It starts by itself once the station has its place, above.</p>
+	<p class="hint">This starts once you set the station’s location above.</p>
 {/snippet}
 
 <style>

@@ -176,7 +176,7 @@ def test_an_answer_about_one_recording_decides_that_recording_alone(repo, tmp_pa
         "SELECT count(*) FROM legacy_detections l JOIN events e ON e.id = l.event_id WHERE e.status = 'rejected'"
     ).fetchone()[0]
     assert rejected == 2  # one recording each, as on BirdNET-Pi
-    assert any("hidden from the statistics" in r for r in report.remarks)
+    assert any("you hid from BirdNET-Pi’s statistics" in r for r in report.remarks)
 
 
 def test_a_bird_a_person_named_on_birdnet_pi_is_their_answer_not_a_guess(repo, tmp_path):
@@ -437,7 +437,7 @@ def test_times_read_in_the_wrong_zone_are_found_out_by_the_dawn_chorus(repo, tmp
     old = old_station(tmp_path / "birds.db", dawn_chorus())
     report = import_birdnetpi(old, repo, "UTC")
     assert report.dawn_shift_hours == pytest.approx(-5, abs=0.5)
-    assert any("about 5 hours before sunrise" in w and "look 5 hours early" in w for w in report.warnings)
+    assert any("5 hours" in w and "start over and bring the history over again" in w for w in report.warnings)
     con = connect(tmp_path / "another.db")
     migrate(con)
     right = import_birdnetpi(old, Repository(con), TZ)
@@ -571,7 +571,7 @@ def test_birds_come_under_the_names_of_the_model_the_station_listens_with(repo, 
         ("Acanthis flammea", 2),
     ]
     assert (report.renamed, report.favorites, report.unknown_names) == (2, 1, [])
-    assert any("names otherwise now" in r for r in report.remarks)
+    assert any("BirdNET has renamed" in r for r in report.remarks)
     favorite = repo.con.execute(
         "SELECT s.sci_name FROM species_prefs p JOIN species s ON s.id = p.species_id WHERE p.favorite"
     ).fetchall()
@@ -932,7 +932,7 @@ def test_a_live_database_is_copied_without_holding_it_up(tmp_path, monkeypatch):
     # A write under way (its journal live) is waited out; one that never ends is said so.
     journal = tmp_path / "birds.db-journal"
     journal.write_bytes(birdnetpi.JOURNAL_HEADER + b"\0" * 504)
-    with pytest.raises(CopyFailed, match="kept writing"):
+    with pytest.raises(CopyFailed, match="too busy using its database"):
         copy_live(old, copy, tries=2, pause=0)
     journal.write_bytes(b"\0" * 512)  # (a journal left empty is no write)
     copy_live(old, copy, tries=2, pause=0)

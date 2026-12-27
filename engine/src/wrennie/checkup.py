@@ -17,7 +17,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from . import backup, fmt, jobs, system
+from .config import SecretStore
 from .notify.delivery import PAUSE_AFTER_MS
+from .notify.targets import Targets
 from .runtime import beside_birdnet_pi, birdnet_pi_stream, model_problem
 from .settings import DataDir, Settings
 from .store import queries as q
@@ -40,11 +42,18 @@ LAST_BIRD = (
 MICROPHONE = ("use-microphone", "Use the microphone")
 SOURCES = ("/station/settings/listening", "Microphones and streams")
 
-POWER_WORDS = {
-    "under_voltage": "the power supply is sagging",
-    "frequency_capped": "its speed is held down",
-    "throttled": "it is slowed down",
-    "soft_temperature_limit": "it is running hot",
+# What the Pi says of its power and heat: as it is now, and as it was at some point since it started.
+POWER_NOW = {
+    "under_voltage": "its power supply is too weak",
+    "frequency_capped": "its speed is being limited",
+    "throttled": "it’s running slower than normal",
+    "soft_temperature_limit": "it’s running hot",
+}
+POWER_SINCE = {
+    "under_voltage": "its power supply was too weak",
+    "frequency_capped": "its speed was limited",
+    "throttled": "it ran slower than normal",
+    "soft_temperature_limit": "it ran hot",
 }
 
 
@@ -119,9 +128,10 @@ def _listening(
                     "listening",
                     title,
                     "problem",
-                    "Nothing is listening: no microphone or stream is set up, and Wrennie doesn’t take the "
-                    "microphone from the BirdNET-Pi beside it. Add BirdNET-Pi’s live stream "
-                    "(http://127.0.0.1:8000/stream), or, once BirdNET-Pi no longer records, use the microphone.",
+                    "Wrennie has nothing to listen to. No microphone or stream is set up, and BirdNET-Pi "
+                    "is using the microphone. Add BirdNET-Pi’s live stream "
+                    "(http://127.0.0.1:8000/stream), or use the microphone if BirdNET-Pi no longer "
+                    "records.",
                     fix=MICROPHONE,
                     link=SOURCES,
                 )
@@ -132,7 +142,7 @@ def _listening(
                     "listening",
                     title,
                     "look",
-                    "Nothing is listening: every microphone and stream is turned off.",
+                    "Wrennie has nothing to listen to because every microphone and stream is turned off.",
                     link=("/station/settings/listening", "Turn one on"),
                 )
             ]
@@ -150,7 +160,7 @@ def _listening(
                 "listening",
                 title,
                 "problem",
-                f"{(status or {}).get('message') or 'BirdNET isn’t ready yet.'} Listening starts by itself once it is.",
+                f"{(status or {}).get('message') or 'BirdNET isn’t ready yet.'} Listening will start automatically once it is.",
                 link=("/station/settings/advanced", "The BirdNET model"),
             )
         ]
@@ -160,7 +170,7 @@ def _listening(
                 "listening",
                 title,
                 "problem",
-                "The listening engine has stopped saying how it is doing. Restarting Wrennie usually puts it right.",
+                "The part of Wrennie that listens has stopped responding. Restarting Wrennie usually fixes it.",
                 fix=("restart-wrennie", "Restart Wrennie"),
             )
         ]
@@ -170,7 +180,7 @@ def _listening(
                 "listening",
                 title,
                 "off" if state == "idle" else "problem",
-                "The listening engine isn’t running on this station.",
+                "The part of Wrennie that listens isn’t running.",
                 fix=("restart-wrennie", "Restart Wrennie") if state == "stopped" else None,
             )
         ]
@@ -190,9 +200,9 @@ def _listening(
                     name,
                     "problem",
                     f"BirdNET-Pi’s live stream isn’t giving any sound: {source.get('message') or 'it stopped'}. "
-                    "It is all this station listens to, so nothing is being heard. If BirdNET-Pi has been "
-                    "removed, or no longer records, use the microphone instead; if not, see that BirdNET-Pi’s "
-                    "Live Audio Stream is running.",
+                    "It’s the only thing this station listens to, so no birds are being heard. If "
+                    "BirdNET-Pi was removed or no longer records, use the microphone instead. Otherwise, "
+                    "make sure BirdNET-Pi’s Live Audio Stream is running.",
                     fix=MICROPHONE,
                     link=SOURCES,
                 )
@@ -212,8 +222,8 @@ def _listening(
                 heavy = bool(dropped) and det.model == "birdnet-3.0" and det.model_size == "full"
                 if heavy:
                     text += (
-                        " If it keeps skipping, this computer can’t keep up with the full model: the light "
-                        "one is quicker."
+                        " If this keeps happening, the computer can’t keep up with the full model. The "
+                        "light one is faster."
                     )
                 items.append(
                     _item(
@@ -245,12 +255,10 @@ def _listening(
 
 def _birdnet(settings: Settings, data: DataDir) -> dict:
     if settings.detection.model == "fake":
-        return _item(
-            "birdnet", "BirdNET", "off", "This station runs the demo’s make-believe model, not BirdNET."
-        )
+        return _item("birdnet", "BirdNET", "off", "This demo station uses test sounds instead of BirdNET.")
     problem = model_problem(settings, data)
     if problem is None:
-        return _item("birdnet", "BirdNET", "ok", "BirdNET is downloaded, and its files are the right ones.")
+        return _item("birdnet", "BirdNET", "ok", "BirdNET is downloaded, and its files are correct.")
     return _item(
         "birdnet",
         "BirdNET",
@@ -278,32 +286,32 @@ def _disk(settings: Settings, data: DataDir, theirs: bool = False) -> dict:
     if not thins and full_as_theirs(usage, keeps, theirs):
         return _item(
             "disk",
-            "Room on the disk",
+            "Disk space",
             "ok",
-            f"{room}. A nearly full disk is normal while BirdNET-Pi runs the station. Wrennie counts birds "
-            f"as usual, and saves no new recordings until {fmt.count(keeps / GB, 1)} GB is free.",
+            f"{room}. A nearly full disk is normal while BirdNET-Pi runs the station. Wrennie still counts birds, "
+            f"but won’t save new recordings until {fmt.count(keeps / GB, 1)} GB is free.",
         )
     # Thinning old recordings is how a station set to do that stays under way: a little under the
     # room it keeps, with the thinning making it up, is that working. Well under is it not keeping up.
     if usage.free < (keeps / 2 if thins else keeps):
         doing = (
-            "old recordings are being thinned to make room, and it isn’t enough yet"
+            "old recordings are being removed to make space, but there isn’t enough yet"
             if thins
-            else "new recordings aren’t kept until there is more (detections carry on)"
+            else "new recordings aren’t saved until there’s more space, but birds still count"
         )
         return _item(
             "disk",
-            "Room on the disk",
+            "Disk space",
             "problem",
             f"Only {room}, less than {kept}: {doing}.",
-            link=("/station/settings/recordings", "Recordings and room"),
+            link=("/station/settings/recordings", "Recordings & photos"),
         )
     if usage.free < keeps:
         return _item(
             "disk",
-            "Room on the disk",
+            "Disk space",
             "ok",
-            f"{room}, just under {kept}: old recordings are being thinned to make room, as the station is set to.",
+            f"{room}, just under {kept}: old recordings are being removed to make space, based on your settings.",
         )
     # How full the disk is says nothing by itself: a station whose old recordings make room for
     # new ones is nearly full for good, on purpose, and so is one that took over from a BirdNET-Pi
@@ -311,7 +319,7 @@ def _disk(settings: Settings, data: DataDir, theirs: bool = False) -> dict:
     # (A disk nine tenths full used to be "worth a look", every day, with nothing to do about it.)
     used = (usage.total - usage.free) / usage.total
     more = f", more than {kept}" if used >= 0.9 else ""
-    return _item("disk", "Room on the disk", "ok", f"{room} ({round(used * 100)}% used{more}).")
+    return _item("disk", "Disk space", "ok", f"{room} ({round(used * 100)}% used{more}).")
 
 
 def _last_bird(con: sqlite3.Connection, state: str, status: dict | None, now_ms: int, tz: ZoneInfo) -> dict:
@@ -327,8 +335,7 @@ def _last_bird(con: sqlite3.Connection, state: str, status: dict | None, now_ms:
             "last-bird",
             title,
             "look",
-            f"{said} The station has listened for {_hours(quiet_ms / 1000)} since without counting one: is "
-            "the microphone hearing anything?",
+            f"{said} The station has listened for {_hours(quiet_ms / 1000)} since then without counting another. Is the microphone working?",
             link=("/live", "Listen live"),
         )
     return _item("last-bird", title, "ok", said)
@@ -338,7 +345,10 @@ def _clock(details: dict, power_ready: bool) -> dict:
     synced = (details.get("clock") or {}).get("synced")
     if synced is None:
         return _item(
-            "clock", "The clock", "off", "This computer doesn’t say whether its clock is kept right."
+            "clock",
+            "The clock",
+            "off",
+            "Wrennie can’t tell whether this computer sets its clock automatically.",
         )
     if synced:
         return _item("clock", "The clock", "ok", "Kept right over the network.")
@@ -346,8 +356,8 @@ def _clock(details: dict, power_ready: bool) -> dict:
         "clock",
         "The clock",
         "look",
-        "The computer isn’t keeping its clock right over the network. A Raspberry Pi has no clock of its "
-        "own, so after a power cut without internet its detections are dated wrongly.",
+        "The computer isn’t setting its clock from the internet. Most Raspberry Pis can’t keep time "
+        "while they’re off, so detections could have the wrong date after a power outage.",
         fix=("clock", "Set it from this device") if power_ready else None,
     )
 
@@ -361,8 +371,7 @@ def _heat(details: dict) -> dict | None:
             "temperature",
             "Temperature",
             "problem",
-            f"The processor is at {fmt.degrees(temp)}: hot enough that it slows itself down. It wants air, "
-            "shade or a heat sink.",
+            f"The processor is at {fmt.degrees(temp)}, which is hot enough to slow the computer down. Try better airflow, shade or a heat sink.",
         )
     state = "look" if temp >= system.WARM_C else "ok"
     return _item("temperature", "Temperature", state, f"The processor is at {fmt.degrees(temp)}.")
@@ -372,27 +381,31 @@ def _power(details: dict) -> dict | None:
     power = details.get("power")
     if power is None:
         return None
-    now = [POWER_WORDS[k] for k in power.get("now", []) if k in POWER_WORDS]
-    before = [POWER_WORDS[k] for k in power.get("since_start", []) if k in POWER_WORDS]
+    now = [POWER_NOW[k] for k in power.get("now", []) if k in POWER_NOW]
+    before = [POWER_SINCE[k] for k in power.get("since_start", []) if k in POWER_SINCE]
     if "under_voltage" in power.get("now", []):
         return _item(
             "power",
             "Power",
             "problem",
-            "The power supply is sagging right now. A weak supply or a thin cable makes a Pi unreliable and "
-            "can damage its card: use the official supply.",
+            "The computer isn’t getting enough power right now. This can make a Pi unreliable and damage "
+            "its memory card. Use the official power supply.",
         )
     if now:
-        return _item("power", "Power", "look", f"Right now {' and '.join(now)}.")
+        return _item(
+            "power",
+            "Power",
+            "look",
+            f"The computer says {' and '.join(now)}. Check its power supply and cooling.",
+        )
     if before:
         return _item(
             "power",
             "Power",
             "look",
-            f"Since it started, {' and '.join(before)} at some point. If it keeps happening, look at the "
-            "power supply and the cooling.",
+            f"At some point since the computer started, {' and '.join(before)}. If this keeps happening, check its power supply and cooling.",
         )
-    return _item("power", "Power", "ok", "The power supply has held steady since the computer started.")
+    return _item("power", "Power", "ok", "Power has been steady since the computer started.")
 
 
 def _memory(details: dict) -> dict | None:
@@ -405,7 +418,9 @@ def _memory(details: dict) -> dict | None:
         f"{fmt.count(memory['total_bytes'] / GB, 1)} GB."
     )
     if left < LOW_MEMORY:
-        return _item("memory", "Memory", "look", f"{text} That is little: something else may be using it.")
+        return _item(
+            "memory", "Memory", "look", f"{text} That’s low, so another program may be using a lot of memory."
+        )
     return _item("memory", "Memory", "ok", text)
 
 
@@ -423,7 +438,7 @@ def _weather(con: sqlite3.Connection, settings: Settings, now_ms: int, tz: ZoneI
                     "weather",
                     "Weather",
                     "look",
-                    f"The last look-up didn’t work: {job['last_message'] or 'no reason given'}.",
+                    f"The last update didn’t work: {job['last_message'] or 'no reason given'}.",
                     fix=("weather", "Try again now"),
                 )
             )
@@ -434,7 +449,7 @@ def _weather(con: sqlite3.Connection, settings: Settings, now_ms: int, tz: ZoneI
                     "weather",
                     "Weather",
                     "off",
-                    "Waiting for the station’s place: the record starts by itself once that is set.",
+                    "This will start once you set the station’s location.",
                 )
             )
         elif job is not None and job["last_run_utc_ms"]:
@@ -475,7 +490,7 @@ def _weather(con: sqlite3.Connection, settings: Settings, now_ms: int, tz: ZoneI
                 "weather",
                 "Weather",
                 "off",
-                "The station keeps no record of the weather.",
+                "Weather is turned off.",
                 link=("/station/settings/station#weather-title", "Turn it on"),
             )
         )
@@ -488,7 +503,7 @@ def _photos(con: sqlite3.Connection, settings: Settings) -> dict:
             "photos",
             "Photos",
             "off",
-            "Birds are shown without photos: photos are off.",
+            "Photos are turned off.",
             link=("/station/settings/recordings", "Turn them on"),
         )
     # Of the birds heard here (photos are also kept for birds only looked up, which aren't counted).
@@ -503,11 +518,11 @@ def _photos(con: sqlite3.Connection, settings: Settings) -> dict:
             "photos",
             "Photos",
             "look",
-            f"The last fetch didn’t work: {job['last_message'] or 'no reason given'}.",
+            f"The last download didn’t work: {job['last_message'] or 'no reason given'}.",
             fix=("photos", "Try again now"),
         )
     if not birds:
-        text = "Each bird’s photo is fetched once the bird has been heard."
+        text = "The station downloads a photo for each bird after it’s heard."
     elif have >= birds:
         text = "Every bird heard here has a photo."
     elif not have:
@@ -517,15 +532,27 @@ def _photos(con: sqlite3.Connection, settings: Settings) -> dict:
     return _item("photos", "Photos", "ok", text)
 
 
-def _alerts(con: sqlite3.Connection, now_ms: int) -> dict:
+def _alerts(con: sqlite3.Connection, now_ms: int, data: DataDir) -> dict:
     rows = con.execute(
-        "SELECT name, enabled, failures, paused_until_utc_ms, failing_since_utc_ms, last_error "
+        "SELECT id, name, enabled, failures, paused_until_utc_ms, failing_since_utc_ms, last_error "
         "FROM notify_targets ORDER BY id"
     ).fetchall()
     on = [r for r in rows if r["enabled"]]
     link = ("/station/settings/notifications", "Where alerts go")
     if not on:
-        return _item("alerts", "Alerts", "off", "Alerts go nowhere: none leaves the station.", link=link)
+        return _item("alerts", "Alerts", "off", "No alerts are set up.", link=link)
+    # (A backup without passwords was restored, and this one's didn't belong to what was in it.)
+    unset = {t.id for t in Targets(con, SecretStore(data.root)).all() if not t.set_up}
+    if bare := [r["name"] for r in on if r["id"] in unset]:
+        them = "it" if len(bare) == 1 else "them"
+        return _item(
+            "alerts",
+            "Alerts",
+            "look",
+            f"{', '.join(bare)}: the station doesn’t have the password or address. "
+            f"Remove {them}, then add {them} again.",
+            link=link,
+        )
     # (One left for a few minutes between tries is failing, not paused: see notify/delivery.py.)
     paused = [
         r
@@ -549,7 +576,7 @@ def _alerts(con: sqlite3.Connection, now_ms: int) -> dict:
             "alerts",
             "Alerts",
             "look",
-            f"{names}: the last try failed ({failing[0]['last_error'] or 'no reason given'}). It will be tried again.",
+            f"{names}: the last try failed ({failing[0]['last_error'] or 'no reason given'}). Wrennie will try again.",
             link=link,
         )
     return _item("alerts", "Alerts", "ok", f"Going to {', '.join(r['name'] for r in on)}.", link=link)
@@ -561,12 +588,12 @@ def _backup(data: DataDir, now_ms: int, tz: ZoneInfo) -> dict:
     link = ("/station/settings/backups", "Backups")
     if not kept:
         # The copy an upgrade leaves behind is listed with the backups, so it is owned up to here.
-        none = "The only backup is the one from before an upgrade." if every else "There is no backup yet."
+        none = "The only backup is the one made before an update." if every else "There is no backup yet."
         return _item(
             "backup",
             "Backups",
             "look",
-            f"{none} One is made every night; you can make one now.",
+            f"{none} The station makes one every night, or you can make one now.",
             fix=("backup", "Back up now"),
             link=link,
         )
@@ -576,7 +603,7 @@ def _backup(data: DataDir, now_ms: int, tz: ZoneInfo) -> dict:
             "backup",
             "Backups",
             "look",
-            f"The newest backup is from {_day(newest, now_ms, tz)}: the nightly one hasn’t run lately.",
+            f"The newest backup is from {_day(newest, now_ms, tz)}. The nightly backup hasn’t run since then.",
             fix=("backup", "Back up now"),
             link=link,
         )
@@ -589,14 +616,14 @@ def _place(settings: Settings) -> dict:
             "place",
             "The station’s place",
             "ok",
-            "Set: sunrise, the local date and the birds expected here follow it.",
+            "The location is set. It’s used for sunrise times, the date and which birds live nearby.",
         )
     return _item(
         "place",
         "The station’s place",
         "look",
-        "Not set. Without it there are no sunrise times, no weather, and BirdNET can’t leave out birds that "
-        "don’t live here.",
+        "The location isn’t set. Wrennie needs it for sunrise times, the weather and leaving out birds "
+        "that don’t live here.",
         link=("/station/settings/station#where-title", "Set it"),
     )
 
@@ -615,17 +642,17 @@ def _background(con: sqlite3.Connection, now_ms: int) -> dict:
                 "background",
                 "Background work",
                 "look",
-                f"Running, but the last try of this didn’t work: {', '.join(failed)}. See the logs for why.",
+                f"Running, but this didn’t work the last time: {', '.join(failed)}. Check the logs for details.",
                 link=("/station/logs", "Logs"),
             )
         return _item(
-            "background", "Background work", "ok", "Insights, backups, tidying and alerts are being kept up."
+            "background", "Background work", "ok", "Insights, backups, tidying and alerts are up to date."
         )
     return _item(
         "background",
         "Background work",
         "problem",
-        "Nothing is keeping Insights, backups and alerts up: Wrennie isn’t running its background work.",
+        "Insights, backups and alerts aren’t being updated because Wrennie’s background tasks aren’t running.",
         fix=("restart-wrennie", "Restart Wrennie"),
     )
 
@@ -636,38 +663,45 @@ def _restored_since(data: DataDir, status: dict) -> bool:
     return any(b["reason"] == "restore" and b["created_utc_ms"] > since for b in backup.listing(data))
 
 
-def _software(data: DataDir, now_ms: int, tz: ZoneInfo) -> dict | None:
+def _software(data: DataDir, settings: Settings, now_ms: int, tz: ZoneInfo) -> dict | None:
     try:
         status = json.loads((data.root / "update-status.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     state = status.get("state")
     when = _when(status["at_utc_ms"], now_ms, tz) if status.get("at_utc_ms") else ""
+    silent = status.get("why") == "sound"
+    what = "didn’t get any sound from your microphone or camera" if silent else "didn’t start properly"
     if state == "rolled back" and status.get("restored") is False and not _restored_since(data, status):
         copy = Path(status.get("backup") or "").name
         return _item(
             "software",
             "The last update",
             "problem",
-            f"Version {status.get('version')} didn’t start well {when}, so the station went back to "
-            f"{status.get('back_to')}, but its database couldn’t be put back as it was before the update. "
-            f"The copy made just before it is safe: restore {copy or 'the backup made before the update'}.",
+            f"Version {status.get('version')} {what} {when}, so the station went back to "
+            f"{status.get('back_to')}, but its database couldn’t be restored. The backup made just before the update is safe. "
+            f"Restore {copy or 'the backup made before the update'}.",
             link=("/station/settings/backups", "Backups"),
         )
     if state == "rolled back":
-        return _item(
-            "software",
-            "The last update",
-            "look",
-            f"Version {status.get('version')} didn’t start well {when}, so the station went back to "
-            f"{status.get('back_to')}. Nothing was lost.",
+        text = (
+            f"Version {status.get('version')} {what} {when}, so the station went back to "
+            f"{status.get('back_to')}. You didn’t lose anything."
         )
+        if status.get("old_too"):
+            again = (
+                "Wrennie will try the update again overnight."
+                if settings.updates.check and settings.updates.automatic
+                else "You can try the update again from the Station page."
+            )
+            text += f" {status.get('back_to')} didn’t get any sound then either, so the update isn’t the cause. {again}"
+        return _item("software", "The last update", "look", text)
     if state == "failed":
         return _item(
             "software",
             "The last update",
             "look",
-            f"It didn’t happen ({status.get('error') or 'no reason given'}). The station runs as before.",
+            f"It didn’t happen ({status.get('error') or 'no reason given'}). The station is still working as before.",
         )
     return None
 
@@ -685,7 +719,7 @@ def _update_looks(con: sqlite3.Connection, now_ms: int, tz: ZoneInfo) -> dict | 
         "updates",
         "Looking for updates",
         "look",
-        f"The station hasn’t been able to look for a newer version since {_day(since, now_ms, tz)}: "
+        f"The station hasn’t been able to check for updates since {_day(since, now_ms, tz)}: "
         f"{found['error']}",
         link=("/station#software", "Updates"),
     )
@@ -721,9 +755,11 @@ def run(
     items.append(_backup(data, now_ms, tz))
     items += _weather(con, settings, now_ms, tz)
     items.append(_photos(con, settings))
-    items.append(_alerts(con, now_ms))
+    items.append(_alerts(con, now_ms, data))
     items.append(_place(settings))
-    items += [i for i in (_software(data, now_ms, tz), _update_looks(con, now_ms, tz)) if i is not None]
+    items += [
+        i for i in (_software(data, settings, now_ms, tz), _update_looks(con, now_ms, tz)) if i is not None
+    ]
     if not power_ready:  # nothing to restart Wrennie with: leave the offer out
         for item in items:
             if item["fix"] and item["fix"]["name"] == "restart-wrennie":
@@ -737,7 +773,7 @@ def summary(result: dict) -> str:
     counts = result["counts"]
     if counts["problem"]:
         n = counts["problem"]
-        return f"{n} thing{'s' if n != 1 else ''} need{'s' if n == 1 else ''} seeing to"
+        return f"{n} thing{'s' if n != 1 else ''} need{'s' if n == 1 else ''} attention"
     # A station whose listening engine was never started isn't at fault, and isn't "working" either:
     # the Station page says "Not listening yet", and so does this.
     idle = any(i["key"] == "listening" and i["state"] == "off" for i in result["items"])

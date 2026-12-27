@@ -150,9 +150,9 @@
 		if (!c) return '';
 		if (c.label) {
 			const heard = c.sounds_like ? `“${c.sounds_like}”` : 'something you’ve marked before';
-			return bird ? `The check was wrong: it heard ${heard}. It learns from that.` : `The check found it too: it heard ${heard}.`;
+			return bird ? `The check was wrong. It thought this was ${heard}. It will learn from your answer.` : `The check got this one right. It heard ${heard}.`;
 		}
-		return bird ? 'The check agrees.' : 'The check had missed it. It learns from that.';
+		return bird ? 'The check agrees.' : 'The check missed this one. It will learn from your answer.';
 	}
 
 	const say = (verdict: 'yes' | 'no' | 'unsure', reason?: 'not_bird' | 'other_bird') =>
@@ -243,7 +243,7 @@
 <header class="page-top">
 	<div>
 		<h1 class="page-title">Sound check</h1>
-		<p class="lede">Labels detections that might not be a bird. It only labels for now: nothing is taken out of your counts.</p>
+		<p class="lede">Labels detections that might not be a bird. These are only labels, so your counts don’t change.</p>
 		{#if check?.on && check.checked}
 			<p class="so-far">
 				<span class="chip chip-quiet">{plural(check.checked, 'recording')} checked</span>
@@ -288,7 +288,7 @@
 {/snippet}
 
 {#if !auth.can('admin')}
-	<p class="card only">Only the station’s admins can use the sound check.</p>
+	<p class="card only">Only admins can use the sound check.</p>
 {:else if !check}
 	{#if !error}<div class="skeleton" style="height: 320px; border-radius: 20px" aria-hidden="true"></div>{/if}
 {:else}
@@ -310,7 +310,7 @@
 					<div class="actions">
 						<button class="btn btn-ink" type="button" disabled={busy} onclick={() => turn(true)}>Turn on</button>
 					</div>
-					<p class="hint">The first check goes through every recording Wrennie has made, which can take hours. The station keeps listening.</p>
+					<p class="hint">The first check goes through all of Wrennie’s recordings and can take hours. The station keeps listening while it runs.</p>
 				{/if}
 			</section>
 		{:else}
@@ -365,7 +365,7 @@
 						{/if}
 						<p class="hint">Your answers count, just as in Review.</p>
 					{:else}
-						<p class="hint">Every recording that was checked has an answer.</p>
+						<p class="hint">You’ve answered every recording that was checked.</p>
 					{/if}
 				</section>
 			{/if}
@@ -375,7 +375,7 @@
 				<section class="card pad same" aria-labelledby="same-title">
 					<div>
 						<h2 class="section-title" id="same-title">The same few birds wrong again and again?</h2>
-						<p class="hint">A higher score for just those birds often stops most of it.</p>
+						<p class="hint">Giving just those birds a higher score often fixes most of it.</p>
 					</div>
 					<button class="btn btn-line sm" type="button" onclick={() => scoreTip.readAgain()}>See how</button>
 				</section>
@@ -394,16 +394,16 @@
 							<p><strong>No bird at all</strong>teaches what your wind, gate or dog sounds like.</p>
 						</div>
 					</div>
-					<p>Each recording is compared with both. If it’s closer to one marked “No bird at all”, it gets the label <span class="chip chip-ember">Might not be a bird</span></p>
+					<p>Wrennie compares each recording with both kinds. If it’s closer to one marked “No bird at all”, it gets the label <span class="chip chip-ember">Might not be a bird</span></p>
 					<p><strong>That’s why a yes matters as much as a no.</strong></p>
 					<p class="hint">
-						{#if !results.learning}It starts at {results.learn_from} of each: you have {number(results.birds)} with a bird and {number(results.noises)} without.{/if}
-						Answers in Review and on a detection’s page teach it too. Only the labels learn: BirdNET, and what it detects, stay the same.
+						{#if !results.learning}It starts once you have {results.learn_from} of each. So far, you have {number(results.birds)} with a bird and {number(results.noises)} without.{/if}
+						Your answers in Review and on a detection’s page help too. This only improves the labels. It doesn’t change BirdNET or what it detects.
 					</p>
 					{#if results.without_a_yes.length}
 						<div class="none">
 							<h3>Birds with no “Yes” yet</h3>
-							<p class="hint">There’s no real one to compare with, so a real one may be labeled too. If you find one, say yes: even one or two help.</p>
+							<p class="hint">There’s no real recording of these birds to compare with yet, so a real one could be labeled by mistake. If you find one, say yes. Even one or two help.</p>
 							<ul>
 								{#each results.without_a_yes as b (b.species_id)}
 									<li>
@@ -421,7 +421,7 @@
 			{#if results && results.birds + results.noises}
 				<section class="card pad" aria-labelledby="does-title">
 					<div class="state-top">
-						<h2 class="section-title" id="does-title">How the labels do on what you’ve marked</h2>
+						<h2 class="section-title" id="does-title">How well the labels match your answers</h2>
 						<a class="btn btn-line sm" href="/api/v2/sound-check/results.csv" download="wrennie-sound-check.csv"><Icon name="download" size={15} />Download the results</a>
 					</div>
 					<div class="two">
@@ -443,7 +443,7 @@
 						</p>
 					</div>
 					<table>
-						<caption class="visually-hidden">What each of the two found</caption>
+						<caption class="visually-hidden">What each method found</caption>
 						<thead><tr><th scope="col">What labeled them</th><th scope="col" class="num">Caught</th><th scope="col" class="num">Mistakes</th></tr></thead>
 						<tbody>
 							{#each PARTS as p (p.key)}
@@ -456,7 +456,7 @@
 							{/each}
 						</tbody>
 					</table>
-					{#if marked < check.wanted}<p class="hint">Few answers make a rough picture: it settles by about {number(check.wanted)}.</p>{/if}
+					{#if marked < check.wanted}<p class="hint">These numbers are still rough. They’ll be more reliable after about {number(check.wanted)} answers.</p>{/if}
 					{#each [{ title: 'Real birds labeled by mistake', items: results.lost }, { title: 'False detections it missed', items: results.missed }] as list (list.title)}
 						{#if list.items.length}
 							<details>
@@ -480,7 +480,7 @@
 	</div>
 {/if}
 
-<BirdPicker bind:open={picking} exclude={item?.sci_name ?? ''} title="Which bird is it?" lead="The recording moves to the bird you choose. It can be undone." onchoose={itWas} />
+<BirdPicker bind:open={picking} exclude={item?.sci_name ?? ''} title="Which bird is it?" lead="The recording moves to the bird you choose. You can undo this." onchoose={itWas} />
 
 <style>
 	.stack {

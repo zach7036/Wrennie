@@ -18,12 +18,12 @@
 <WizardShell
 	overline="Welcome · 1 of 2"
 	title="Your station has moved to Wrennie"
-	lead="Wrennie runs it now, and is listening already. Here is what came over from {old} by itself, and the little that didn’t. There is nothing you have to set up, and all of it can be changed later in Settings."
+	lead="Wrennie now runs your station and is already listening. Here’s what came over from {old}, and the few things that didn’t. You don’t have to set anything up, and you can change it all later in Settings."
 >
 	<CameOver bind:showing={moved} level={2} />
 	{#if !moved}
 		<!-- (Opened on a station that hasn't moved: the steps are the way to set it up.) -->
-		<p class="note">This station hasn’t taken over from another app, so there is nothing to say here. <a href="/setup/station">Set it up step by step</a>.</p>
+		<p class="note">This station didn’t move from another app, so there’s nothing to show here. <a href="/setup/station">Set it up step by step</a>.</p>
 	{/if}
 	{#snippet actions()}
 		<a class="btn btn-ink" href="/setup/choices">Next</a>

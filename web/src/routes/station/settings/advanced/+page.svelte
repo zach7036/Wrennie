@@ -109,7 +109,7 @@
 						<option value="full">Full (recommended)</option>
 						<option value="light">Light (for a computer that can’t keep up)</option>
 					</select>
-					<span class="hint">The light one is under half the size and a little quicker, and a little less sure of what it hears.</span>
+					<span class="hint">The light version is less than half the size and a little faster, but a little less certain of what it hears.</span>
 				</label>
 			{/if}
 			<label class="field">
@@ -121,7 +121,7 @@
 			<label class="field">
 				<span class="label">Sensitivity: {fixed(Number(v.slope), 2)}</span>
 				<input type="range" min="0.5" max="1.5" step="0.05" bind:value={v.slope} />
-				<span class="hint">Higher makes quiet or distant birds score higher (and more false alarms). {old} calls this sensitivity.</span>
+				<span class="hint">A higher setting raises every score above 0.50, so more birds count, along with more mistakes. Voices are still left out of recordings.</span>
 			</label>
 			<label class="field">
 				<span class="label">Processor threads</span>
@@ -135,14 +135,14 @@
 	<SettingGroup title="Listening windows" titleId="windows-title">
 		<div class="block field-row">
 			<label class="field">
-				<span class="label">A fresh look every</span>
+				<span class="label">Check for birds every</span>
 				<select bind:value={v.hop_seconds}>
 					{#each [0.75, 1, 1.5, 2, 3] as s (s)}<option value={s}>{s} s{s === 1.5 ? ' (recommended)' : s === 3 ? ` (like ${old})` : ''}</option>{/each}
 				</select>
-				<span class="hint">Windows are 3 seconds long; overlapping them catches songs that fall across a boundary.</span>
+				<span class="hint">Each check covers 3 seconds of sound. Overlapping checks catch songs that would otherwise be cut in two.</span>
 			</label>
 			<label class="field">
-				<span class="label">One visit ends after a quiet</span>
+				<span class="label">A detection ends after a quiet gap of</span>
 				<select bind:value={v.gap_seconds}>
 					{#each [5, 10, 20, 30, 60] as s (s)}<option value={s}>{s} s{s === 10 ? ' (recommended)' : ''}</option>{/each}
 				</select>
@@ -153,7 +153,7 @@
 	<SettingGroup title="The voice filter in detail" titleId="filters-title">
 		<div class="block stack">
 		<label class="field">
-			<span class="label">Voices: drop detections when speech scores above {fixed(Number(v.privacy_threshold), 2)}</span>
+			<span class="label">Leave out detections when a voice scores above {fixed(Number(v.privacy_threshold), 2)}</span>
 			<input type="range" min="0" max="0.5" step="0.01" bind:value={v.privacy_threshold} />
 			<span class="hint">0 turns the voice filter off.</span>
 		</label>
@@ -163,7 +163,7 @@
 	<SettingGroup
 		title="The BirdNET model"
 		titleId="files-title"
-		lead="BirdNET is the model that recognizes birds by their songs and calls: it is what puts a name to every bird this station hears."
+		lead="BirdNET is the model that identifies every bird this station hears by its songs and calls."
 	>
 		<div class="block"><ModelFiles /></div>
 	</SettingGroup>
@@ -173,7 +173,7 @@
 			label
 			control="switch"
 			title="Look for a newer version every night"
-			hint="The station asks GitHub for the number of the newest Wrennie, and the Station page says when there is one. Nothing about your station is sent."
+			hint="The station checks GitHub for a newer version, and the Station page tells you when there is one. Nothing about your station is sent."
 		>
 			<input class="switch" type="checkbox" bind:checked={v.check} aria-label="Look for a newer version every night" />
 		</SettingRow>
@@ -181,7 +181,7 @@
 			label
 			control="switch"
 			title="Install updates automatically"
-			hint="A newer version is installed that night: checked first, with a backup made before, and undone by itself if it doesn’t start well. For a station set up by Wrennie’s installer."
+			hint="New versions are checked and installed overnight, after a backup. If one doesn’t start properly or gets no sound from your microphone, the station goes back to the old version. This only works if you used Wrennie’s installer."
 		>
 			<input
 				class="switch"
@@ -192,15 +192,15 @@
 				aria-label="Install updates automatically"
 			/>
 		</SettingRow>
-		<p class="block also">What’s installed, and looking for a newer version right now, are on the <a href="/station#software">Station page</a>.</p>
+		<p class="block also">To see which version is installed or check for a newer one now, go to the <a href="/station#software">Station page</a>.</p>
 	</SettingGroup>
 
 	<SettingGroup
 		title="Coming from {old}"
 		titleId="moving-title"
 		lead={moved
-			? `What came over when your station moved from ${old}, and the ways of bringing in more: its settings looked through one by one, its recordings copied, or another station’s backup. Doing any of it again adds only what’s new, and nothing of ${old}’s changes.`
-			: `Bring over what a ${old} station heard (with its reviews, favorites and notes), how it was set up, and its recordings. Its settings are only ever proposed: you look through what each would become, and take what you want. Doing any of it again adds only what’s new, and nothing on the ${old} changes.`}
+			? `See what came over when your station moved from ${old}, and bring over more: settings you skipped, copies of its recordings, or a backup from another station. If you bring something over again, only what’s new is added. Nothing in ${old} is changed.`
+			: `Bring over the history (with reviews, favorites and notes), settings and recordings from a ${old} station. You’ll see what each setting would become and choose the ones you want. If you bring something over again, only what’s new is added. Nothing in ${old} is changed.`}
 	>
 		<div class="block"><ComingOver level={3} takeover onsettings={() => settingsEditor.load(true).then(reset, () => {})} /></div>
 	</SettingGroup>

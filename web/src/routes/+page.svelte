@@ -359,7 +359,7 @@
 							{checklist.done} of {checklist.total} done.
 							{#if !checklist.wizard_finished}<a href="/setup/station">Go through setup step by step</a>{/if}
 						{:else}
-							It has all it needs. {checklist.total - checklist.done === 1 ? 'One more thing' : `${checklist.total - checklist.done} more things`} you can turn on if you like.
+							Everything it needs is set up. There {checklist.total - checklist.done === 1 ? 'is one more thing' : `are ${checklist.total - checklist.done} more things`} you can turn on if you like.
 						{/if}
 					</p>
 				</div>
@@ -562,7 +562,7 @@
 					{/if}
 				</figure>
 			{:else if picture?.kind === 'camera'}
-				<p class="camera-quiet">The station’s camera isn’t answering just now.</p>
+				<p class="camera-quiet">The station’s camera isn’t responding right now.</p>
 			{/if}
 		</div>
 	{/if}
@@ -597,10 +597,10 @@
 							<button class:on={sort === 'name'} aria-pressed={sort === 'name'} onclick={() => chosen.set({ sort: 'name' })}>A–Z</button>
 						</div>
 						<div class="seg as" role="group" aria-label="Show the birds as">
-							<button class:on={view === 'list'} aria-pressed={view === 'list'} onclick={() => setView('list')} title="A list, with each bird’s detections and when it was last heard">
+							<button class:on={view === 'list'} aria-pressed={view === 'list'} onclick={() => setView('list')} title="A list showing each bird’s detections and when it was last heard">
 								<Icon name="list" size={15} /><span class="as-word">List</span>
 							</button>
-							<button class:on={view === 'grid'} aria-pressed={view === 'grid'} onclick={() => setView('grid')} title="A grid of the day’s hours: the deeper the green, the more a bird was heard">
+							<button class:on={view === 'grid'} aria-pressed={view === 'grid'} onclick={() => setView('grid')} title="A grid of the day, hour by hour. The deeper the green, the more a bird was heard.">
 								<Icon name="grid" size={15} /><span class="as-word">Heatmap</span>
 							</button>
 						</div>

@@ -10,7 +10,7 @@
 
 <svelte:head><title>Research · Insights · Wrennie</title></svelte:head>
 
-<TopicHeader title="Research" description="For anyone who wants the numbers behind the birds." />
+<TopicHeader title="Research" description="Detailed charts and data, for anyone who wants to dig deeper." />
 
 <ul class="cards">
 	{#each RESEARCH_PAGES as p (p.href)}
@@ -24,7 +24,7 @@
 	<li>
 		<a class="card research-card" href={insights.detectionsCsvUrl({})} download>
 			<span class="icon-tile"><Icon name="download" size={20} /></span>
-			<span class="text"><span class="name">Download everything</span><span class="about">Every detection with its score, counted or not, as a spreadsheet for your own work.</span></span>
+			<span class="text"><span class="name">Download everything</span><span class="about">A spreadsheet of every detection with its score, including the ones that weren’t counted.</span></span>
 		</a>
 	</li>
 </ul>

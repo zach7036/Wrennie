@@ -34,6 +34,7 @@ def _state(ctx: AppContext, con) -> dict:
         status = json.loads(status_file.read_text(encoding="utf-8"))
     except (FileNotFoundError, ValueError):
         status = None
+    latest = releases.state(con)
     return {
         "version": __version__,
         "installed": _installed(),  # set up by install.sh, so it can update itself
@@ -41,9 +42,11 @@ def _state(ctx: AppContext, con) -> dict:
         "status": status,
         # What the last look for a newer version found (releases.state), and what the station is
         # asked to do about one.
-        "latest": releases.state(con),
+        "latest": latest,
         "check": ctx.settings.updates.check,
         "automatic": ctx.settings.updates.automatic,
+        # Whether that version was tried here and didn't work: it isn't installed again on its own.
+        "failed_here": releases.failed_here(ctx.data, latest.get("version") or ""),
     }
 
 
@@ -63,7 +66,7 @@ def check_now(ctx: App, con: Db) -> dict:
 def request_update(body: UpdateIn, request: Request, ctx: App, con: Db, identity: Me) -> dict:
     if not _installed():
         raise HTTPException(
-            409, "This station wasn't set up by Wrennie's installer, so it can't update itself."
+            409, "This station wasn't set up with Wrennie's installer, so it can't update itself."
         )
     (ctx.data.root / "update-request").write_text(json.dumps({"version": body.version}), encoding="utf-8")
     AuthStore(con).audit(

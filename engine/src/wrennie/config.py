@@ -201,16 +201,16 @@ EFFECTS: list[tuple[str, str]] = [
     ("sources", "sources"),
 ]
 WHAT = {
-    "api": "The app shows the change at once.",
-    "location": "Sunrise times, local dates and the birds expected here are worked out again.",
-    "counting": "Visits, returns and rarities are counted the new way everywhere; Insights are worked out again.",
-    "clips": "New recordings are saved in the new format.",
-    "names": "Bird names switch language for new detections.",
-    "detector": "Listening carries on with the new thresholds.",
-    "lines": "What the station has heard is gone through again: some birds may start or stop counting.",
-    "leaves_out": "Which birds the station listens for changes from now on. Nothing already heard changes.",
-    "model": "The station loads the model again (the old one stays if the new one can't load).",
-    "sources": "Changed microphones and streams restart; the others keep listening.",
+    "api": "The app shows the change right away.",
+    "location": "Sunrise times, dates and the birds expected here will be updated.",
+    "counting": "Visits, returns and rarities will be updated everywhere, including Insights.",
+    "clips": "New recordings will be saved in the new format.",
+    "names": "Bird names will change to the new language.",
+    "detector": "The station is now listening with the new settings.",
+    "lines": "Earlier detections are being checked again, so some birds may start or stop counting.",
+    "leaves_out": "This changes which birds the station listens for from now on. Earlier detections aren’t affected.",
+    "model": "The station is reloading the model. If the new one can't load, it will keep using the old one.",
+    "sources": "The microphones and streams you changed will restart. The others keep listening.",
 }
 
 

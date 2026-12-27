@@ -14,7 +14,7 @@
 			// "?to=display" opens the wall display; anything else opens the station's front page.
 			await goto(page.url.searchParams.get('to') === 'display' ? '/display' : '/', { replaceState: true });
 		} catch (err) {
-			error = err instanceof ApiError ? err.message : 'The station could not be reached.';
+			error = err instanceof ApiError ? err.message : 'The station couldn’t be reached.';
 		}
 	});
 
@@ -29,7 +29,7 @@
 		<p class="form-error" role="alert">{error}</p>
 		<p class="help">Ask whoever shared it for a new link. If you have an account here, <a href="/login">sign in</a> instead.</p>
 	{:else}
-		<p class="help">You’ve been given a link to look around this station.</p>
+		<p class="help">Someone shared this station with you.</p>
 	{/if}
 </AuthShell>
 

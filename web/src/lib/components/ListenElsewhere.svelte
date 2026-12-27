@@ -82,8 +82,8 @@
 	<div class="box">
 		<h2 id="elsewhere-title">Play in other apps</h2>
 		<p class="lead">
-			VLC, a network speaker or Home Assistant can play the station’s microphone from an address. Whoever has the address can listen, and
-			that is all it lets them do. The station makes the sound into MP3 only while something is playing it.
+			Get an address that lets VLC, a network speaker or Home Assistant play the station’s microphone. Anyone with the address can listen, but
+			can’t do anything else.
 		</p>
 
 		{#if error}<p class="form-error" role="alert">{error}</p>{/if}
@@ -91,15 +91,15 @@
 		{#if !address}
 			{#if !error}<div class="skeleton" style="height: 72px; border-radius: 12px" aria-hidden="true"></div>{/if}
 		{:else if !address.available}
-			<p class="note">This station’s sound library is too old to make MP3, so there is no address to give.</p>
+			<p class="note">This isn’t available because the station’s sound software is too old to make MP3.</p>
 		{:else if made}
 			<div class="made">
-				<span class="label">Here’s the address. Copy it now: it won’t be shown again.</span>
+				<span class="label">Here’s the address. Copy it now, because it won’t be shown again.</span>
 				<code>{made}</code>
 				{#if onlyHere}
 					<span class="hint">
-						This one starts with an address only this device can open. Tell the station its web address
-						(<a href="/station/settings/station#address-title">Settings → Station</a>) and it will start with that.
+						This address only works on this device. For one that works anywhere, set the station’s web address in
+						<a href="/station/settings/station#address-title">Settings → Station</a> first.
 					</span>
 				{/if}
 				<span class="hint">In VLC: Media → Open Network Stream. In Home Assistant: a media player’s “Play media” with this address.</span>
@@ -107,13 +107,13 @@
 		{:else if asking}
 			<p class="note" role="status">
 				{asking === 'new'
-					? 'The address in use now will stop working, in every app that has it. Make a new one?'
-					: 'The address will stop working, in every app that has it. Turn it off?'}
+					? 'The current address will stop working in every app that uses it. Make a new one?'
+					: 'The address will stop working in every app that uses it. Turn it off?'}
 			</p>
 		{:else if address.on}
 			<p class="note">
-				There is an address{address.created_utc_ms ? `, made ${dayMonth(address.created_utc_ms, station.tz)}` : ''}. It was shown when it was made
-				and isn’t kept anywhere it could be read, so if it is lost, make a new one.
+				You already have an address{address.created_utc_ms ? `, made ${dayMonth(address.created_utc_ms, station.tz)}` : ''}. It was only shown
+				once, to keep it safe. If you’ve lost it, make a new one.
 				{#if address.listeners}{address.listeners === 1 ? 'One app is' : `${address.listeners} apps are`} playing it now.{/if}
 			</p>
 		{:else}
@@ -121,8 +121,8 @@
 		{/if}
 		{#if address && !address.listening_allowed}
 			<p class="note warn">
-				Listening in is turned off (<a href="/station/settings/listening#live-title">Settings → Listening</a>), so the address plays nothing until
-				it is turned on.
+				Live listening is turned off, so the address won’t play anything until you turn it on in
+				<a href="/station/settings/listening#live-title">Settings → Listening</a>.
 			</p>
 		{/if}
 

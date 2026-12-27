@@ -27,7 +27,7 @@
 			result = await api.checkup();
 			error = null;
 		} catch (e) {
-			error = e instanceof ApiError ? e.message : 'The check-up couldn’t be run: the station didn’t answer.';
+			error = e instanceof ApiError ? e.message : 'The check-up couldn’t run because the station didn’t answer.';
 		} finally {
 			checking = false;
 		}
@@ -61,7 +61,7 @@
 	}
 
 	const GROUPS: { state: CheckItem['state']; title: string }[] = [
-		{ state: 'problem', title: 'Needs seeing to' },
+		{ state: 'problem', title: 'Needs attention' },
 		{ state: 'look', title: 'Worth a look' },
 		{ state: 'ok', title: 'Working' },
 		{ state: 'off', title: 'Not in use' }
@@ -82,12 +82,12 @@
 
 <header class="page-top">
 	<div>
-		<h1 class="headline" id="checkup-title">{result ? `${result.summary}.` : error ? 'The check-up couldn’t be run.' : 'Checking…'}</h1>
+		<h1 class="headline" id="checkup-title">{result ? `${result.summary}.` : error ? 'The check-up couldn’t run.' : 'Checking…'}</h1>
 		<p class="lede">
 			{#if result}
-				Checked at {time(result.checked_utc_ms, station.tz)}: everything the station depends on, and what to do where something is off.
+				Checked at {time(result.checked_utc_ms, station.tz)}. If something needs attention, you’ll see what to do about it below.
 			{:else if !error}
-				Looking at everything the station depends on.
+				Checking everything the station needs to work.
 			{/if}
 		</p>
 	</div>
@@ -101,7 +101,7 @@
 {#if error}<p class="form-error" role="alert">{error}</p>{/if}
 
 {#if !auth.can('admin')}
-	<p class="card only">Only the station’s admins can run the check-up.</p>
+	<p class="card only">Only admins can run the check-up.</p>
 {:else if !result && !error}
 	<div class="skeleton" style="height: 360px; border-radius: 20px" aria-hidden="true"></div>
 {:else if result}
@@ -164,7 +164,7 @@
 		if (restartFor) return fix(restartFor);
 	}}
 >
-	<p>The app and the listening stop for about half a minute, then carry on. Nothing is lost.</p>
+	<p>Wrennie stops for about half a minute, then starts listening again. You won’t lose any detections.</p>
 </ConfirmDialog>
 
 <style>

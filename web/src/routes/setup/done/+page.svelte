@@ -33,14 +33,14 @@
 				: files.ready
 					? { ok: true, text: 'BirdNET is here and checked' }
 					: files.install.running
-						? { ok: true, text: 'BirdNET is on its way; listening starts when it arrives' }
-						: { ok: false, text: 'BirdNET hasn’t been downloaded yet, so no birds can be named: download it in Settings → Advanced' };
+						? { ok: true, text: 'BirdNET is downloading. Listening starts when it’s done' }
+						: { ok: false, text: 'BirdNET hasn’t been downloaded yet, so birds can’t be identified. Download it in Settings → Advanced' };
 		return [
 			{ ok: true, href: '/setup/station', text: `Called ${s.station_name}` },
 			{
 				ok: s.location.latitude !== null,
 				href: '/setup/station',
-				text: s.location.latitude !== null ? `Listening near ${s.location.latitude.toFixed(2)}, ${s.location.longitude?.toFixed(2)} (${s.location.timezone.replaceAll('_', ' ')})` : 'No place yet: sunrise and nearby birds wait for it'
+				text: s.location.latitude !== null ? `Listening near ${s.location.latitude.toFixed(2)}, ${s.location.longitude?.toFixed(2)} (${s.location.timezone.replaceAll('_', ' ')})` : 'No location yet. Wrennie needs it for sunrise times and nearby birds'
 			},
 			{
 				ok: true,
@@ -73,7 +73,7 @@
 
 <svelte:head><title>Ready · Setting up · Wrennie</title></svelte:head>
 
-<WizardShell step={5} title="Ready to listen" lead="Here’s how the station is set up. Change any of it later, in Station → Settings.">
+<WizardShell step={5} title="Ready to listen" lead="Here’s how the station is set up. You can change any of it later in Station → Settings.">
 	<ul class="summary">
 		{#each lines as l (l.text)}
 			<li class:ok={l.ok}>
@@ -84,7 +84,7 @@
 		{/each}
 	</ul>
 	<p class="note">
-		Add the rest of the household, or share the station with friends, from Settings → People &amp; sharing{auth.me?.user
+		You can add your family or share the station with friends in Settings → People &amp; sharing{auth.me?.user
 			? `. You’re signed in as ${auth.me.user.name}`
 			: ''}.
 	</p>

@@ -39,7 +39,7 @@
 <svelte:head><title>Night calls · Insights · Wrennie</title></svelte:head>
 
 <ResearchTrail title="Night calls" />
-<TopicHeader title="Night calls" description="Calls after dark, night by night. Many are migrants passing over." />
+<TopicHeader title="Night calls" description="Calls heard after dark, night by night. Many come from migrating birds passing overhead." />
 
 {#if error}
 	<p class="card say-so">Couldn’t load the night calls: {error}</p>
@@ -48,7 +48,7 @@
 {:else if !heard}
 	<section class="card say-so">
 		<h2 class="section-title">Quiet nights</h2>
-		<p>Nothing has called after dark in the last {plural(night.nights.length, 'night')}. When something does, each night is drawn here.</p>
+		<p>No calls have been heard after dark in the last {plural(night.nights.length, 'night')}. When there are some, they’ll show up here.</p>
 	</section>
 {:else}
 	<div class="side-by-side main-first">
@@ -56,13 +56,13 @@
 			<div class="panel-head">
 				<div>
 					<h2 id="each-night">Calls each night</h2>
-					<span class="panel-note">From an hour after sunset to an hour before sunrise, the last {night.nights.length} nights</span>
+					<span class="panel-note">The last {night.nights.length} nights, from an hour after sunset to an hour before sunrise</span>
 				</div>
 			</div>
 			<BarChart {bars} {mark} height={170} labelEvery={10} format={(v) => number(v)} label="Calls each night" />
 			{#if mark !== null}<MoveNote />{/if}
 			{#if night.big_nights.length}
-				<p class="key"><span class="swatch" aria-hidden="true"></span>A big night: among the busiest tenth, with at least half as many calls again as a usual night</p>
+				<p class="key"><span class="swatch" aria-hidden="true"></span>A big night: one of the busiest 10%, with at least 1.5 times the usual number of calls</p>
 			{/if}
 		</section>
 		{#if night.species.length}

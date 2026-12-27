@@ -452,7 +452,7 @@ def test_the_helper_does_only_what_is_listed(tmp_path, monkeypatch):
     assert root.commands[-1] == ["date", "-u", "-s", f"@{moment // 1000}"]
     root = Root(synced=True)
     refused = asked("clock", root, utc_ms=moment)
-    assert not refused["ok"] and "already kept right" in refused["message"]
+    assert not refused["ok"] and "already set automatically" in refused["message"]
     assert not any(c[0] == "date" for c in root.commands)
     for odd in (5, moment * 10, "noon", True, None):
         root = Root()
@@ -652,7 +652,7 @@ def test_the_check_up_says_what_is_wrong_and_what_to_do(tmp_path, monkeypatch):
         and "Connection refused" in listening["source:Roof"]["text"]
     )
     assert listening["source:Roof"]["fix"]["name"] == "restart-listening"
-    assert checkup.summary(listening["_"]) == "1 thing needs seeing to"
+    assert checkup.summary(listening["_"]) == "1 thing needs attention"
     hiccups = {**yard, "restarts": 2, "dropped_seconds": 14.5}
     _engine_says(s, sources=[hiccups])
     skipping = _checked(s)["source:Yard"]
@@ -685,7 +685,7 @@ def test_the_check_up_says_what_is_wrong_and_what_to_do(tmp_path, monkeypatch):
     # Beside a BirdNET-Pi with nothing set up: why nothing is heard, and the ways out of it.
     _engine_says(s, paused={"by": "none", "until_utc_ms": None})
     nothing = _checked(s, beside=True)["listening"]
-    assert nothing["state"] == "problem" and "doesn’t take the microphone from" in nothing["text"]
+    assert nothing["state"] == "problem" and "BirdNET-Pi is using the microphone" in nothing["text"]
     assert "http://127.0.0.1:8000/stream" in nothing["text"] and nothing["link"] == {
         "href": "/station/settings/listening",
         "label": "Microphones and streams",
@@ -700,13 +700,13 @@ def test_the_check_up_says_what_is_wrong_and_what_to_do(tmp_path, monkeypatch):
         "name": "BirdNET-Pi",
         "kind": "stream",
         "state": "error",
-        "message": "Nothing answered at that address. Check it, and that the other device is switched on",
+        "message": "Nothing answered at that address. Check the address and make sure the other device is turned on.",
         "restarts": 4,
     }
     _engine_says(s, sources=[dead])
     deaf = _checked(s, beside=True)["source:BirdNET-Pi"]
     assert deaf["state"] == "problem" and "BirdNET-Pi’s live stream isn’t giving any sound" in deaf["text"]
-    assert "nothing is being heard" in deaf["text"] and "If BirdNET-Pi has been removed" in deaf["text"]
+    assert "no birds are being heard" in deaf["text"] and "If BirdNET-Pi was removed" in deaf["text"]
     assert deaf["fix"] == {"name": "use-microphone", "label": "Use the microphone"}
     # With a microphone capturing as well, it is one source among others.
     _engine_says(s, sources=[dead, yard])
@@ -720,7 +720,7 @@ def test_the_check_up_says_what_is_wrong_and_what_to_do(tmp_path, monkeypatch):
         s,
         running=False,
         waiting="model",
-        message="BirdNET hasn't been downloaded yet, so no birds can be named.",
+        message="BirdNET hasn't been downloaded yet, so birds can't be identified.",
     )
     assert _checked(s)["listening"]["state"] == "problem"
 
@@ -728,7 +728,10 @@ def test_the_check_up_says_what_is_wrong_and_what_to_do(tmp_path, monkeypatch):
     _engine_says(s, started_utc_ms=NOW - 5 * 86_400_000, sources=[yard])
     s.con.execute("UPDATE events SET start_utc_ms = ?", (NOW - 3 * 86_400_000,))
     silent = _checked(s)["last-bird"]
-    assert silent["state"] == "look" and "listened for 3 days since without counting one" in silent["text"]
+    assert (
+        silent["state"] == "look"
+        and "listened for 3 days since then without counting another" in silent["text"]
+    )
 
     # The computer: a clock nobody keeps (and the offer to set it), heat, a sagging supply, little memory.
     adrift = {**PI, "clock": {"synced": False}}
@@ -743,9 +746,9 @@ def test_the_check_up_says_what_is_wrong_and_what_to_do(tmp_path, monkeypatch):
     sagging = _checked(s, {**PI, "power": {"now": ["under_voltage"], "since_start": ["under_voltage"]}})[
         "power"
     ]
-    assert sagging["state"] == "problem" and "official supply" in sagging["text"]
+    assert sagging["state"] == "problem" and "official power supply" in sagging["text"]
     earlier = _checked(s, {**PI, "power": {"now": [], "since_start": ["throttled"]}})["power"]
-    assert earlier["state"] == "look" and "it is slowed down at some point" in earlier["text"]
+    assert earlier["state"] == "look" and "it ran slower than normal" in earlier["text"]
     assert (
         _checked(s, {**PI, "memory": {"total_bytes": 1000, "available_bytes": 50}})["memory"]["state"]
         == "look"
@@ -756,7 +759,7 @@ def test_the_check_up_says_what_is_wrong_and_what_to_do(tmp_path, monkeypatch):
     # Short of room on the disk.
     monkeypatch.setattr(checkup.shutil, "disk_usage", _disk(1))
     full = _checked(s)["disk"]
-    assert full["state"] == "problem" and "new recordings aren’t kept" in full["text"]
+    assert full["state"] == "problem" and "new recordings aren’t saved" in full["text"]
     assert full["text"].startswith("Only {{n|1.1}} GB free, less than the {{n|2.1}} GB the station keeps")
     # The same while the BirdNET-Pi beside it runs the station, which keeps the disk nearly full on
     # purpose: said, and nothing to see to. A disk that is really running out is a problem still.
@@ -764,8 +767,8 @@ def test_the_check_up_says_what_is_wrong_and_what_to_do(tmp_path, monkeypatch):
     shared = _checked(s, theirs=True)["disk"]
     assert shared["state"] == "ok" and shared["link"] is None
     assert shared["text"] == (
-        "{{n|1.6}} GB free. A nearly full disk is normal while BirdNET-Pi runs the station. Wrennie counts "
-        "birds as usual, and saves no new recordings until {{n|2.1}} GB is free."
+        "{{n|1.6}} GB free. A nearly full disk is normal while BirdNET-Pi runs the station. Wrennie still "
+        "counts birds, but won’t save new recordings until {{n|2.1}} GB is free."
     )
     assert _checked(s)["disk"]["state"] == "problem"
     monkeypatch.setattr(checkup.shutil, "disk_usage", _disk(0.9))
@@ -787,10 +790,10 @@ def test_the_check_up_says_what_is_wrong_and_what_to_do(tmp_path, monkeypatch):
     s.data.save(thin)
     monkeypatch.setattr(checkup.shutil, "disk_usage", _disk(1.5))
     thinning = _checked(s)["disk"]
-    assert thinning["state"] == "ok" and "old recordings are being thinned to make room" in thinning["text"]
+    assert thinning["state"] == "ok" and "old recordings are being removed to make space" in thinning["text"]
     monkeypatch.setattr(checkup.shutil, "disk_usage", _disk(0.5))
     behind = _checked(s)["disk"]
-    assert behind["state"] == "problem" and "it isn’t enough yet" in behind["text"]
+    assert behind["state"] == "problem" and "there isn’t enough yet" in behind["text"]
     thin.storage.when_full = "stop"
     s.data.save(thin)
     monkeypatch.setattr(checkup.shutil, "disk_usage", _disk(40))
@@ -825,13 +828,13 @@ def test_the_check_up_says_what_is_wrong_and_what_to_do(tmp_path, monkeypatch):
     s.con.execute("DELETE FROM job_state WHERE name = 'weather'")
     waiting = _checked(s)["weather"]
     assert waiting["state"] == "off" and waiting["fix"] is None and waiting["link"] is None
-    assert waiting["text"].startswith("Waiting for the station’s place")
+    assert waiting["text"].startswith("This will start once you set the station’s location")
     # (Looked for an hour ago with no place, it had nothing to fetch: that isn't "last fetched".)
     s.con.execute(
         "INSERT INTO job_state (name, last_run_utc_ms, last_status, last_message) VALUES ('weather', ?, 'ok', ?)",
         (NOW - 60_000, "the station's place isn't set"),
     )
-    assert _checked(s)["weather"]["text"].startswith("Waiting for the station’s place")
+    assert _checked(s)["weather"]["text"].startswith("This will start once you set the station’s location")
     assert (
         later["alerts"]["state"] == "problem"
         and "Kitchen: paused after failing for more than an hour" in later["alerts"]["text"]
@@ -853,7 +856,19 @@ def test_the_check_up_says_what_is_wrong_and_what_to_do(tmp_path, monkeypatch):
     )
     undone = _checked(s)["software"]
     assert undone["state"] == "look" and "went back to 0.2.0" in undone["text"]
-    assert "Nothing was lost" in undone["text"]
+    assert "You didn’t lose anything" in undone["text"]
+    # One undone because no sound came is said as that; and that it wasn't the update, when it wasn't.
+    silent = {
+        "state": "rolled back", "version": "0.3.0", "back_to": "0.2.0", "at_utc_ms": NOW, "why": "sound",
+    }  # fmt: skip
+    (s.data.root / "update-status.json").write_text(json.dumps(silent))
+    text = _checked(s)["software"]["text"]
+    assert "didn’t get any sound from your microphone or camera" in text and "start properly" not in text
+    assert "isn’t the cause" not in text
+    (s.data.root / "update-status.json").write_text(json.dumps({**silent, "old_too": True}))
+    text = _checked(s)["software"]["text"]
+    assert "0.2.0 didn’t get any sound then either, so the update isn’t the cause." in text
+    assert text.endswith("Wrennie will try the update again overnight.")
     # When its database couldn't be put back, that is said, with the backup to restore; and no longer
     # once one has been restored since.
     copy = "/var/lib/wrennie/backups/wrennie-update-20260928-101500.tar.gz"
@@ -870,8 +885,10 @@ def test_the_check_up_says_what_is_wrong_and_what_to_do(tmp_path, monkeypatch):
         )
     )
     lost = _checked(s)["software"]
-    assert lost["state"] == "problem" and "restore wrennie-update-20260928-101500.tar.gz" in lost["text"]
-    assert "Nothing was lost" not in lost["text"] and lost["link"]["href"] == "/station/settings/backups"
+    assert lost["state"] == "problem" and "Restore wrennie-update-20260928-101500.tar.gz" in lost["text"]
+    assert (
+        "You didn’t lose anything" not in lost["text"] and lost["link"]["href"] == "/station/settings/backups"
+    )
     s.data.backups.mkdir(parents=True, exist_ok=True)
     done = dt.datetime.fromtimestamp((NOW - 3_600_000) / 1000, dt.UTC).strftime("%Y%m%d-%H%M%S")
     (s.data.backups / f"wrennie-restore-{done}.tar.gz").write_bytes(b"x")
@@ -1036,7 +1053,7 @@ def test_looking_for_a_newer_version(tmp_path, monkeypatch):
     week = checkup.run(s.con, s.data, s.data.load(), now_ms=NOW + 8 * DAY_MS, tz=TZ, details=PI)
     late = next(i for i in week["items"] if i["key"] == "updates")
     assert late["state"] == "look" and late["text"].startswith(
-        "The station hasn’t been able to look for a newer version since "
+        "The station hasn’t been able to check for updates since "
     )
     assert late["text"].endswith(": The station couldn’t reach the internet.")
     assert (
@@ -1089,7 +1106,17 @@ def test_looking_for_a_newer_version(tmp_path, monkeypatch):
     assert "can't update itself" in job() and not request.exists()
     monkeypatch.setenv("WRENNIE_INSTALL_ROOT", "/opt/wrennie")
     (s.data.root / "update-status.json").write_text(json.dumps({"state": "rolled back", "version": "99.1.0"}))
-    assert "didn't start well here before" in job() and not request.exists()
+    assert "didn't work here before" in job() and not request.exists()
+    # (Undone for want of sound, when the version before it got none either: not its fault.)
+    (s.data.root / "update-status.json").write_text(
+        json.dumps({"state": "rolled back", "version": "99.1.0", "why": "sound", "old_too": True})
+    )
+    assert job() == "asked for the update to Wrennie 99.1.0"
+    request.unlink()
+    (s.data.root / "update-status.json").write_text(
+        json.dumps({"state": "rolled back", "version": "99.1.0", "why": "sound"})
+    )
+    assert "didn't work here before" in job() and not request.exists()
     (s.data.root / "update-status.json").write_text(json.dumps({"state": "done", "version": "0.0.9"}))
     assert job() == "asked for the update to Wrennie 99.1.0"
     assert json.loads(request.read_text()) == {"version": "99.1.0"}
@@ -1181,11 +1208,13 @@ def test_station_tools_in_the_app(tmp_path, monkeypatch):
     ctx.settings = ctx.settings_store.set(sources=[theirs])
     monkeypatch.setattr(system, "others_recording", lambda *_a, **_k: True)
     refused = admin.post("/api/v2/checkup/fix/use-microphone")
-    assert refused.status_code == 409 and "still recording from the microphone" in refused.json()["detail"]
+    assert refused.status_code == 409 and "still using the microphone" in refused.json()["detail"]
     assert [src.kind for src in s.data.load().sources] == ["stream"]
     monkeypatch.setattr(system, "others_recording", lambda *_a, **_k: False)
     used = admin.post("/api/v2/checkup/fix/use-microphone").json()
-    assert used["fix"] == "use-microphone" and used["said"].startswith("Wrennie listens to the microphone")
+    assert used["fix"] == "use-microphone" and used["said"].startswith(
+        "Wrennie will start listening to the microphone"
+    )
     assert [(src.name, src.enabled) for src in s.data.load().sources] == [
         ("BirdNET-Pi", False),
         ("Microphone", True),
@@ -1319,6 +1348,13 @@ def test_station_tools_in_the_app(tmp_path, monkeypatch):
     assert checked["latest"]["version"] == "99.1.0" and checked["latest"]["available"] is True
     assert checked["check"] is True and checked["automatic"] is True  # (as a station comes)
     assert admin.get("/api/v2/update").json()["latest"]["checked_utc_ms"] == NOW
+    # One that was tried here and didn't work is said as that: it won't be installed tonight.
+    assert checked["failed_here"] is False
+    undone = {"state": "rolled back", "version": "99.1.0", "back_to": __version__, "why": "sound"}
+    for old_too in (False, True):  # (unless the version before it got no sound either)
+        (s.data.root / "update-status.json").write_text(json.dumps({**undone, "old_too": old_too}))
+        assert admin.get("/api/v2/update").json()["failed_here"] is not old_too
+    (s.data.root / "update-status.json").unlink()
 
     # Starting over: said first, then only for the words typed.
     preview = admin.get("/api/v2/start-over").json()

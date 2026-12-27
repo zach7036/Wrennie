@@ -168,5 +168,5 @@ export function span(ms: number): string {
  */
 export function modelName(model: string | null | undefined, size?: string | null): string {
 	if (model === 'fake') return 'Demo tones (no real birds)';
-	return size === 'light' ? 'BirdNET+ V3.0, light build' : 'BirdNET+ V3.0';
+	return size === 'light' ? 'BirdNET+ V3.0, light version' : 'BirdNET+ V3.0';
 }

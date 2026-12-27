@@ -204,7 +204,7 @@ Recordings & photos), which on such a disk is seldom or never. It counts every b
 the same, BirdNET-Pi's recordings play in it, and its check-up says the disk is short of room.
 Lowering "Always keep free" lets Wrennie keep its own; BirdNET-Pi then deletes as much of its
 oldest recordings for each one (the sound only, as above). Leave the choice under it at "Stop keeping new recordings", as it is
-installed: set to "Make room by thinning old recordings", Wrennie keeps every new recording however
+installed: set to "Make space by removing old recordings", Wrennie keeps every new recording however
 little is free and thins its own old ones, which makes no room that lasts, since BirdNET-Pi fills
 it again. Have the installer bring BirdNET-Pi's history in: later, the app brings history in, or
 copies recordings over, only with that much free besides. What Wrennie adds as time goes by comes
@@ -290,9 +290,10 @@ After an update, each person who opens the app is told once what changed, in a f
 `engine/src/wrennie/whatsnew.json`, and a release can't be built without one for its version.
 
 An update checks the release's signature and files, installs it beside the running version, backs
-the station up, switches over and waits up to three minutes for the new version to answer healthy. If
-it doesn't, the station goes back to the previous version and restores the backup, since a
-migration may already have changed the database.
+the station up, switches over and waits up to three minutes for the new version to answer healthy
+and, if a microphone or camera was working just before, to get sound from one again. If it doesn't,
+the station goes back to the previous version and restores the backup, since a migration may already
+have changed the database.
 
 ## Removing
 

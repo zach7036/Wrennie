@@ -5,8 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Please look at **Station → Check-up** in Wrennie first, and at the [help page](https://zach7036.github.io/wrennie/help.html). They cover the usual troubles.
-        This page is public: leave out passwords, addresses and where you live.
+        Please look at **Station → Check-up** in Wrennie first, and at the [help page](https://zach7036.github.io/wrennie/help.html). They cover common problems.
+        This page is public, so please don't include passwords, addresses or where you live.
   - type: textarea
     id: what
     attributes:
@@ -18,7 +18,7 @@ body:
     id: version
     attributes:
       label: Wrennie's version
-      description: At the foot of the Station page.
+      description: Shown at the bottom of the Station page.
       placeholder: "1.0.0"
     validations:
       required: true
@@ -38,5 +38,5 @@ body:
     attributes:
       label: Diagnostics file
       description: |
-        Station → Check-up → Download a diagnostics file, then drag it in here. It holds no passwords, detections or recordings, and nothing that says where the station is. Its logs can name birds and your microphones.
-        If Wrennie didn't install, paste what the installer said.
+        Station → Check-up → Download a diagnostics file, then drag it in here. It doesn't include passwords, detections, recordings or your station's location. Its logs may include the names of birds and of your microphones.
+        If Wrennie didn't install, paste the installer's messages here.

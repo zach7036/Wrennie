@@ -51,7 +51,7 @@
 			error = null;
 		} catch {
 			// One missed check is nothing to worry anyone about; several in a row are.
-			if (++misses >= 3) error = 'Lost touch with the station. Still trying…';
+			if (++misses >= 3) error = 'Can’t reach the station. Trying again…';
 		}
 		if (latest?.running || (misses > 0 && misses < 20)) timer = setTimeout(poll, misses ? 2000 : 1000);
 		else if (job?.phase === 'done' && !told) {
@@ -175,7 +175,7 @@
 			<div class="bar" role="progressbar" aria-label="Sending {sending.what}" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(sending.share * 100)}>
 				<span style:width="{sending.share * 100}%"></span>
 			</div>
-			<span class="hint">Keep this page open until it has all arrived.</span>
+			<span class="hint">Keep this page open until the upload finishes.</span>
 		</div>
 	{:else if job?.running}
 		<div class="progress-block">
@@ -184,8 +184,8 @@
 				<span style:width="{share * 100}%" class:busy={!counted}></span>
 			</div>
 			<span class="hint">
-				Listening carries on while this runs.
-				{copying ? `${old}’s own files are only read.` : 'It takes a few minutes for a year or two of detections.'}
+				The station keeps listening while this runs.
+				{copying ? `${old}’s own files aren’t changed.` : 'A year or two of detections takes a few minutes.'}
 			</span>
 		</div>
 	{:else}
@@ -198,10 +198,11 @@
 						{number(report.detections ?? 0)}
 						detections{report.reviews ? `, with ${plural(report.reviews, 'review')}` : ''}{report.notes ? ` and ${plural(report.notes, 'note')}` : ''}.
 						{#if report.clips_linked}{plural(report.clips_linked, 'recording')} came with them.{/if}
-						{#if report.already_imported}{number(report.already_imported)} were here already.{/if}
+						{#if report.already_imported}{number(report.already_imported)} were already here.{/if}
 					{:else}
-						Nothing new to bring in: all {number(report.already_imported ?? 0)} of its visits were here already.
-						{#if report.clips_linked}{plural(report.clips_linked, 'recording')} joined them.{/if}
+						There was nothing new to bring over. All {number(report.already_imported ?? 0)} visits were already here.
+						{#if report.clips_linked}{plural(report.clips_linked, 'recording')} {report.clips_linked === 1 ? 'was' : 'were'} added to
+						them.{/if}
 					{/if}
 				</span>
 			</p>
@@ -212,7 +213,7 @@
 			{/if}
 			{#if report.remarks?.length}
 				<details class="told">
-					<summary>How it came over</summary>
+					<summary>Details</summary>
 					<ul>
 						{#each report.remarks as said (said)}<li>{said}</li>{/each}
 					</ul>
@@ -222,9 +223,9 @@
 			<p class="state ok">
 				<Icon name="check" size={16} weight={2.4} />
 				<span>
-					Kept copies of {plural(kept.kept ?? 0, 'recording')} ({bytes(kept.bytes ?? 0)}): they are the station’s own now.
+					Copied {plural(kept.kept ?? 0, 'recording')} ({bytes(kept.bytes ?? 0)}) to this station.
 					{#if kept.missing}{plural(kept.missing, 'recording')} couldn’t be read from {old}’s folder.{/if}
-					{#if kept.no_room}There wasn’t room for {number(kept.no_room)} more.{/if}
+					{#if kept.no_room}There wasn’t enough space for {number(kept.no_room)} more.{/if}
 				</span>
 			</p>
 		{:else if job?.phase === 'failed' && job.error}
@@ -236,7 +237,7 @@
 			<!-- (copies are asked for by the page around this) -->
 		{:else if tucked}
 			<details class="only">
-				<summary>Only what it heard: a copy of birds.db</summary>
+				<summary>Bring over only its detections, from a copy of birds.db</summary>
 				<div class="inside">{@render chooser()}</div>
 			</details>
 		{:else if !report && !kept}

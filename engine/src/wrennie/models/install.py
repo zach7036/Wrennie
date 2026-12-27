@@ -305,11 +305,11 @@ def _plain(exc: Exception) -> str:
             "The station couldn't reach the internet to download BirdNET. Check its connection and try again."
         )
     if "timed out" in text or "timeout" in text:
-        return "The download took too long to answer. Try again in a little while."
+        return "The download took too long to start. Try again in a little while."
     if "no space" in text or "disk full" in text:
         return "There isn't enough free space on the station for BirdNET's files."
     if "403" in text or "404" in text or "429" in text or "http error" in text:
-        return "The place BirdNET's files come from didn't hand them over. Try again later."
+        return "BirdNET's files couldn't be downloaded from their makers. Try again later."
     return f"The download failed: {exc}"
 
 

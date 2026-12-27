@@ -79,19 +79,19 @@
 <svelte:head><title>Station accuracy · Insights · Wrennie</title></svelte:head>
 
 <ResearchTrail title="Station accuracy" />
-<TopicHeader title="Station accuracy" description="How well the station listened, and how often it names a bird right." />
+<TopicHeader title="Station accuracy" description="How much the station has listened, and how often it identifies birds correctly." />
 
 {#snippet listening(d: StationTopic)}
 	<section class="panel" aria-labelledby="listening">
 		<div class="panel-head">
 			<div>
 				<h2 id="listening">Listening</h2>
-				<span class="panel-note">Hours of audio analyzed each day, the last 30 days</span>
+				<span class="panel-note">Hours of audio analyzed each day over the last 30 days</span>
 			</div>
 			{#if d.listening.share !== null}
 				<div class="big"><span class="figure">{pct(d.listening.share)}</span><span class="panel-note">of the time</span></div>
 			{:else if d.listening.estimated_recent}
-				<span class="panel-note">Estimated: imported history has no listening record</span>
+				<span class="panel-note">Estimated, because imported history doesn’t include listening times</span>
 			{/if}
 		</div>
 		<BarChart bars={hourBars} height={110} labelEvery={7} format={(v) => number(v)} label="Hours of audio analyzed each day" />
@@ -111,8 +111,9 @@
 		{/if}
 		{#if d.listening.estimated_days}
 			<p class="panel-note">
-				{number(d.listening.estimated_days)} days of imported history have no listening record, so they count as full days wherever a bird was
-				heard.{d.listening.measured_since ? ` Measured since ${longDate(d.listening.measured_since)}.` : ''}
+				Imported history doesn’t include listening times. For those {number(d.listening.estimated_days)} days, any day with a bird counts as a
+				full day of
+				listening.{d.listening.measured_since ? ` Listening has been measured since ${longDate(d.listening.measured_since)}.` : ''}
 			</p>
 		{/if}
 	</section>
@@ -130,7 +131,7 @@
 					<div class="panel-head">
 						<div>
 							<h2 id="spot">How often the station is right</h2>
-							<span class="panel-note">From spot checks: detections it counted, picked at random for you to listen to</span>
+							<span class="panel-note">Based on spot checks: counted detections picked at random for you to listen to</span>
 						</div>
 						{#if spot.rate !== null}
 							<div class="big"><span class="figure">{pct(spot.rate)}</span><span class="panel-note">likely {pct(spot.low)} to {pct(spot.high)}</span></div>
@@ -138,13 +139,13 @@
 					</div>
 					<p class="spot-how">
 						{#if spot.rate !== null}
-							{spot.right} of the {plural(spot.answered, 'spot check')} you answered, from {plural(spot.days, 'day')}, were right. Each answer
-							stands for its day’s detections, so a busy day weighs more than a quiet one.
+							{spot.right} of the {plural(spot.answered, 'spot check')} you answered were right, across {plural(spot.days, 'day')}.
+							Answers from busy days count for more, because each one stands for more detections.
 						{:else if spot.answered}
-							{spot.right} of the {plural(spot.answered, 'spot check')} answered so far were right. From {spot.min} answers on, this becomes a share
-							with its likely range.
+							{spot.right} of the {plural(spot.answered, 'spot check')} answered so far were right. After {spot.min} answers, you’ll see
+							a percentage here with its likely range.
 						{:else}
-							None answered yet. From {spot.min} answers on, this says how often the station’s counted detections hold up.
+							None answered yet. After {spot.min} answers, this shows how often the station’s counted detections are right.
 						{/if}
 					</p>
 					{#if spot.waiting}<a class="btn btn-line sm" href="/review">{plural(spot.waiting, 'spot check')} waiting</a>{/if}
@@ -158,8 +159,8 @@
 		<section class="panel" aria-labelledby="reviews">
 			<div class="panel-head">
 				<div>
-					<h2 id="reviews">How often IDs hold up</h2>
-					<span class="panel-note">From your answers in Review: the share of checked detections you confirmed</span>
+					<h2 id="reviews">How often each bird is identified correctly</h2>
+					<span class="panel-note">The percentage of detections you confirmed in Review</span>
 				</div>
 				{#if data.reviews.rate !== null}
 					<div class="big"><span class="figure">{pct(data.reviews.rate)}</span><span class="panel-note">of {plural(data.reviews.checked, 'check')}</span></div>
@@ -177,12 +178,12 @@
 				</div>
 				<ShowMore total={rateRows.length} limit={8} bind:open={() => opened.value.rates, (v) => opened.set({ rates: v })} what="birds" />
 				<p class="panel-note fair">
-					Birds with {data.reviews.estimate_min} or more answers show an estimate that allows for chance. Birds with fewer show the plain share,
-					in gray. Most answers are about detections Review asked about because they were uncertain or unusual, so these run lower than the
-					station as a whole.
+					Birds with {data.reviews.estimate_min} or more answers show an estimate that allows for chance. Birds with fewer answers show the
+					plain percentage, in gray. Review mostly asks about uncertain or unusual detections, so these numbers are lower than the station’s
+					overall accuracy.
 				</p>
 			{:else}
-				<p class="panel-note">No checks yet. Answers in Review show here, bird by bird.</p>
+				<p class="panel-note">No answers yet. Your answers in Review will show up here, bird by bird.</p>
 			{/if}
 			{#if data.reviews.waiting}
 				<a class="btn btn-line sm waiting" href="/review">{plural(data.reviews.waiting, 'bird')} waiting for a check</a>
@@ -195,7 +196,7 @@
 					<div class="panel-head">
 						<div>
 							<h2 id="clarity">How clearly birds come through</h2>
-							<span class="panel-note">The best score each bird reached each day, averaged week by week over the last six months</span>
+							<span class="panel-note">Each bird’s best score of the day, averaged by week over the last six months</span>
 						</div>
 					</div>
 					<LineChart
@@ -210,13 +211,13 @@
 					/>
 					{#if clarityMark !== null}<MoveNote />{/if}
 					<p class="panel-note">
-						A bird counts once a day, so a chatty one doesn’t set the line.
+						Each bird counts once a day, so one that calls a lot doesn’t skew the line.
 						{data.clarity.change === null
 							? ''
 							: Math.abs(data.clarity.change) < 0.03
-								? 'The last four weeks are in step with the three months before.'
+								? 'The last four weeks are about the same as the three months before.'
 								: `The last four weeks average ${fixed(Math.abs(data.clarity.change), 2)} ${data.clarity.change < 0 ? 'lower' : 'higher'} than the three months before.`}
-						A line that falls and stays down can mean a tired or wet microphone, a noisier yard, or only the season changing who sings.
+						If the line drops and stays low, the microphone may be wet or wearing out, the yard may be noisier, or the season may have changed which birds are singing.
 					</p>
 				</section>
 			{/if}
@@ -224,11 +225,11 @@
 			<section class="panel" aria-labelledby="conf">
 				<div class="panel-head">
 					<div>
-						<h2 id="conf">How sure the model was</h2>
-						<span class="panel-note">The confidence of each detection over the last {data.confidence.days} days</span>
+						<h2 id="conf">How sure BirdNET was</h2>
+						<span class="panel-note">BirdNET’s confidence in each detection over the last {data.confidence.days} days</span>
 					</div>
 				</div>
-				<BarChart bars={confBars} height={120} format={(v) => number(v)} label="Detections by the model’s confidence" />
+				<BarChart bars={confBars} height={120} format={(v) => number(v)} label="Detections by BirdNET’s confidence" />
 				<p class="words">
 					{#each Object.entries(data.confidence.words) as [word, n] (word)}
 						<span><strong>{number(n)}</strong> {word.toLowerCase()}</span>
@@ -236,7 +237,7 @@
 				</p>
 				{#if data.reviews.by_confidence.length}
 					<div class="rates">
-						<h3 class="overline">Checked against your answers: how often it was right</h3>
+						<h3 class="overline">How often it was right, based on your answers</h3>
 						{#each data.reviews.by_confidence as b (b.from)}
 							{@const few = b.yes + b.no < data.reviews.estimate_min}
 							<div
@@ -253,8 +254,8 @@
 						{/each}
 					</div>
 					<p class="panel-note">
-						If you keep saying yes to detections under the score the station counts from, a lower score would count more real birds; if you
-						often say no above it, a higher one would keep mistakes out.
+						If you often say yes to detections below the station’s minimum score, lowering it would count more real birds. If you often
+						say no to ones above it, raising it would keep mistakes out.
 					</p>
 				{/if}
 			</section>

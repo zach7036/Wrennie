@@ -79,7 +79,7 @@ def test_front_page_picks_a_few_strong_findings(api):
     # It was likely here when it came, so it counts; nobody has listened, and it doesn't say they did.
     new = highlights[0]
     assert new["title"] == "Evening Grosbeak is new here" and new["link"] == "/birds?show=new"
-    assert "likely here at this time of year, so it counts already" in new["body"].replace("’", "'")
+    assert "likely here at this time of year, so it already counts" in new["body"].replace("’", "'")
     assert [(b["common_name"], b["confirmed"]) for b in new["birds"]] == [("Evening Grosbeak", False)]
     assert "confirmed" not in new["body"]
     assert body["effort"]["listening_days"] > 390 and body["effort"]["estimated_days"] == 0
@@ -424,7 +424,7 @@ def test_a_new_bird_is_told_of_once_and_says_who_confirmed_it(year_station, tmp_
     body = signed_in(create_app(copy, clock=lambda: NOW), copy).get("/api/v2/insights/records").json()
     [card] = [f for f in body["findings"] if f["id"] == "records.new"]
     assert card["title"] == "Evening Grosbeak is new here" and card["strength"] == "early"
-    assert "counts already" in card["body"] and "18 birds on your list" in card["body"]
+    assert "already counts" in card["body"] and "18 birds on your list" in card["body"]
     # Its owner's yes makes it sure, and only that.
     con = connect(copy.db_path)
     grosbeak = con.execute("SELECT id FROM species WHERE sci_name = 'Coccothraustes vespertinus'").fetchone()[

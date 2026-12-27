@@ -70,10 +70,13 @@ def _task(ctx) -> BackupTask:
 def backups(ctx: App, con: Db) -> dict:
     data = ctx.data
     pending, held = backup.pending(data), backup.problem(data)
-    counts = ctx.counts(con)
+    carried = ctx.in_full_backup(con)
     database = data.db_path.stat().st_size if data.db_path.exists() else 0
     return {
-        "items": backup.listing(data),
+        "items": [
+            {**item, "passwords": backup.has_passwords(data.backups / item["name"])}
+            for item in backup.listing(data)
+        ],
         "free_bytes": shutil.disk_usage(data.root).free,
         "secrets": ctx.settings.storage.backup_secrets,
         "task": _task(ctx).state,
@@ -84,8 +87,14 @@ def backups(ctx: App, con: Db) -> dict:
         else None,
         # The restore that couldn't be done at the last start, and why (the station is as it was).
         "restore_problem": held,
-        # About how large a full backup, recordings and all, would be.
-        "full": {"bytes": database + counts["clip_bytes"], "recordings": counts["clips"]},
+        # About how large a full backup, recordings and all, would be; and the recordings that only
+        # play from a BirdNET-Pi's own folder, which it would leave out.
+        "full": {
+            "bytes": database + carried["bytes"],
+            "recordings": carried["recordings"],
+            "linked": carried["linked"],
+            "linked_bytes": carried["linked_bytes"],
+        },
     }
 
 
@@ -163,7 +172,7 @@ async def upload(request: Request, ctx: App, identity: Me) -> dict:
         if first[:2] == b"\x1f\x8b":  # gzip: one of the station's ordinary backups
             free = shutil.disk_usage(data.root).free
             if length is not None and free < length + backup.SPARE:
-                raise backup.BackupError("There isn’t room on the station for that backup.")
+                raise backup.BackupError("There isn’t enough space on the station for that backup.")
             data.backups.mkdir(mode=0o700, parents=True, exist_ok=True)
             with open(part, "wb") as out:
                 await run_in_threadpool(out.write, first)
@@ -184,7 +193,7 @@ async def upload(request: Request, ctx: App, identity: Me) -> dict:
     except backup.BackupError as exc:
         raise HTTPException(422, str(exc)) from exc
     except ClientDisconnect:
-        raise HTTPException(400, "The upload stopped before the whole file had arrived.") from None
+        raise HTTPException(400, "The upload stopped before it finished.") from None
     finally:
         if incoming is not None:
             await run_in_threadpool(incoming.discard)
@@ -201,11 +210,11 @@ async def upload(request: Request, ctx: App, identity: Me) -> dict:
         )
     return {
         "staged": staged,
-        "message": "The backup checks out. Restart Wrennie and the station will be put back as it was then."
+        "message": "The backup is ready. Restart Wrennie to restore it."
         + (
-            " The recordings the station has now will be replaced by the backup’s."
+            " The station’s current recordings will be replaced by the ones in the backup."
             if staged["kind"] == "full"
-            else " What it replaces is kept as a backup of its own."
+            else " Your current data will be saved in a new backup first."
         ),
     }
 
@@ -234,8 +243,8 @@ def restore(name: str, request: Request, ctx: App, con: Db, identity: Me) -> dic
     return {
         "staged": name,
         "created": manifest.get("created"),
-        "message": "The backup checks out. Restart Wrennie and the station will be put back as it was then; "
-        "what it replaces is kept as a backup of its own.",
+        "message": "The backup is ready. Restart Wrennie to restore it. Your current data will be saved in a new "
+        "backup first.",
     }
 
 

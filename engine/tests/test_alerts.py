@@ -165,7 +165,7 @@ def test_a_targets_own_choices_are_checked(station):
         "photo": True,
         "possible": True,
     }
-    with pytest.raises(TargetRejected, match="isn’t something a message can say"):
+    with pytest.raises(TargetRejected, match="isn’t one of the available placeholders"):
         t.update(made, {"config": {"body": "{nope}"}})
 
 
@@ -282,7 +282,8 @@ def test_possible_rarities_for_those_who_ask(station):
         and message["path"] == f"/detections/{owl}"
     )
     assert (
-        "less usual here at this time of year, so it isn’t counted until you’ve listened" in message["body"]
+        "less usual here at this time of year, so it won’t count until you listen and confirm it"
+        in message["body"]
     )
     assert "confirmed" not in message["body"]
     # A bird nobody is to be told about stays quiet here too.
@@ -793,11 +794,11 @@ def test_reading_the_stations_own_sensors():
     assert fmt.fill(weather.describe(both), US) == "62°F, cloudy, wind 11 mph"
 
     for args, says in (
-        ((HA, "wrong", "sensor.garden_temperature"), "check the token"),
+        ((HA, "wrong", "sensor.garden_temperature"), "didn't accept the token. Check it"),
         ((HA, "tok", "sensor.pond"), "doesn’t know sensor.pond"),
-        ((HA, "tok", "sensor.broken"), "isn’t giving a temperature just now (it says “unavailable”)"),
+        ((HA, "tok", "sensor.broken"), "isn’t giving a temperature right now (it says “unavailable”)"),
         ((HA, "", "sensor.garden_temperature"), "needs a token"),
-        (("", "tok", "sensor.garden_temperature"), "Say where Home Assistant is"),
+        (("", "tok", "sensor.garden_temperature"), "Enter Home Assistant’s address"),
     ):
         with pytest.raises(weather.SensorError, match=says.replace("(", r"\(").replace(")", r"\)")):
             weather.read_sensors(ha, *args)
@@ -936,7 +937,7 @@ def test_the_token_never_follows_a_redirect():
     for server in (other, front):
         threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        with pytest.raises(weather.SensorError, match="sends the station on to another one"):
+        with pytest.raises(weather.SensorError, match="That address redirects to another one"):
             weather.read_sensors(
                 weather.open_sensors,
                 f"http://127.0.0.1:{front.server_port}",
@@ -1085,7 +1086,7 @@ def test_home_assistant_and_the_web_address_in_the_app(station):
     ).json()
     assert tried["ok"] and tried["message"] == "Home Assistant says: 62°F, cloudy, wind 11 mph."
     wrong = admin.post("/api/v2/settings/home-assistant/test", json={**sensors, "token": "nope"}).json()
-    assert not wrong["ok"] and "check the token" in wrong["message"]
+    assert not wrong["ok"] and "didn't accept the token. Check it" in wrong["message"]
     assert not admin.post("/api/v2/settings/home-assistant/test", json=sensors).json()[
         "ok"
     ]  # no token stored yet

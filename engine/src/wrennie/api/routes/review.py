@@ -254,7 +254,7 @@ def it_was_here(species_id: int, ctx: App, con: Db, identity: Me) -> dict:
         None,
     )
     if bird is None:
-        raise HTTPException(404, "That bird isn’t set aside any more.")
+        raise HTTPException(404, "That bird is no longer set aside.")
     repo = Repository(con)
     result = repo.record_review(bird["event_id"], "yes", source="aside", user_id=identity.user_id)
     changed = _resettle(ctx, repo, {species_id})

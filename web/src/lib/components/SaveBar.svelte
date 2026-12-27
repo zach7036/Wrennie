@@ -20,7 +20,7 @@
 		if (s.applied_revision === s.revision) return { tone: 'moss', text: 'Saved. The station is using these settings.' };
 		if (settingsEditor.appOnly) return { tone: 'moss', text: 'Saved.' };
 		if (s.applied_revision === null) return { tone: 'quiet', text: 'Saved. The station will use these settings when it starts listening.' };
-		return { tone: 'quiet', text: 'Saved. The station is taking them up…' };
+		return { tone: 'quiet', text: 'Saved. Updating the station…' };
 	});
 </script>
 

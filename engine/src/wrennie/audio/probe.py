@@ -19,20 +19,20 @@ LOUD_DB = -6.0  # louder than this, it's likely clipping
 REASONS: list[tuple[tuple[str, ...], str]] = [
     (
         ("401", "unauthorized"),
-        "The stream wants a user name and password, or the ones given are wrong.",
+        "The stream needs a user name and password, or the ones you entered are wrong.",
     ),
-    (("403", "forbidden"), "The stream turned the station away. Check the user name and password."),
+    (("403", "forbidden"), "The stream didn't let the station in. Check the user name and password."),
     (
         ("404", "not found"),
         "Nothing is streaming at that address. Check the part after the name (like /stream).",
     ),
     (
         ("connection refused", "actively refused"),
-        "Nothing answered at that address. Check it, and that the other device is switched on.",
+        "Nothing answered at that address. Check the address and make sure the other device is turned on.",
     ),
     (
         ("timed out", "timeout", "no route to host", "network is unreachable"),
-        "The address didn't answer in time. Check it's switched on and on the same network.",
+        "That address took too long to answer. Make sure the device is turned on and on the same network.",
     ),
     (
         (
@@ -45,14 +45,14 @@ REASONS: list[tuple[tuple[str, ...], str]] = [
         ),
         "That name couldn't be found on the network. Try its IP address instead (like 192.168.1.20).",
     ),
-    (("invalid data found",), "The address answered, but not with sound Wrennie can read."),
+    (("invalid data found",), "That address answered, but it didn't send sound Wrennie can use."),
     (
         ("device or resource busy",),
-        "Another program is using that microphone. Stop it, or share the microphone as a stream.",
+        "Another program is using that microphone. Close that program, or share the microphone as a stream.",
     ),
     (
         ("no such device", "cannot find card", "audio open error"),
-        "That microphone isn't connected, or its name is different. Check it's plugged in.",
+        "That microphone wasn't found. Make sure it's plugged in and the name is right.",
     ),
 ]
 
@@ -125,7 +125,9 @@ def listen_briefly(source: AudioSource, seconds: float = 3.0, deadline_s: float 
         return Probe(False, 0.0, None, None, words, None if words == failure[0] else failure[0])
     level, peak = _db(float(np.sqrt(np.mean(np.square(heard))))), _db(float(np.max(np.abs(heard))))
     if level < SILENT_DB:
-        message = "It's connected, but silent: check the microphone is plugged in and not muted."
+        message = (
+            "It's connected, but there's no sound. Make sure the microphone is plugged in and not muted."
+        )
     elif peak > LOUD_DB:
         message = f"Hearing it, but it's very loud (peaks at {peak:.0f} dB): turn the input down a little."
     else:

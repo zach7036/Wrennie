@@ -60,7 +60,6 @@ RULES: list[tuple[frozenset[str], re.Pattern[str], str]] = [
         ("GET", r"/api/v2/review/(answers|aside|spot-checks)", "member"),
         ("POST", r"/api/v2/review/aside/\d+", "member"),
         ("PUT DELETE", r"/api/v2/review/left-out/\d+", "member"),
-        ("GET", r"/api/v2/export/ebird(\.csv)?", "member"),
         ("POST", r"/api/v2/species/\d+/(prefs|notes|photo|verdict)", "member"),
         ("POST", r"/api/v2/recordings/pin", "member"),
         ("POST", r"/api/v2/events/\d+/species", "member"),

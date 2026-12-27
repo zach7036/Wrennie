@@ -184,7 +184,7 @@ def test_it_is_done_beside_a_station_that_runs(tmp_path, capsys):
         capsys.readouterr()
         assert cli.main([*command, "--since-last"]) == 0
         assert capsys.readouterr().out == (
-            "  1 detection of 1 bird that BirdNET-Pi made while the station moved has come over too.\n"
+            "  1 detection of 1 bird from while the station was moving has come over too.\n"
         )
         assert running.execute("SELECT count(*) FROM daily_species").fetchone()[0] == 2
         assert running.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
@@ -192,7 +192,7 @@ def test_it_is_done_beside_a_station_that_runs(tmp_path, capsys):
         asked = running.execute("SELECT 1 FROM meta WHERE key = ?", (POKE_PREFIX + "snapshot",)).fetchone()
         assert asked is not None
         assert cli.main([*command, "--since-last"]) == 0
-        assert "Nothing BirdNET-Pi heard while the station moved was missing." in capsys.readouterr().out
+        assert "Nothing was missed while the station moved." in capsys.readouterr().out
         assert not list((data.root / "imports").iterdir())
     finally:
         running.close()

@@ -139,16 +139,16 @@
 
 	const sureWords = $derived(
 		minConf < 0.5
-			? 'Counts a great deal, with many mistakes'
+			? 'Counts almost everything, with many mistakes'
 			: minConf <= 0.55
-				? 'Catches the most, with more mistakes'
+				? 'Catches the most birds, with more mistakes'
 				: minConf <= 0.65
 					? 'Catches more'
 					: minConf <= 0.75
 						? 'Balanced (recommended)'
 						: minConf <= 0.85
 							? 'Careful'
-							: 'Only the surest'
+							: 'Only the highest scores'
 	);
 	// The slider runs from 0.50 to 0.95, where a station is usually set, a hundredth at a time. A
 	// station whose own number is outside that (one set long ago, or by hand in its settings file)
@@ -171,9 +171,9 @@
 		const parts = [
 			rules.never.length ? `${number(rules.never.length)} never listened for` : '',
 			rules.always.length ? `${number(rules.always.length)} always allowed` : '',
-			rules.thresholds.length ? `${number(rules.thresholds.length)} with a score of ${rules.thresholds.length === 1 ? 'its' : 'their'} own` : ''
+			rules.thresholds.length ? `${number(rules.thresholds.length)} with ${rules.thresholds.length === 1 ? 'its' : 'their'} own score` : ''
 		].filter(Boolean);
-		return parts.length ? `${parts.join(', ')}.` : rules.only.length ? '' : 'None: every bird goes by the settings on this page.';
+		return parts.length ? `${parts.join(', ')}.` : rules.only.length ? '' : 'None. Every bird uses the settings on this page.';
 	});
 
 	// What saving each change will do, in words: said where the change is made, before it is made.
@@ -182,35 +182,35 @@
 		const c = now?.counting;
 		const out: Partial<Record<'score' | 'hits' | 'single' | 'counts' | 'aside' | 'leaves' | 'voices' | 'sounds' | 'counting', string>> = {};
 		if (!d || !c) return out;
-		if (minConf < d.min_conf) out.score = `a bird counts from ${fixed(minConf, 2)} instead of ${fixed(d.min_conf, 2)}. The station catches more, and makes more mistakes.`;
-		if (minConf > d.min_conf) out.score = `a bird counts from ${fixed(minConf, 2)} instead of ${fixed(d.min_conf, 2)}. Fewer mistakes; quiet birds that score less aren’t recorded.`;
-		if (minHits < d.min_hits) out.hits = `for a bird the station doesn’t know yet, ${windows(minHits)} will do instead of ${windows(d.min_hits)}. New birds count sooner, with more mistakes.`;
-		if (minHits > d.min_hits) out.hits = `a bird the station doesn’t know yet must be heard in ${windows(minHits)} instead of ${windows(d.min_hits)}. Fewer mistakes; one that calls only briefly needs the single clear score below.`;
-		if (singleHit < d.single_hit_conf) out.single = `one detection scoring ${fixed(singleHit, 2)} is enough, instead of ${fixed(d.single_hit_conf, 2)}. More birds count on a single call, with more mistakes.`;
-		if (singleHit > d.single_hit_conf) out.single = `one detection must score ${fixed(singleHit, 2)}, instead of ${fixed(d.single_hit_conf, 2)}. Fewer birds count on a single call.`;
+		if (minConf < d.min_conf) out.score = `birds will need a score of ${fixed(minConf, 2)} to count instead of ${fixed(d.min_conf, 2)}. The station will catch more birds, but make more mistakes.`;
+		if (minConf > d.min_conf) out.score = `birds will need a score of ${fixed(minConf, 2)} to count instead of ${fixed(d.min_conf, 2)}. The station will make fewer mistakes, but quiet birds with lower scores won’t be recorded.`;
+		if (minHits < d.min_hits) out.hits = `new birds will only need to be heard in ${windows(minHits)} instead of ${windows(d.min_hits)}. They’ll count sooner, but with more mistakes.`;
+		if (minHits > d.min_hits) out.hits = `new birds will need to be heard in ${windows(minHits)} instead of ${windows(d.min_hits)}. The station will make fewer mistakes, but a new bird that only calls briefly will need the higher score below.`;
+		if (singleHit < d.single_hit_conf) out.single = `one detection will need a score of ${fixed(singleHit, 2)} instead of ${fixed(d.single_hit_conf, 2)}. More birds will count from a single call, but with more mistakes.`;
+		if (singleHit > d.single_hit_conf) out.single = `one detection will need a score of ${fixed(singleHit, 2)} instead of ${fixed(d.single_hit_conf, 2)}. Fewer birds will count from a single call.`;
 		const from = Number(countsFrom);
 		const under = Number(asideUnder);
 		if (from !== d.counts_from) {
-			if (from >= 1) out.counts = 'every new bird waits in Review for your yes, however likely it is here. Birds already on your list stay.';
+			if (from >= 1) out.counts = 'every new bird will wait in Review for your approval, even if it’s likely here. Birds already on your list aren’t affected.';
 			else if (from < d.counts_from)
-				out.counts = `a new bird counts by itself from ${of100(from)}${d.counts_from >= 1 ? '' : ` instead of ${of100(d.counts_from)}`}. Birds waiting for your yes that were that likely when they were heard count at once.`;
-			else out.counts = `a new bird must be at ${of100(from)} or more to count by itself, instead of ${of100(d.counts_from)}: you’ll be asked more often. Birds already on your list stay.`;
+				out.counts = `new birds will count automatically from ${of100(from)}${d.counts_from >= 1 ? '' : ` instead of ${of100(d.counts_from)}`}. Birds waiting for your approval will count right away if they were at least that likely when they were heard.`;
+			else out.counts = `new birds will need to be at ${of100(from)} or more to count automatically, instead of ${of100(d.counts_from)}. You’ll be asked more often. Birds already on your list aren’t affected.`;
 		}
 		if (under !== d.aside_under) {
-			if (under === 0) out.aside = 'no bird is set aside. What was set aside is looked at again: it counts if its bird is on your list, and a new bird waits for your yes.';
-			else if (under > d.aside_under) out.aside = `what was heard of a bird in a week it was under ${of100(under)} is set aside as well: it stops counting. Nothing is deleted.`;
-			else out.aside = `what was set aside for being between ${of100(under)} and ${of100(d.aside_under)} is looked at again: it counts if its bird is on your list, and a new bird waits for your yes.`;
+			if (under === 0) out.aside = 'no birds will be set aside. The ones set aside earlier will count if they’re on your list, and new birds will wait for your approval.';
+			else if (under > d.aside_under) out.aside = `birds heard in a week when they were under ${of100(under)} will be set aside, including earlier detections. Those will stop counting, but nothing is deleted.`;
+			else out.aside = `birds set aside for being between ${of100(under)} and ${of100(d.aside_under)} will count if they’re on your list, and new birds will wait for your approval.`;
 		}
 		if (under > 0 && leaveOut !== (d.leave_out_absent ?? true))
 			out.leaves = leaveOut
-				? 'from now on the station doesn’t listen for birds from other parts of the world: nothing is detected or recorded of them. What was set aside before stays in Review, under Set aside.'
-				: 'birds from other parts of the world are listened for again: detected, recorded and set aside. They don’t count.';
-		if (!privacy && d.privacy_threshold > 0) out.voices = 'the station stops checking for voices. Detections made while someone is talking are kept, and so are the recordings of them.';
-		if (privacy && !(d.privacy_threshold > 0)) out.voices = 'detections made while someone is talking are dropped, and no recording of them is kept.';
-		if (otherSounds && !d.other_sounds) out.sounds = 'dogs, engines and the like show in the Journal, apart from the birds.';
-		if (!otherSounds && d.other_sounds) out.sounds = 'the station stops noting them.';
+				? 'birds from other parts of the world won’t be detected or recorded. Any that were set aside earlier will stay in Review, under Set aside.'
+				: 'birds from other parts of the world will be detected, recorded and set aside again. They won’t count.';
+		if (!privacy && d.privacy_threshold > 0) out.voices = 'the station will stop checking for voices. Birds heard while someone is talking will be kept, along with their recordings.';
+		if (privacy && !(d.privacy_threshold > 0)) out.voices = 'birds heard while someone is talking won’t be counted or recorded.';
+		if (otherSounds && !d.other_sounds) out.sounds = 'dogs, engines and similar sounds will be listed in the Journal, separately from the birds.';
+		if (!otherSounds && d.other_sounds) out.sounds = 'the station will stop listing other sounds.';
 		if (Number(visitGap) !== c.visit_gap_minutes || Number(backAfter) !== c.back_after_days || Number(rareDays) !== c.rare_days)
-			out.counting = 'visits, returns and rarities are counted the new way everywhere, and Insights are worked out again.';
+			out.counting = 'visits, returns and rarities will be updated everywhere, including Insights.';
 		return out;
 	});
 
@@ -244,7 +244,7 @@
 	<SettingsWaiting again={open} />
 {:else}
 	{@const d = now.detection}
-	<SettingGroup title="In force now" lead="What the station goes by at this moment. A change below takes hold when you save it.">
+	<SettingGroup title="Current settings" lead="What the station is using right now. Changes you make below take effect when you save.">
 		<dl class="block now">
 			<div>
 				<dt>A bird counts when</dt>
@@ -252,7 +252,7 @@
 					{#if d.min_hits === 1}
 						it scores {fixed(d.min_conf, 2)} or more, even once.
 					{:else}
-						it scores {fixed(d.min_conf, 2)} or more{d.aside_under > 0 ? ', and isn’t unlikely here that week' : ''}. One the station doesn’t know yet needs that in {windows(d.min_hits)}, or {fixed(d.single_hit_conf, 2)} once.
+						it scores {fixed(d.min_conf, 2)} or more{d.aside_under > 0 ? ', and isn’t unlikely here that week' : ''}. A bird that’s new to the station needs that score in {windows(d.min_hits)}, or {fixed(d.single_hit_conf, 2)} once.
 					{/if}
 				</dd>
 			</div>
@@ -260,10 +260,10 @@
 				<dt>A new bird</dt>
 				<dd>
 					{#if d.counts_from >= 1}
-						always waits in Review for your yes.
+						always waits in Review for your approval.
 					{:else}
-						counts by itself when it is likely here that week ({of100(d.counts_from)} or more on <a href="#which-birds-count">the scale below</a>). A less likely one
-						waits for your yes.
+						counts automatically if it’s likely here that week ({of100(d.counts_from)} or more on <a href="#which-birds-count">the scale
+						below</a>). Otherwise, it waits for your approval.
 					{/if}
 				</dd>
 			</div>
@@ -271,9 +271,9 @@
 				<dt>Set aside</dt>
 				<dd>
 					{#if d.aside_under > 0}
-						what is heard of a bird in a week it is unlikely here (under {of100(d.aside_under)} on the scale).
+						birds that are unlikely here that week (under {of100(d.aside_under)} on the scale).
 					{:else}
-						<span class="warn">Nothing: any bird BirdNET knows can be counted, wherever it lives.</span>
+						<span class="warn">Nothing. Any bird BirdNET knows can count, no matter where it lives.</span>
 					{/if}
 				</dd>
 			</div>
@@ -282,21 +282,21 @@
 					<dt>Not listened for</dt>
 					<dd>
 						{#if d.leave_out_absent ?? true}
-							birds never expected within about 1,500 miles (2,400 km) of here{neverExpected}: nothing is detected or recorded of them.
+							birds never expected within about 1,500 miles (2,400 km) of here{neverExpected}. They aren’t detected or recorded.
 						{:else}
-							<span class="warn">No bird: one from another part of the world is detected, recorded and set aside.</span>
+							<span class="warn">None. Birds from other parts of the world are detected, recorded and set aside.</span>
 						{/if}
 					</dd>
 				</div>
 			{/if}
 			<div>
-				<dt>Birds with rules of their own</dt>
+				<dt>Birds with their own rules</dt>
 				<dd>
 					{#if !rules}
 						<span class="skeleton line" aria-hidden="true"></span>
 					{:else}
 						{#if rules.only.length}
-							<span class="warn">Listening only for {plural(rules.only.length, 'bird')}: every other bird is ignored.</span>
+							<span class="warn">Only listening for {plural(rules.only.length, 'bird')}. Every other bird is ignored.</span>
 						{/if}
 						{ownRules}
 						<a href="#which-birds">See them</a>
@@ -306,8 +306,8 @@
 			<div>
 				<dt>Voices and other sounds</dt>
 				<dd>
-					{#if d.privacy_threshold > 0}Recordings with voices are left out.{:else}<span class="warn">Voices are not left out.</span>{/if}
-					{d.other_sounds ? 'Other sounds are noted in the Journal.' : 'Other sounds aren’t noted.'}
+					{#if d.privacy_threshold > 0}Recordings with voices are left out.{:else}<span class="warn">Recordings with voices are not left out.</span>{/if}
+					{d.other_sounds ? 'Other sounds are listed in the Journal.' : 'Other sounds aren’t listed.'}
 				</dd>
 			</div>
 		</dl>
@@ -315,8 +315,8 @@
 
 	<SettingGroup title="Which birds count" id="which-birds-count" titleId="count-title">
 		{#snippet intro()}
-			For every week of the year, BirdNET’s location model gives each bird a number from 0 to 100: how often people near you report it then. It
-			isn’t the chance that the bird is in your yard: quiet birds, such as owls, are reported less often than they are there.
+			For each week of the year, BirdNET’s location model gives every bird a number from 0 to 100, based on how often people near you report it.
+			This isn’t the chance that the bird is in your yard. Quiet birds, such as owls, may be there but are rarely reported.
 		{/snippet}
 		<div class="block">
 			<div class="scale" aria-hidden="true">
@@ -336,30 +336,30 @@
 				{#if cut.aside > 0}
 					<div>
 						<h3><i class="unlikely" aria-hidden="true"></i>Under {cut.aside}: unlikely now</h3>
-						<p>Set aside: not counted, not asked about, no alerts, however sure the sound was.</p>
+						<p>Set aside, even if BirdNET is very sure. It isn’t counted, and you won’t be asked about it or get an alert.</p>
 					</div>
 				{/if}
 				{#if cut.counts > cut.aside}
 					<div>
 						<h3><i class="possible" aria-hidden="true"></i>{cut.counts >= 100 ? `${cut.aside} and up` : `${cut.aside} to ${cut.counts - 1}`}: possible</h3>
-						<p>Counts if the bird is already on your list. A new bird waits in <a href="/review">Review</a> for your yes.</p>
+						<p>Counts if the bird is already on your list. A new bird waits in <a href="/review">Review</a> for your approval.</p>
 					</div>
 				{/if}
 				{#if cut.counts < 100}
 					<div>
 						<h3><i class="likely" aria-hidden="true"></i>{cut.counts} and up: likely here</h3>
-						<p>Counts right away, new birds too. Review offers you a new one once, to confirm.</p>
+						<p>Counts right away, even if it’s new. Review asks you once to confirm a new bird.</p>
 					</div>
 				{/if}
 			</div>
 		</div>
-		<SettingRow label title="A new bird counts by itself from" hint="Lower lets quiet birds in sooner, such as screech-owls. Higher asks you more often." change={changes.counts}>
+		<SettingRow label title="New birds count automatically from" hint="A lower number lets in quiet birds, such as screech-owls, sooner. A higher number means you’ll be asked more often." change={changes.counts}>
 			<select bind:value={countsFrom}>
 				{#if !COUNTS_FROM.some((c) => c.value === countsFrom)}<option value={countsFrom}>{of100(countsFrom)}</option>{/if}
 				{#each COUNTS_FROM as c (c.value)}<option value={c.value} disabled={c.value < asideUnder}>{c.label}</option>{/each}
 			</select>
 		</SettingRow>
-		<SettingRow label title="Set a bird aside under" hint="What is set aside is kept, and listed in Review under Set aside: say “It was here” and it counts." change={changes.aside}>
+		<SettingRow label title="Set birds aside under" hint="Birds that are set aside are kept in Review, under Set aside. If one really was here, press “It was here” and it will count." change={changes.aside}>
 			<select bind:value={asideUnder}>
 				{#if !ASIDE_UNDER.some((c) => c.value === asideUnder)}<option value={asideUnder}>{of100(asideUnder)}</option>{/if}
 				{#each ASIDE_UNDER as c (c.value)}<option value={c.value} disabled={c.value > countsFrom}>{c.label}</option>{/each}
@@ -374,7 +374,7 @@
 				control="switch"
 				id="leave-out"
 				title="Don’t listen for birds from other parts of the world"
-				hint="Nothing is detected or recorded of a bird BirdNET’s location model never expects within about 1,500 miles (2,400 km) of you in any week of the year{neverExpected}. A bird you have confirmed, or put on “Always allow” below, is still listened for."
+				hint="Birds that BirdNET’s location model never expects within about 1,500 miles (2,400 km) of you, in any week of the year, won’t be detected or recorded{neverExpected}. Birds you’ve confirmed or added to “Always allow” below aren’t affected."
 				change={changes.leaves}
 			>
 				<input class="switch" type="checkbox" bind:checked={leaveOut} />
@@ -382,10 +382,10 @@
 		{/if}
 	</SettingGroup>
 
-	<SettingGroup title="How sure before counting a bird" titleId="sure-title">
+	<SettingGroup title="Minimum score to count a bird" titleId="sure-title">
 		{#snippet intro()}
-			BirdNET scores every three seconds of sound. A bird is counted when it scores at least this much, heard more than once; one faint
-			call is kept, but waits. Anything under this score isn’t recorded.
+			BirdNET gives every three seconds of sound a score. A bird counts when it reaches this score more than once. A single faint call is saved,
+			but doesn’t count yet. Anything below this score isn’t recorded.
 		{/snippet}
 		<div class="block score">
 			<label class="score-head" for="min-conf">
@@ -393,13 +393,13 @@
 				<span class="reads">{fixed(minConf, 2)} · {sureWords}</span>
 			</label>
 			<input id="min-conf" type="range" min={scoreMin} max={scoreMax} step="0.01" bind:value={minConf} />
-			<div class="ends" aria-hidden="true"><span>{fixed(scoreMin, 2)} · catches the most</span><span>{fixed(scoreMax, 2)} · only the surest</span></div>
+			<div class="ends" aria-hidden="true"><span>{fixed(scoreMin, 2)} · catches the most</span><span>{fixed(scoreMax, 2)} · fewest mistakes</span></div>
 			{#if changes.score}<p class="change"><strong>When you save:</strong> {changes.score}</p>{/if}
 			{#if savedScore < 0.8}
-				<p class="hint few">Only a few birds often wrong? <button class="link" type="button" onclick={() => scoreTip.readAgain()}>Give just those a higher score</button></p>
+				<p class="hint few">Only a few birds that are often wrong? <button class="link" type="button" onclick={() => scoreTip.readAgain()}>Give just those a higher score</button></p>
 			{/if}
 		</div>
-		<SettingRow label title="Heard in at least" hint="For a bird the station doesn’t know yet: one not confirmed, or heard clearly on fewer than two days. A window is three seconds of sound." change={changes.hits}>
+		<SettingRow label title="Heard in at least" hint="Only for birds that are new to the station, meaning they haven’t been confirmed or heard clearly on two days. A window is three seconds of sound." change={changes.hits}>
 			<select bind:value={minHits}>
 				<option value={1}>1 window (fast, more mistakes)</option>
 				<option value={2}>2 windows (recommended)</option>
@@ -407,17 +407,17 @@
 				<option value={4}>4 windows</option>
 			</select>
 		</SettingRow>
-		<SettingRow label title="…or once, scoring at least" hint="One detection this clear counts by itself." change={changes.single}>
+		<SettingRow label title="…or once, scoring at least" hint="One detection with this score is enough on its own." change={changes.single}>
 			<select bind:value={singleHit}>
 				{#each singleChoices as v (v)}<option value={v}>{fixed(v, 2)}{v === 0.85 ? ' (recommended)' : ''}</option>{/each}
 			</select>
 		</SettingRow>
 		<div class="block">
 			<p class="hint">
-				A bird already heard clearly here on two days counts on one clear detection; one you’ve said is never here isn’t counted at all.
+				Once a bird has been heard clearly on two days, it only needs one clear detection to count. A bird you’ve said is never here isn’t counted at all.
 			</p>
 			<p class="hint">
-				BirdNET’s scores aren’t chances of being right, and this model (V3.0) doesn’t score on the scale the older one (V2.4) did.
+				A score isn’t the chance that BirdNET is right. This model (V3.0) also scores differently from the older one (V2.4), so you can’t compare their numbers.
 			</p>
 		</div>
 	</SettingGroup>
@@ -427,7 +427,7 @@
 			label
 			control="switch"
 			title="Leave out recordings with voices"
-			hint="When someone is talking, detections around it are dropped and no recording is kept."
+			hint="Birds heard while someone is talking aren’t counted or recorded. It can miss a faint voice."
 			change={changes.voices}
 		>
 			<input class="switch" type="checkbox" bind:checked={privacy} />
@@ -437,7 +437,7 @@
 			control="switch"
 			id="other-sounds"
 			title="Note other sounds"
-			hint="BirdNET also recognizes dogs, engines, sirens, fireworks, gunshots and power tools. Noted, they show in the Journal apart from the birds: never counted as birds. The three clearest of each kind in each hour are recorded, so you can hear what it took for one, and kept for 30 days. Voices are always left out."
+			hint="BirdNET also recognizes dogs, engines, sirens, fireworks, gunshots and power tools. They’re listed separately in the Journal and never counted as birds. The three clearest of each kind every hour are recorded and kept for 30 days. Voices are never included."
 			change={changes.sounds}
 		>
 			<input class="switch" type="checkbox" bind:checked={otherSounds} />
@@ -447,14 +447,14 @@
 	<SettingGroup
 		title="Visits, returns and rarities"
 		id="counting"
-		lead="What these three words mean at your station. Each has one meaning everywhere: Today, the Journal, alerts and Insights."
+		lead="What these words mean at your station. Today, the Journal, alerts and Insights all use them the same way."
 	>
-		<SettingRow label title="A visit ends after" hint="Detections of a bird with no longer gap between them are one visit.">
+		<SettingRow label title="A visit ends after" hint="Detections of the same bird with shorter gaps than this count as one visit.">
 			<select bind:value={visitGap}>
 				{#each withCurrent([1, 2, 3, 5, 10, 15, 20, 30, 60], visitGap) as m (m)}<option value={m}>{plural(m, 'quiet minute')}{m === 5 ? ' (recommended)' : ''}</option>{/each}
 			</select>
 		</SettingRow>
-		<SettingRow label title="A bird is “back” after" hint="Its line on Today says “Back”, and an alert can tell you.">
+		<SettingRow label title="A bird is “back” after" hint="Today marks the bird as “Back”, and you can get an alert.">
 			<select bind:value={backAfter}>
 				{#each withCurrent([3, 5, 7, 10, 14, 21, 30, 60, 90], backAfter) as n (n)}<option value={n}>{n} days away{n === 14 ? ' (recommended)' : ''}</option>{/each}
 			</select>
@@ -462,7 +462,7 @@
 		<SettingRow
 			label
 			title="A bird is “rare here” when heard on"
-			hint="Alerts treat it as news once the station has a month behind it."
+			hint="You can get alerts for rare birds once the station has been running for a month."
 		>
 			<select bind:value={rareDays}>
 				{#each withCurrent([1, 2, 3, 4, 5, 7, 10, 14, 21, 30], rareDays) as n (n)}<option value={n}>{n === 1 ? 'one day only' : `${n} days or fewer`}{n === 3 ? ' (recommended)' : ''}</option>{/each}
@@ -471,12 +471,12 @@
 		{#if changes.counting}<div class="block"><p class="change"><strong>When you save:</strong> {changes.counting}</p></div>{/if}
 	</SettingGroup>
 
-	<SettingGroup title="Spot checks" id="spot-checks" lead="A way to learn how often the station is right. Most stations leave this off.">
-		<SettingRow label title="Pick, from each day">
+	<SettingGroup title="Spot checks" id="spot-checks" lead="Find out how often the station is right. Most stations leave this off.">
+		<SettingRow label title="Spot checks each day">
 			{#snippet note()}
-				A few detections Wrennie counted, picked at random each night, to listen to in <a href="/review">Review</a>. One nobody gets to in two
-				weeks is let go. From twenty answers on, <a href="/insights/station#reviews">Insights → Station accuracy</a> says how often the station is
-				right.
+				Each night, Wrennie picks a few of the day’s detections at random for you to check in <a href="/review">Review</a>. After twenty
+				answers, <a href="/insights/station#reviews">Insights → Station accuracy</a> shows how often the station is right. Any you don’t get
+				to within two weeks are dropped.
 			{/snippet}
 			<select bind:value={spotChecks}>
 				<option value={0}>None</option>
@@ -486,9 +486,9 @@
 	</SettingGroup>
 
 	<SettingGroup title="Bird names" titleId="names-title">
-		<SettingRow label title="Language" hint="Every bird takes its name in this language, those heard long ago too. The names come with BirdNET.">
+		<SettingRow label title="Language" hint="All bird names are shown in this language, including in earlier detections. The names come with BirdNET.">
 			<select bind:value={language}>
-				{#if !LANGUAGES.some(([code]) => code === language)}<option value={language}>{language} (not among BirdNET’s names: English is used)</option>{/if}
+				{#if !LANGUAGES.some(([code]) => code === language)}<option value={language}>{language} (not available in BirdNET, so English is used)</option>{/if}
 				{#each LANGUAGES as [code, label] (code)}<option value={code}>{label}</option>{/each}
 			</select>
 		</SettingRow>
@@ -500,7 +500,7 @@
 		id="which-birds"
 		titleId="which-title"
 		quiet
-		lead="Most stations never need these. They’re for a bird BirdNET keeps getting wrong, one you know is here against the odds, or a station that’s after only a few birds. A change here applies at once, without Save."
+		lead="Rules for individual birds. Most stations don’t need these. They help when BirdNET keeps getting a bird wrong, when you know an unlikely bird is here, or when you only want to listen for a few birds. Changes here take effect right away."
 	>
 		<WhichBirds bind:rules />
 	</SettingGroup>

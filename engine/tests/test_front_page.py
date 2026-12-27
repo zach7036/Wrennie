@@ -45,7 +45,7 @@ def test_only_pictures_are_pictures(tmp_path):
     assert picture.uploaded(s.data).name == "station-picture.png"
     picture.save_upload(s.data, JPEG)  # another photo takes its place, whatever kind it is
     assert [p.name for p in (s.data.root / "media").iterdir()] == ["station-picture.jpg"]
-    with pytest.raises(picture.PictureError, match="isn’t a picture"):
+    with pytest.raises(picture.PictureError, match="Wrennie can’t show that type of file"):
         picture.save_upload(s.data, b"<html>")
     with pytest.raises(picture.PictureError, match="larger than 8 MB"):
         picture.save_upload(s.data, JPEG + b"\x00" * picture.MAX_BYTES)
@@ -106,15 +106,15 @@ def test_a_camera_is_asked_once_a_minute_and_its_last_still_stands_in(tmp_path):
     for wrong, said in (
         (urllib.error.HTTPError(url, 401, "Unauthorized", {}, None), "user name and password"),
         (urllib.error.HTTPError(url, 404, "Not Found", {}, None), "nothing at that address"),
-        (urllib.error.HTTPError(url, 302, "Found", {}, None), "another address"),
+        (urllib.error.HTTPError(url, 302, "Found", {}, None), "a different address"),
         (ConnectionRefusedError("[Errno 111] Connection refused"), "Nothing answered"),
-        (OSError("[Errno -2] Name or service not known"), "couldn’t find a camera by that name"),
+        (OSError("[Errno -2] Name or service not known"), "couldn’t find that camera on its network"),
     ):
         lens.answer = wrong
         with pytest.raises(picture.PictureError, match=said):
             picture.still(url, None, None, lens)
     lens.answer = b"--frame\r\nContent-Type: image/jpeg\r\n\r\n"  # a video stream, not a still
-    with pytest.raises(picture.PictureError, match="not of its video"):
+    with pytest.raises(picture.PictureError, match="not its video address"):
         picture.still(url, None, None, lens)
 
 
@@ -165,8 +165,8 @@ def test_a_real_camera_is_asked_with_care():
         for path, login_as, said in (
             ("/private.jpg", (None, None), "user name and password"),
             ("/private.jpg", ("bird", "wrong"), "user name and password"),
-            ("/moved", (None, None), "another address"),  # a still is next door, and isn't fetched
-            ("/video", (None, None), "not of its video"),
+            ("/moved", (None, None), "a different address"),  # a still is next door, and isn't fetched
+            ("/video", (None, None), "not its video address"),
             ("/nothing.jpg", (None, None), "nothing at that address"),
         ):
             with pytest.raises(picture.PictureError, match=said):
@@ -183,7 +183,7 @@ def test_the_cameras_password_is_a_secret(tmp_path):
     s = Station(tmp_path)
     store = SettingsStore(s.data)
     secrets = SecretStore(s.data.root)
-    with pytest.raises(ValueError, match="address of the camera"):
+    with pytest.raises(ValueError, match="camera's snapshot address"):
         FrontPage(picture="camera")
     with pytest.raises(ValueError, match="http://"):
         FrontPage(camera_url="rtsp://camera/stream")
@@ -465,7 +465,7 @@ def test_a_rare_visitor_a_bird_out_of_place_and_a_regular_gone_quiet(tmp_path):
     likely_here(s.repo, {MAGPIE: 0.011, CARDINAL: 0.9})
 
     told = kinds(s, at(TODAY, "10:30"))
-    assert told["rare"]["common_name"] == "Wood Thrush" and "only 2 days in all" in told["rare"]["body"]
+    assert told["rare"]["common_name"] == "Wood Thrush" and "only 2 days so far" in told["rare"]["body"]
     assert told["unusual_here"]["common_name"] == "Eurasian Magpie"
     assert told["missing"]["common_name"] == "Blue Jay" and told["missing"]["event_id"] is None
     assert told["missing"]["body"] == "Heard on 12 of the 14 days before today, but not since Friday."

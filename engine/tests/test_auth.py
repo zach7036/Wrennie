@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
 
 import pytest
@@ -13,7 +14,7 @@ from wrennie.api import create_app
 from wrennie.auth import Throttle, listed, required
 from wrennie.auth.passwords import PasswordRejected, check_policy, hash_password, verify_password
 from wrennie.demo import DEMO_LOGIN, seed_demo
-from wrennie.settings import DataDir
+from wrennie.settings import DataDir, Pause
 from wrennie.store import connect, migrate
 from wrennie.timeutil import to_utc_ms, zone
 
@@ -153,7 +154,34 @@ def test_roles(station):
     health = viewer.get("/api/v2/health").json()
     assert "database" in health and "jobs" in health
     anonymous = TestClient(app).get("/api/v2/health").json()
-    assert set(anonymous) == {"status", "version", "setup_needed"}
+    assert set(anonymous) == {"status", "version", "heard_utc_ms", "setup_needed"}
+
+
+def test_the_updater_can_ask_when_a_microphone_last_gave_sound(fresh):
+    """Without signing in (it runs beside the app), and without being told anything else."""
+
+    def heard(**status):
+        con = connect(fresh.db_path)
+        said = {"running": True, "updated_utc_ms": NOW - 5000, "sources": [], **status}
+        con.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('engine.status', ?)", (json.dumps(said),)
+        )
+        con.commit()
+        con.close()
+        return TestClient(create_app(fresh, clock=lambda: NOW)).get("/api/v2/health").json()["heard_utc_ms"]
+
+    def source(state, ms):
+        return {"name": "Yard", "state": state, "last_audio_utc_ms": ms}
+
+    assert heard() is None and heard(sources=[source("running", None)]) is None
+    assert heard(sources=[source("error", NOW - 1000)]) is None  # (a camera that dropped out just now)
+    # One that works is enough: an offline camera beside it changes nothing.
+    assert heard(sources=[source("error", NOW - 9000), source("running", NOW - 2000)]) == NOW - 2000
+    # While someone has it paused there is nothing to hear, and that is as it should be.
+    settings = fresh.load()
+    settings.pause = Pause()
+    fresh.save(settings)
+    assert heard(paused={"by": "pause", "until_utc_ms": None}, sources=[source("off", None)]) == NOW
 
 
 def test_the_last_admin_stays(station):

@@ -144,7 +144,7 @@
 	/** What needs someone, counted in the check-up's own words, so this page and that one say the same. */
 	const needsWords = $derived.by(() => {
 		const wrong = needs.filter((i) => i.state === 'problem').length;
-		if (wrong) return `${wrong} thing${wrong === 1 ? ' needs' : 's need'} seeing to.`;
+		if (wrong) return `${wrong} thing${wrong === 1 ? ' needs' : 's need'} attention.`;
 		return `Working, with ${needs.length} thing${needs.length === 1 ? '' : 's'} worth a look.`;
 	});
 
@@ -162,7 +162,7 @@
 				const line = `Listening since ${sinceWord(engine?.started_utc_ms ?? now)}.${lastBird}`;
 				if (needs.length) return { title: needsWords, line, tone: needs[0].state === 'problem' ? 'problem' : 'look', icon: 'alert' };
 				return mic && mic.state !== 'running'
-					? { title: 'Listening, with a hiccup.', line, tone: 'look', icon: 'alert' }
+					? { title: 'Listening, with a problem.', line, tone: 'look', icon: 'alert' }
 					: { title: 'Everything is working.', line, tone: 'ok', icon: 'check' };
 			}
 			case 'paused':
@@ -171,28 +171,28 @@
 							title: 'Nothing is listening.',
 							line:
 								pause.by === 'none'
-									? `No microphone or stream is set up, and Wrennie doesn’t take the microphone from the ${old} beside it.${lastBird}`
+									? `No microphone or stream is set up, and ${old} is using the microphone.${lastBird}`
 									: `Every microphone and stream is turned off.${lastBird}`,
 							tone: pause.by === 'none' ? 'problem' : 'look',
 							icon: 'alert'
 						}
 					: {
 							title: 'Listening is paused.',
-							line: `Nothing is recorded or counted ${untilText(pause?.until_utc_ms ?? null)}. What was heard before is all still here.`,
+							line: `Nothing is recorded or counted ${untilText(pause?.until_utc_ms ?? null)}. Earlier detections are all still here.`,
 							tone: 'off',
 							icon: 'pause'
 						};
 			case 'degraded':
 				return {
 					title: 'Something needs a look.',
-					line: `The listening engine stopped reporting ${engine ? ago(Math.round((now - engine.updated_utc_ms) / 1000)) : 'a while ago'}. Restarting Wrennie usually helps.`,
+					line: `The part of Wrennie that listens stopped responding ${engine ? ago(Math.round((now - engine.updated_utc_ms) / 1000)) : 'a while ago'}. Restarting Wrennie usually fixes it.`,
 					tone: 'problem',
 					icon: 'alert'
 				};
 			case 'waiting':
 				return {
 					title: engine?.waiting === 'runtime' ? 'BirdNET can’t run here yet.' : 'Waiting for BirdNET.',
-					line: `${engine?.message ?? 'BirdNET isn’t ready yet.'} Listening starts by itself once it is.${lastBird}`,
+					line: `${engine?.message ?? 'BirdNET isn’t ready yet.'} Listening will start automatically once it is.${lastBird}`,
 					tone: 'problem',
 					icon: 'alert'
 				};
@@ -211,9 +211,9 @@
 	// -- pausing, starting again, restarting ------------------------------------------------------------
 	type PauseFor = 'hour' | 'tomorrow' | 'resumed';
 	const PAUSES: { value: PauseFor; title: string; text: string }[] = [
-		{ value: 'hour', title: 'For an hour', text: 'Then it starts again by itself.' },
-		{ value: 'tomorrow', title: 'Until tomorrow', text: 'It starts again at midnight.' },
-		{ value: 'resumed', title: 'Until I start it again', text: 'It stays paused, through restarts too.' }
+		{ value: 'hour', title: 'For an hour', text: 'Listening starts again after an hour.' },
+		{ value: 'tomorrow', title: 'Until tomorrow', text: 'Listening starts again at midnight.' },
+		{ value: 'resumed', title: 'Until I start it again', text: 'Listening stays paused, even if the station restarts.' }
 	];
 	let pauseOpen = $state(false);
 	let pauseFor = $state<PauseFor>('hour');
@@ -246,7 +246,7 @@
 	const resume = () =>
 		act(async () => {
 			await api.resumeListening();
-			return 'Listening starts again within a few seconds.';
+			return 'Listening will start again in a few seconds.';
 		});
 	// Asked about first, like pausing (pressed to see what it does, it leaves the Live
 	// page waiting). What it says afterwards is what to expect, and where.
@@ -255,7 +255,7 @@
 		act(async () => {
 			await api.restartListening();
 			restartOpen = false;
-			return 'Every microphone and stream is starting again. It takes a few seconds, and the Live page picks up by itself.';
+			return 'Every microphone and stream is restarting. This takes a few seconds.';
 		});
 
 	// -- putting right what the check-up found ------------------------------------------------------------
@@ -293,19 +293,19 @@
 		restart: {
 			title: 'Restart Wrennie?',
 			action: 'Restart Wrennie',
-			what: 'The app and the listening stop for about half a minute, then carry on. Nothing is lost.',
-			said: 'Wrennie is restarting. This page comes back by itself in about half a minute.'
+			what: 'Wrennie will stop for about half a minute and then start again. You won’t lose anything.',
+			said: 'Wrennie is restarting. This page will come back in about half a minute.'
 		},
 		reboot: {
 			title: 'Restart the computer?',
 			action: 'Restart it',
-			what: 'The station is away for a minute or two while its computer starts again, then carries on listening by itself.',
-			said: 'The computer is restarting. Wrennie comes back by itself in a minute or two.'
+			what: 'The station will be offline for a minute or two. It starts listening again automatically.',
+			said: 'The computer is restarting. Wrennie will be back in a minute or two.'
 		},
 		shutdown: {
 			title: 'Shut the computer down?',
 			action: 'Shut down',
-			what: 'The station stops listening until someone turns its computer on again. A Raspberry Pi is turned on by unplugging it and plugging it back in: wait for its green light to stop blinking before you unplug it.',
+			what: 'The station won’t listen again until someone turns the computer back on. To turn on a Raspberry Pi, unplug it and plug it back in. Wait for the green light to stop blinking before you unplug it.',
 			said: 'The computer is shutting down. Give it a minute before unplugging it.',
 			danger: true
 		}
@@ -357,7 +357,7 @@
 		updateNote = null;
 		try {
 			station.software = await api.requestUpdate();
-			updateNote = 'Asked. The station fetches the new version, checks it, and restarts itself in a minute or two.';
+			updateNote = 'The update is starting. The station will download and check the new version, then restart in a minute or two.';
 		} catch (e) {
 			updateNote = e instanceof Error ? e.message : String(e);
 		}
@@ -383,15 +383,20 @@
 		let line: string;
 		if (latest.available) {
 			line = `Wrennie ${latest.version} is out.`;
-			if (!s.installed) line += ' This station wasn’t set up by Wrennie’s installer, so update it the way it was installed.';
-			else if (s.automatic) line += ' The station installs it by itself tonight.';
+			if (!s.installed) line += ' This station wasn’t set up with Wrennie’s installer, so you’ll need to update it the way you installed it.';
+			else if (s.automatic && !s.failed_here) line += ' The station will install it tonight.';
 		} else if (latest.error && latest.checked_utc_ms)
-			line = `It couldn’t look for a newer version ${whenWord(latest.checked_utc_ms)}: ${latest.error} It looks again tonight.`;
-		else if (latest.none_out && latest.checked_utc_ms) line = `Nothing newer is out: no release has been published yet (checked ${whenWord(latest.checked_utc_ms)}).`;
+			line = `The station couldn’t check for updates ${whenWord(latest.checked_utc_ms)}. ${latest.error} It will try again tonight.`;
+		else if (latest.none_out && latest.checked_utc_ms) line = `No updates yet. No release has been published (checked ${whenWord(latest.checked_utc_ms)}).`;
 		else if (latest.checked_utc_ms) line = `This is the newest version (checked ${whenWord(latest.checked_utc_ms)}).`;
-		else line = s.check ? 'It looks for a newer version every night.' : 'It isn’t looking for newer versions.';
-		if (s.status?.state === 'rolled back') line += ` The last update, to ${s.status.version}, didn’t start well, so the station went back.`;
+		else line = s.check ? 'The station checks for updates every night.' : 'The station isn’t checking for updates.';
+		if (s.status?.state === 'rolled back')
+			line +=
+				` The last update, to ${s.status.version}, ${s.status.why === 'sound' ? 'didn’t get any sound from your microphone or camera' : 'didn’t start properly'}, so the station went back to the old version.` +
+				(s.status.old_too ? ' That one didn’t get any sound either, so the update isn’t the cause.' : '');
 		else if (s.status?.state === 'failed') line += ` The last update didn’t happen: ${s.status.error ?? 'no reason given'}`;
+		if (latest.available && s.installed && s.automatic && s.failed_here)
+			line += ` The station won’t install ${latest.version} again by itself, but you can try it again with the button below.`;
 		return line;
 	});
 
@@ -404,16 +409,16 @@
 	}
 
 	function powerWord(p: NonNullable<SystemInfo['power']>): string {
-		if (p.now.includes('under_voltage')) return 'The supply is sagging';
+		if (p.now.includes('under_voltage')) return 'Not enough power';
 		if (p.now.length) return 'Slowed down right now';
-		if (p.since_start.includes('under_voltage')) return 'The supply sagged earlier';
+		if (p.since_start.includes('under_voltage')) return 'Low power earlier';
 		return p.since_start.length ? 'Slowed down earlier' : 'Steady';
 	}
 
 	/** When Insights were last worked out in the background, and whether that went well. */
 	function insightsLine(h: Health): string {
 		const job = h.jobs.items.find((j) => j.name === 'snapshot');
-		if (!job?.last_run_utc_ms) return h.jobs.running ? 'Working them out for the first time' : 'Worked out when you open them';
+		if (!job?.last_run_utc_ms) return h.jobs.running ? 'Calculating for the first time' : 'Calculated when you open Insights';
 		const when = `Updated ${ago(Math.max(0, Math.round((now - job.last_run_utc_ms) / 1000)))}`;
 		if (job.last_status === 'failed') return `${when}; the last try failed`;
 		return h.jobs.running ? when : `${when}; background work is paused`;
@@ -463,7 +468,7 @@
 		const about = found.filter(ABOUT[part.key]);
 		if (!about.length) return part;
 		const worst: Tone = about.some((i) => i.state === 'problem') ? 'problem' : 'look';
-		if (part.tone === 'ok') return { ...part, tone: worst, state: worst === 'problem' ? 'Needs seeing to' : 'Worth a look', note: about.map((i) => i.title).join(', ') };
+		if (part.tone === 'ok') return { ...part, tone: worst, state: worst === 'problem' ? 'Needs attention' : 'Worth a look', note: about.map((i) => i.title).join(', ') };
 		return WORST[worst] < WORST[part.tone] ? { ...part, tone: worst } : part;
 	}
 
@@ -485,7 +490,7 @@
 						// The engine's last report says nothing about now once it has stopped reporting.
 						v: !running
 							? h.status === 'degraded'
-								? 'Unknown while the engine isn’t reporting'
+								? 'Unknown right now'
 								: 'Not listening'
 							: mic.state === 'running'
 								? 'Capturing'
@@ -571,19 +576,19 @@
 			icon: 'sparkle',
 			title: 'BirdNET',
 			state: h.status === 'waiting' ? 'Not ready yet' : s.detection.model === 'fake' ? 'Demo model' : model,
-			note: h.status === 'waiting' ? 'Listening starts once it is' : engine?.inference_ms ? `${engine.inference_ms} ms to score 3 seconds of sound` : 'Scores every 3 seconds of sound',
+			note: h.status === 'waiting' ? 'Listening starts when it’s ready' : engine?.inference_ms ? `${engine.inference_ms} ms to score 3 seconds of sound` : 'Scores every 3 seconds of sound',
 			tone: h.status === 'waiting' ? 'problem' : 'ok',
 			facts: [
 				{ k: 'Model', v: model },
 				// (Nobody should take the light build for the full one: what it is, and where the choice is.)
-				...(model.endsWith('light build')
-					? [{ k: 'Light build', v: 'Smaller and quicker than the full one, and a little less sure of what it hears. The choice is in Settings → Advanced' }]
+				...(model.endsWith('light version')
+					? [{ k: 'Light version', v: 'Smaller and faster than the full version, but a little less certain. You can change it in Settings → Advanced' }]
 					: []),
 				...speed,
-				{ k: 'Minimum confidence', v: fixed(s.detection.min_conf, 2) },
-				{ k: 'Unlikely birds', v: s.detection.aside_under > 0 ? 'Set aside: not counted' : 'Counted like any other' },
+				{ k: 'Minimum score', v: fixed(s.detection.min_conf, 2) },
+				{ k: 'Unlikely birds', v: s.detection.aside_under > 0 ? 'Set aside, not counted' : 'Counted like any other' },
 				...(only || never ? [{ k: 'Which birds', v: only ? `Listening only for ${plural(only, 'bird')}` : `${plural(never, 'bird')} never listened for` }] : []),
-				{ k: 'Listening overlap', v: `A fresh look every ${s.detection.hop_seconds} s` }
+				{ k: 'Checks for birds', v: `Every ${s.detection.hop_seconds} s` }
 			],
 			more: h.status === 'waiting' ? { href: '/station/settings/advanced#files-title', label: 'The BirdNET model' } : { href: '/station/settings/detection', label: 'Detection settings' }
 		});
@@ -610,7 +615,7 @@
 					: { k: 'Recordings', v: 'None kept yet' },
 				{
 					k: 'New recordings',
-					v: !keeping ? `Not kept until ${bytes(h.disk.min_free_bytes)} is free; detections carry on` : low ? 'Kept; old ones are being thinned to make room' : 'Kept'
+					v: !keeping ? `Not saved until ${bytes(h.disk.min_free_bytes)} is free. Detections continue` : low ? 'Saved. Old ones are being removed to make space' : 'Kept'
 				},
 				{ k: 'Recordings saved as', v: s.storage.clip_codec === 'opus' ? 'Opus (small, high quality)' : s.storage.clip_codec.toUpperCase() },
 				{ k: 'Database', v: `${number(h.database.events)} detections · ${bytes(h.database.size_bytes)}` }
@@ -634,7 +639,7 @@
 			if (heat) facts.push({ k: 'Temperature', v: heat });
 			if (c.power) facts.push({ k: 'Power', v: powerWord(c.power) });
 			if (up) facts.push({ k: 'Running for', v: up });
-			if (c.clock.synced !== null) facts.push({ k: 'Clock', v: c.clock.synced ? 'Kept right over the network' : 'Not kept right over the network' });
+			if (c.clock.synced !== null) facts.push({ k: 'Clock', v: c.clock.synced ? 'Set automatically' : 'Not set automatically' });
 			facts.push({ k: 'Name on the network', v: c.hostname });
 			if (c.addresses.length) facts.push({ k: c.addresses.length === 1 ? 'Address' : 'Addresses', v: c.addresses.map((a) => a.address).join(' · ') });
 			out.push({
@@ -642,7 +647,7 @@
 				id: 'system',
 				icon: 'cpu',
 				title: 'The computer',
-				state: sagging ? 'Power sagging' : hot ? 'Running hot' : warm ? 'Warm' : 'Running well',
+				state: sagging ? 'Low power' : hot ? 'Running hot' : warm ? 'Warm' : 'Running well',
 				note: [heat, up ? `up ${up}` : null].filter(Boolean).join(' · ').replace(/^u/, 'U') || c.machine || c.os,
 				tone: sagging || hot ? 'problem' : warm ? 'look' : 'ok',
 				facts
@@ -713,7 +718,7 @@
 	const privacy = $derived.by((): Fact[] => {
 		if (!settings) return [];
 		return [
-			{ k: 'Voices', v: settings.detection.privacy_threshold > 0 ? 'Recordings with speech are never kept' : 'Speech filter off' },
+			{ k: 'Voices', v: settings.detection.privacy_threshold > 0 ? 'Left out of recordings when it hears them' : 'Speech filter off' },
 			{ k: 'Live listening', v: settings.live_audio ? 'On, for people signed in and links that allow it' : 'Off' },
 			{ k: 'Sign-in', v: access ? `${plural(access.people, 'person', 'people')} can sign in` : 'Everyone signs in; visitors need a link' },
 			...(access ? [{ k: 'Share links', v: access.links ? `${number(access.links)} working` : 'None' }] : []),
@@ -727,7 +732,7 @@
 <header class="page-top">
 	<div>
 		<h1 class="page-title">{station.info?.name || 'Station'}</h1>
-		<p class="lede">How the station is doing, with its tools and every setting.</p>
+		<p class="lede">See how the station is doing, and find its tools and settings.</p>
 	</div>
 	{#if admin}
 		<div class="page-tools" role="group" aria-label="Station tools">
@@ -767,7 +772,7 @@
 				{#if toolNote}
 					<p class="tool-note" role="status">{toolNote}</p>
 				{:else if pause?.by === 'pause' && health.status !== 'paused'}
-					<p class="tool-note" role="status">Listening is paused {untilText(pause.until_utc_ms)}, and stays so when the station starts.</p>
+					<p class="tool-note" role="status">Listening is paused {untilText(pause.until_utc_ms)}, even if the station restarts.</p>
 				{/if}
 				{#if lead && said[lead.key]}<p class="tool-note" class:failed={!said[lead.key].ok} role="status">{said[lead.key].text}</p>{/if}
 			</div>
@@ -833,7 +838,7 @@
 		<div class="notice" role="status">
 			<span class="notice-text">
 				<strong>Wrennie {station.newer} is out.</strong>
-				This station runs {software.version}{software.installed && software.automatic ? ', and installs the new one by itself tonight' : ''}.
+				This station runs {software.version}{software.installed && software.automatic && !software.failed_here ? ', and will install the new one tonight' : ''}.
 			</span>
 			<span class="notice-actions">
 				{#if software.latest.url}
@@ -841,7 +846,7 @@
 				{/if}
 				{#if software.installed}
 					<button class="btn btn-ink sm" type="button" onclick={update} disabled={software.requested}>
-						{software.requested ? 'Update asked for' : 'Update now'}
+						{software.requested ? 'Update requested' : 'Update now'}
 					</button>
 				{/if}
 				<button class="btn btn-quiet sm" type="button" onclick={() => station.newer && station.putAside(station.newer)}>Not now</button>
@@ -884,7 +889,7 @@
 				<div class="row-actions">
 					{#if software?.installed && software.latest.available}
 						<button class="btn btn-ink" type="button" onclick={update} disabled={software.requested}>
-							<Icon name="refresh" size={16} />{software.requested ? 'Update asked for' : `Update to ${software.latest.version}`}
+							<Icon name="refresh" size={16} />{software.requested ? 'Update requested' : `Update to ${software.latest.version}`}
 						</button>
 					{:else}
 						<button class="btn btn-line" type="button" onclick={checkNow} disabled={checking || !software}>
@@ -913,10 +918,10 @@
 					<button class="btn btn-line sm" type="button" onclick={copyVersions}>
 						<Icon name={copied === 'done' ? 'check' : 'share'} size={14} />{copied === 'done' ? 'Copied' : 'Copy version info'}
 					</button>
-					<span class="small-note">The versions of everything, to paste when asking for help.</span>
+					<span class="small-note">Copies the version numbers, so you can paste them when you ask for help.</span>
 					{#if copied === 'by-hand'}
 						<label class="by-hand">
-							<span class="small-note">This browser wouldn’t copy it. Select it here:</span>
+							<span class="small-note">Your browser didn’t allow copying. Select the text here instead:</span>
 							<textarea class="code" readonly rows="6" value={system.versions} onfocus={(e) => e.currentTarget.select()}></textarea>
 						</label>
 					{/if}
@@ -943,7 +948,7 @@
 				<section class="card block" aria-labelledby="power">
 					<h2 class="section-title" id="power">Restart or shut down</h2>
 					{#if helper}
-						<p class="say-line">Restarting Wrennie is quick and loses nothing. Shut the computer down before unplugging it, to keep its memory card safe.</p>
+						<p class="say-line">Restarting Wrennie is quick, and you won’t lose anything. Always shut the computer down before you unplug it, to protect its memory card.</p>
 						<div class="row-actions">
 							<button class="btn btn-line" type="button" onclick={() => askPower('restart')}><Icon name="refresh" size={16} />Restart Wrennie</button>
 							<button class="btn btn-line" type="button" onclick={() => askPower('reboot')}>Restart the computer</button>
@@ -951,7 +956,7 @@
 						</div>
 					{:else if system}
 						<p class="say-line">
-							This station wasn’t set up by Wrennie’s installer, so it can’t restart itself or its computer from here. Restart Wrennie the way you
+							This station wasn’t set up with Wrennie’s installer, so you can’t restart it from here. Restart Wrennie the way you
 							started it.
 						</p>
 					{/if}
@@ -972,7 +977,7 @@
 				<div class="kv ways">
 					<div>
 						<span class="icon-tile" aria-hidden="true"><Icon name="screen" size={20} /></span>
-						<span class="way"><strong>Put it on a screen</strong><span>A calm full-screen view for a television or a spare tablet.</span></span>
+						<span class="way"><strong>Put it on a screen</strong><span>A simple full-screen view for a TV or a spare tablet.</span></span>
 						<a class="btn btn-line sm" href="/display">Open display</a>
 					</div>
 					<!-- (Only while the old app runs beside this one. Once the station has moved, the old app
@@ -980,7 +985,7 @@
 					{#if settings.classic_url && !auth.me?.moved}
 						<div>
 							<span class="icon-tile" aria-hidden="true"><Icon name="external" size={20} /></span>
-							<span class="way"><strong>{old} (classic)</strong><span>The old app, still running beside this one.</span></span>
+							<span class="way"><strong>{old} (classic)</strong><span>The old app, still running alongside this one.</span></span>
 							<a class="btn btn-line sm" href={settings.classic_url} target="_blank" rel="noopener">Open it</a>
 						</div>
 					{/if}
@@ -1015,13 +1020,13 @@
 				bird is the opening of its Wikipedia article, under
 				<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>, with a link to the article beside it.
 			</li>
-			<li>Type: Instrument Sans, Newsreader and DM Mono, under the SIL Open Font License. Wrennie also stands on open-source software, each piece under its own license.</li>
+			<li>Type: Instrument Sans, Newsreader and DM Mono, under the SIL Open Font License. Wrennie is also built with open-source software, each under its own license.</li>
 		</ul>
 	</section>
 {/if}
 
 <ConfirmDialog bind:open={pauseOpen} title="Pause listening?" action="Pause listening" {busy} onconfirm={pauseListening}>
-	<p>While it’s paused the station records and counts nothing. Everything it has heard stays, and the app carries on.</p>
+	<p>While listening is paused, nothing is recorded or counted. Your earlier detections stay, and you can still use the app.</p>
 	<div class="choice" role="radiogroup" aria-label="How long to pause for">
 		{#each PAUSES as p (p.value)}
 			<label class:on={pauseFor === p.value}>
@@ -1034,10 +1039,9 @@
 
 <ConfirmDialog bind:open={restartOpen} title="Restart listening?" action="Restart listening" {busy} onconfirm={restartListening}>
 	<p>
-		Every microphone and stream is stopped and started again. The station hears nothing for a few seconds, then carries on by itself. Nothing it has
-		heard is lost, and the app stays as it is.
+		This stops every microphone and stream and starts them again. The station misses a few seconds of sound, but you won’t lose any detections.
 	</p>
-	<p>It’s for when the sound has gone wrong: a microphone that was unplugged and put back, or a stream that stopped.</p>
+	<p>Try this if there’s a problem with the sound, such as a microphone that was unplugged or a stream that stopped.</p>
 </ConfirmDialog>
 
 <ConfirmDialog bind:open={powerOpen} title={POWER[powerAsk].title} action={POWER[powerAsk].action} danger={POWER[powerAsk].danger} {busy} onconfirm={power}>

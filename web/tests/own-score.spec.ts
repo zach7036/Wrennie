@@ -62,15 +62,15 @@ test('a bird’s own score can hold for what was heard before, and be taken back
 
 	// A score of its own: from now on, and what was heard before is said, with a way to leave it out.
 	await box.getByLabel('Counts from a score of').selectOption('0.8');
-	await expect(box.locator('.saved')).toContainText('Counted from 0.80 from now on: anything under it isn’t recorded.');
+	await expect(box.locator('.saved')).toContainText('This bird now needs a score of 0.80 to count. Lower scores won’t be recorded.');
 	const { under } = (await get(page, at)).own_score;
-	await expect(earlier).toContainText(`${number.format(under)} earlier detections scored under 0.80 and still count.`);
+	await expect(earlier).toContainText(`${number.format(under)} earlier detections scored below 0.80 and still count.`);
 	expect((await get(page, at)).stats.events).toBe(before.events);
 
 	// Asked for: they stop counting, and nothing is deleted.
 	await earlier.getByRole('button', { name: 'Don’t count them' }).click();
 	await expect(box.locator('.saved')).toContainText(`${number.format(under)} detections don’t count any more. Nothing was deleted.`);
-	await expect(earlier).toContainText(`${number.format(under)} earlier detections under 0.80 aren’t counted.`);
+	await expect(earlier).toContainText(`${number.format(under)} earlier detections below 0.80 aren’t counted.`);
 	await expect(box.locator('.standing')).toContainText(`${number.format(before.events - under)} detection`);
 	const held = (await get(page, at)).stats;
 	expect([held.events, held.detections, held.recordings]).toEqual([before.events - under, before.detections, before.recordings]);
@@ -82,7 +82,7 @@ test('a bird’s own score can hold for what was heard before, and be taken back
 	expect(one, 'a detection that was held back').toBeTruthy();
 	await page.goto(`/detections/${one.id}`);
 	await settled(page);
-	await expect(page.locator('main')).toContainText('It scored under this bird’s own score to count from');
+	await expect(page.locator('main')).toContainText('It scored below the minimum set for this bird');
 
 	// Taken back, every one of them counts again.
 	await page.goto(`/birds/${bird!.species_id}`);
@@ -95,7 +95,7 @@ test('a bird’s own score can hold for what was heard before, and be taken back
 	await earlier.getByRole('button', { name: 'Don’t count them' }).click();
 	await expect(earlier).toContainText('aren’t counted');
 	await box.getByLabel('Counts from a score of').selectOption('');
-	await expect(box.locator('.saved')).toContainText(`Back to the station’s score. ${number.format(under)} detections of it count again.`);
+	await expect(box.locator('.saved')).toContainText(`Now using the station’s score. ${number.format(under)} detections count again.`);
 	await expect(earlier).toHaveCount(0);
 	expect((await get(page, at)).stats).toEqual(before);
 });

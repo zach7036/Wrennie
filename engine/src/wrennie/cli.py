@@ -620,7 +620,8 @@ def cmd_backup(args: argparse.Namespace) -> int:
     if args.action == "list":
         for item in backup.listing(data):
             when = dt.datetime.fromtimestamp(item["created_utc_ms"] / 1000).strftime("%Y-%m-%d %H:%M")
-            print(f"  {when}  {item['reason']:<9} {item['bytes'] / 1e6:8.1f} MB  {item['name']}")
+            has = "  (contains passwords)" if backup.has_passwords(data.backups / item["name"]) else ""
+            print(f"  {when}  {item['reason']:<9} {item['bytes'] / 1e6:8.1f} MB  {item['name']}{has}")
         return 0
     if args.action == "restore":
         if not args.file:
@@ -671,6 +672,8 @@ def _restore_everything(data: DataDir, path: Path, yes: bool) -> int:
                 f"This puts back {held.get('station')!r} as it was at {held.get('created')} (UTC), "
                 f"with its {held.get('recordings', 0):,} recordings."
             )
+            for line in fullbackup.shortfall(held):
+                print(line)
             if (
                 input("Replace the station's database, settings and recordings with it? [y/N] ")
                 .strip()

@@ -13,9 +13,9 @@ export function aBird(name: string): string {
 }
 
 /** Under every "Do you hear a …?": a recording often has more than one bird in it. */
-export const STILL_YES = 'Other birds or noises in it too? Still yes.';
+export const STILL_YES = 'Answer yes even if you also hear other birds or noises.';
 /** After a recording was moved to a bird whose own detection is of the same moment. */
-export const COUNTS_ONCE = 'That bird has its own detection at that moment, so it counts once.';
+export const COUNTS_ONCE = 'That bird already has a detection at the same moment, so it’s only counted once.';
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

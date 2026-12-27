@@ -173,7 +173,7 @@ def test_the_job_works_through_the_birds_heard_and_keeps_what_it_has_when_offlin
     later = NOW + about.REFRESH_MS + 1
     wiki.offline = True
     said = about.run(station, opener=wiki, now_ms=lambda: later, pause_s=0)
-    assert said == "Wikipedia couldn’t be reached for the birds’ descriptions; trying again later"
+    assert said == "Couldn’t reach Wikipedia for the birds’ descriptions. Trying again later"
     assert con.execute("SELECT count(*) FROM about WHERE status = 'ok'").fetchone()[0] == have
     assert (
         con.execute(

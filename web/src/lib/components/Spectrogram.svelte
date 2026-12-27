@@ -428,7 +428,7 @@
 			<div class="placeholder note">{problem ?? 'No recording was kept for this one'}</div>
 		{:else if phase === 'error'}
 			<div class="placeholder note">
-				{problem ?? 'This recording could not be loaded'}
+				{problem ?? 'This recording couldn’t be loaded'}
 				{#if controls && !plain && !problem}<button class="btn btn-line sm" type="button" onclick={toggle}>Try again</button>{/if}
 			</div>
 		{/if}
@@ -508,7 +508,7 @@
 				</select>
 			</label>
 			<p class="hint">
-				These are yours, for every recording you play. They change what you hear, not what the station keeps.
+				These settings are only for you and apply to every recording you play. They don’t change the recordings themselves.
 				{#if player.active}<button class="link" type="button" onclick={() => player.reset()}>Back to plain</button>{/if}
 			</p>
 			{#if about.length}<p class="about"><span class="overline">This recording</span>{about.join(' · ')}</p>{/if}

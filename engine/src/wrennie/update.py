@@ -10,10 +10,13 @@ manifest of their SHA-256s) signed with the project's SSH key. An update:
 3. backs the station up (reason "update");
 4. points ``/opt/wrennie/current`` at the new release, has it write its own systemd units (they
    come with the code: ``wrennie/units``), and restarts Wrennie (which migrates the database on start);
-5. waits up to three minutes for the new version to answer as healthy (and, on a station that was
-   listening before, to be listening again);
+5. waits up to three minutes for the new version to answer as healthy: on a station that was
+   listening before, to be listening again; and where a microphone or camera was giving sound just
+   before, to get sound from one again (any sound: it needn't be a bird);
 6. if it doesn't, points ``current`` back, restores the backup made in step 3 (a migration may
-   have changed the database) and restarts the old version.
+   have changed the database) and restarts the old version. When what was missing was sound, it then
+   waits for the old version to get some. If that doesn't either, the microphone was unplugged
+   meanwhile, say, and the update isn't to blame: it may be tried again.
 
 It runs as root from ``wrennie-update.service``, started when the app writes an update request (so
 the web app never needs sudo), or by hand: ``sudo /opt/wrennie/current/venv/bin/python -m
@@ -49,6 +52,7 @@ VERSION = re.compile(r"latest|\d{1,5}\.\d{1,5}\.\d{1,5}")
 HEALTH_WAIT_S = 180  # (BirdNET's model alone takes a slow memory card a good part of a minute to read)
 UP = ("ok", "paused", "waiting", "idle")  # what /health says of a station that came up well
 AT_WORK = ("ok", "paused")  # and of one that listens, or holds off because it was told to
+SOUND_MS = 60_000  # a microphone that works gave sound this recently (it does so all the time)
 KEEP_RELEASES = 2
 REMOVER = "uninstall.sh"  # the remover a release carries, kept beside the releases (deploy/uninstall.sh)
 
@@ -135,7 +139,7 @@ def verify_signature(bundle: Path, signature: Path, allowed_signers: Path, syste
             text=True,
         )
     if done.returncode != 0:
-        raise UpdateError("The release's signature doesn't check out; it wasn't installed.")
+        raise UpdateError("The release's signature isn't valid, so it wasn't installed.")
 
 
 def unpack(bundle: Path, into: Path) -> dict:
@@ -276,27 +280,39 @@ def bring_files(layout: Layout, system: System, previous: Path, target: Path) ->
         shutil.rmtree(target, ignore_errors=True)
         why = (done.stderr or done.stdout or "").strip()[-200:]
         raise UpdateError(
-            "This version needs newer files from BirdNET's makers, and they couldn't be downloaded, so "
-            f"nothing changed and the station listens as before: {why}"
+            "This version needs newer files from BirdNET's makers, and they couldn't be downloaded. "
+            f"Nothing changed, and the station is still listening: {why}"
         )
 
 
-def wait_healthy(layout: Layout, system: System, version: str, *, at_work: bool = False) -> bool:
-    """Whether the new version comes up well: up and answering, whether it listens, is paused, waits
-    for BirdNET or never listened; or (``at_work``: it was listening before) listening or paused."""
+def wait_healthy(
+    layout: Layout, system: System, version: str, *, at_work: bool = False, heard_after: int | None = None
+) -> str:
+    """How a version comes up: "well", "silent" or "down". Well is up and answering, whether it
+    listens, is paused, waits for BirdNET or never listened; or (``at_work``: it was listening before)
+    listening or paused. With ``heard_after`` it must also have had sound since that moment (or be
+    paused): one that is up, but gets none, is silent."""
     well = AT_WORK if at_work else UP
+    came = "down"
     deadline = time.monotonic() + HEALTH_WAIT_S
     while True:
         body = system.health(layout.port)
         if body and body.get("version") == version and body.get("status") in well:
-            return True
+            # (A version from before 1.0.0 doesn't say when it last had sound, so it isn't asked for it.)
+            if heard_after is None or "heard_utc_ms" not in body or (body["heard_utc_ms"] or 0) > heard_after:
+                return "well"
+            came = "silent"
         if time.monotonic() >= deadline:
-            return False
+            return came
         system.sleep(3)
 
 
+def _now_ms() -> int:
+    return round(time.time() * 1000)
+
+
 def _status(layout: Layout, **fields) -> None:
-    asroot.leave_word(layout.status_file, {"at_utc_ms": round(time.time() * 1000), **fields})
+    asroot.leave_word(layout.status_file, {"at_utc_ms": _now_ms(), **fields})
 
 
 def apply(bundle: Path, signature: Path | None, *, layout: Layout | None = None, system: System | None = None,
@@ -319,10 +335,13 @@ def apply(bundle: Path, signature: Path | None, *, layout: Layout | None = None,
         _status(layout, state="installing", version=version)
         target = install_release(Path(work), manifest, layout, system, python)
     backup = None
-    at_work = False
+    at_work = hearing = False
     if previous is not None:
         bring_files(layout, system, previous, target)
-        at_work = (system.health(layout.port) or {}).get("status") in AT_WORK
+        was = system.health(layout.port) or {}
+        at_work = was.get("status") in AT_WORK
+        # (Not of one that is paused: nobody knows whether its microphone works.)
+        hearing = was.get("status") == "ok" and _now_ms() - (was.get("heard_utc_ms") or 0) < SOUND_MS
         done = system.run(
             _as_station(layout, str(previous / "venv" / "bin" / "wrennie"), "backup", "--reason", "update",
                         "--secrets", "--data", str(layout.data)),
@@ -331,13 +350,15 @@ def apply(bundle: Path, signature: Path | None, *, layout: Layout | None = None,
         if done.returncode != 0:
             shutil.rmtree(target, ignore_errors=True)
             raise UpdateError(
-                f"The backup before updating failed, so nothing changed: {done.stderr.strip()[-200:]}"
+                f"The backup before the update failed, so nothing changed: {done.stderr.strip()[-200:]}"
             )
         backup = done.stdout.strip().split("Backed up to ", 1)[-1].split(" (", 1)[0]
     point_current(layout, target)
     refresh_units(target, system)
     system.run(["systemctl", "restart", layout.service], capture_output=True)
-    if wait_healthy(layout, system, version, at_work=at_work):
+    since = _now_ms() if hearing else None  # (whatever the old version still heard was before this)
+    came = wait_healthy(layout, system, version, at_work=at_work, heard_after=since)
+    if came == "well":
         _keep_remover(layout, target)
         _prune(layout)
         _status(layout, state="done", version=version)
@@ -345,7 +366,7 @@ def apply(bundle: Path, signature: Path | None, *, layout: Layout | None = None,
     # Undo: the old version, and the database as it was before (a migration may have run).
     if previous is None:
         _status(layout, state="failed", version=version)
-        raise UpdateError(f"Wrennie {version} didn't start healthy.")
+        raise UpdateError(f"Wrennie {version} didn't start properly.")
     system.run(["systemctl", "stop", layout.service], capture_output=True)
     point_current(layout, previous)
     restored = True
@@ -358,15 +379,26 @@ def apply(bundle: Path, signature: Path | None, *, layout: Layout | None = None,
         restored = done.returncode == 0
     refresh_units(previous, system)
     system.run(["systemctl", "start", layout.service], capture_output=True)
+    since = _now_ms()
     shutil.rmtree(target, ignore_errors=True)
+    said = {"version": version, "back_to": before}
+    what = "didn't start properly"
+    if came == "silent":
+        said["why"], what = "sound", "didn't get any sound from the microphone or camera"
     if not restored:  # the old version runs, but on the database as the new one left it
-        _status(layout, state="rolled back", version=version, back_to=before, restored=False, backup=backup)
+        said |= {"restored": False, "backup": backup}
+    _status(layout, state="rolled back", **said)
+    also = ""
+    if came == "silent" and wait_healthy(layout, system, before, at_work=True, heard_after=since) == "silent":
+        # The old version gets no sound either, so it wasn't the update: it may be tried again.
+        _status(layout, state="rolled back", **said, old_too=True)
+        also = f" {before} doesn't get any either, so the update isn't the cause."
+    if not restored:
         raise RolledBack(
-            f"Wrennie {version} didn't start healthy, so the station went back to {before}, but its "
-            f"database couldn't be put back as it was: restore {backup} by hand (wrennie backup restore)."
+            f"Wrennie {version} {what}, so the station went back to {before}, but its "
+            f"database couldn't be put back as it was: restore {backup} by hand (wrennie backup restore).{also}"
         )
-    _status(layout, state="rolled back", version=version, back_to=before)
-    raise RolledBack(f"Wrennie {version} didn't start healthy, so the station went back to {before}.")
+    raise RolledBack(f"Wrennie {version} {what}, so the station went back to {before}.{also}")
 
 
 def _prune(layout: Layout, keep: int = KEEP_RELEASES) -> None:

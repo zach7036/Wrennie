@@ -24,7 +24,7 @@
 
 	const MODES: { value: 'all' | 'listed'; title: string; text: string }[] = [
 		{ value: 'all', title: 'Every bird', text: '…except any you name below.' },
-		{ value: 'listed', title: 'Only the birds on a list', text: 'Nothing about any other bird, a new one included.' }
+		{ value: 'listed', title: 'Only the birds on a list', text: 'You won’t get alerts about any other birds, including new ones.' }
 	];
 
 	async function load() {
@@ -60,7 +60,7 @@
 				await settingsEditor.load(true);
 				if (!(await settingsEditor.save((d) => (d.alerts.birds = chosen)))) throw new ApiError(0, settingsEditor.error ?? 'That didn’t save.');
 			},
-			chosen === 'listed' ? 'From now on, alerts are only about the birds on the list.' : 'From now on, alerts are about every bird again.'
+			chosen === 'listed' ? 'You’ll only get alerts about the birds on this list.' : 'You’ll get alerts about all birds again.'
 		);
 		if (birds) mode = birds.mode; // what the station goes by, whether or not that saved
 	}
@@ -72,12 +72,12 @@
 
 	const chosen = (bird: FoundBird) =>
 		adding === 'never'
-			? act(() => api.setAlertBird(bird.sci_name, { never: true }), `No one will be told about the ${bird.common_name}.`)
+			? act(() => api.setAlertBird(bird.sci_name, { never: true }), `No more alerts about the ${bird.common_name}.`)
 			: act(() => api.setAlertBird(bird.sci_name, { listed: true }), `The ${bird.common_name} is on the list.`);
 
 	const remove = (bird: RuleBird, list: 'never' | 'listed') =>
 		list === 'never'
-			? act(() => api.setAlertBird(bird.sci_name, { never: false }), `The ${bird.common_name} is told about again, like other birds.`)
+			? act(() => api.setAlertBird(bird.sci_name, { never: false }), `Alerts about the ${bird.common_name} are back on.`)
 			: act(() => api.setAlertBird(bird.sci_name, { listed: false }), `The ${bird.common_name} is off the list.`);
 </script>
 
@@ -100,7 +100,7 @@
 						<li>
 							<BirdArt sci={bird.sci_name} size={32} radius={9} />
 							<a class="bird-name" href="/birds/{bird.species_id}">{bird.common_name}</a>
-							<button class="x" type="button" disabled={busy} onclick={() => remove(bird, key)} aria-label="Take the {bird.common_name} off “{title}”">
+							<button class="x" type="button" disabled={busy} onclick={() => remove(bird, key)} aria-label="Remove the {bird.common_name} from “{title}”">
 								<Icon name="x" size={14} />
 							</button>
 						</li>
@@ -113,19 +113,19 @@
 	{/snippet}
 
 	{#if birds.mode === 'listed'}
-		{@render list('listed', 'The birds you hear about', 'No bird is on the list yet, so no alerts about birds are sent.')}
+		{@render list('listed', 'Birds you get alerts for', 'This list is empty, so no bird alerts are being sent.')}
 	{/if}
 	<!-- With a list of birds to hear about, every other bird is quiet already: this one only shows what it still overrides. -->
 	{#if birds.mode === 'all' || birds.never.length}
-		{@render list('never', 'Never tell anyone about', 'No bird is left out.')}
+		{@render list('never', 'Never send alerts about', 'No birds on this list.')}
 	{/if}
 	{#if said}<div class="block"><p class={said.ok ? 'saved' : 'form-error'} role="status">{said.text}</p></div>{/if}
 {/if}
 
 <BirdPicker
 	bind:open={pickerOpen}
-	title={adding === 'never' ? 'Which bird should stay quiet?' : 'Which bird do you want to hear about?'}
-	lead={adding === 'never' ? 'It is still detected and counted; there are just no alerts about it.' : 'Alerts will be about this bird and the others on the list, and no other.'}
+	title={adding === 'never' ? 'Which bird should never send alerts?' : 'Which bird do you want alerts for?'}
+	lead={adding === 'never' ? 'It’s still detected and counted. You just won’t get alerts about it.' : 'You’ll only get alerts about this bird and the others on the list.'}
 	onchoose={chosen}
 />
 

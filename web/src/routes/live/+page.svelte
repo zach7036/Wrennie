@@ -315,19 +315,19 @@
 		icon?: IconName;
 	}
 	const stage = $derived.by((): Stage => {
-		const below = 'Birds still appear below as they are heard.';
+		const below = 'Birds still appear below as they’re heard.';
 		if (streamState === 'unavailable') {
 			const icon: IconName = 'mic';
 			if (info?.reason === 'off')
-				return { tone: 'off', title: 'Live listening is off', detail: `This station doesn’t share its microphone’s sound with the app. ${below}`, still: true, icon };
+				return { tone: 'off', title: 'Live listening is off', detail: `Live listening is turned off on this station. ${below}`, still: true, icon };
 			if (info?.reason === 'not_shared')
-				return { tone: 'off', title: 'Listening isn’t part of this link', detail: `Whoever shared the station kept its microphone to themselves. ${below}`, still: true, icon };
+				return { tone: 'off', title: 'Listening isn’t part of this link', detail: `This share link doesn’t include live listening. ${below}`, still: true, icon };
 			if (info?.reason === 'starting')
-				return { tone: 'wait', title: 'The microphone is starting', detail: 'The picture appears as soon as sound arrives.', still: true, icon };
+				return { tone: 'wait', title: 'The microphone is starting', detail: 'The picture will appear as soon as sound arrives.', still: true, icon };
 			return {
 				tone: 'off',
 				title: 'Live sound isn’t available here',
-				detail: 'The picture and the Listen button work when the station runs as one process (wrennie up). This page is being served on its own, so only detections appear.',
+				detail: 'The picture and the Listen button only work when Wrennie is started with wrennie up. This page is running separately, so it only shows detections.',
 				still: true,
 				icon
 			};
@@ -350,22 +350,22 @@
 					: {
 							tone: 'off',
 							title: 'Listening is paused',
-							detail: `Nothing is recorded or counted ${untilText(health.pause?.until_utc_ms ?? null)}. What was heard before is all still here.`,
+							detail: `Nothing is recorded or counted ${untilText(health.pause?.until_utc_ms ?? null)}. Earlier detections are all still here.`,
 							still: true,
 							icon: 'pause'
 						};
 			case 'degraded':
-				return { tone: 'wait', title: 'Something needs a look', detail: 'The listening engine stopped reporting. Restarting Wrennie usually helps.', still: false };
+				return { tone: 'wait', title: 'Something needs a look', detail: 'The part of Wrennie that listens has stopped responding. Restarting Wrennie usually fixes it.', still: false };
 			case 'waiting':
 				return {
 					tone: 'wait',
 					title: health.engine?.waiting === 'runtime' ? 'BirdNET can’t run here yet' : 'Waiting for BirdNET',
-					detail: `${health.engine?.message ?? 'BirdNET isn’t ready yet.'} The sound is live; birds are named once it is.`,
+					detail: `${health.engine?.message ?? 'BirdNET isn’t ready yet.'} You can hear live sound, but birds can’t be identified until it is.`,
 					still: false
 				};
 			case 'idle':
 			case 'stopped':
-				return { tone: 'off', title: 'Not listening', detail: 'The listening engine isn’t running. Start it with wrennie up (or wrennie run).', still: false };
+				return { tone: 'off', title: 'Not listening', detail: 'The part of Wrennie that listens isn’t running. Start it with wrennie up (or wrennie run).', still: false };
 		}
 		// While it plays: that it goes on playing elsewhere. Otherwise, why the newest sound has no name
 		// on it yet. One or the other, each a line long, so pressing Listen moves nothing on the page.
@@ -373,8 +373,8 @@
 		const late = !engineOn
 			? ''
 			: nameDelay === null
-				? 'A bird is named once its calls are over.'
-				: `A bird is named once its calls are over, about ${plural(Math.max(1, Math.round(nameDelay)), 'second')} after the last.`;
+				? 'Each bird is named after it stops calling.'
+				: `Each bird is named about ${plural(Math.max(1, Math.round(nameDelay)), 'second')} after it stops calling.`;
 		return { tone: 'on', title: 'Listening', detail: late, still: false };
 	});
 	const hasTape = $derived(streamState !== 'unavailable');
@@ -396,12 +396,12 @@
 	<header class="page-top">
 		<div class="top-text">
 			<h1 class="page-title">Live</h1>
-			<p class="lede">The microphone as it listens, with each bird named on the sound it made.</p>
+			<p class="lede">See the sound from your microphone as it happens, with each bird’s name on the sound it made.</p>
 		</div>
 		<!-- Ways to have the station somewhere else: quiet, beside the page's name (at its foot on a phone). -->
 		<div class="page-tools">
 			{#if auth.can('admin')}
-				<button class="btn btn-line" type="button" id="other-apps" onclick={() => (elsewhere = true)} title="An address VLC, a network speaker or Home Assistant can play the microphone from">
+				<button class="btn btn-line" type="button" id="other-apps" onclick={() => (elsewhere = true)} title="Get an address that VLC, a network speaker or Home Assistant can play">
 					<Icon name="share" size={17} />Play in other apps
 				</button>
 			{/if}
@@ -457,7 +457,7 @@
 				{/if}
 				{#if streamState === 'live'}
 					<!-- Holds the picture still, to look at a call that has just gone by; the sound and the listening carry on. -->
-					<button class="on-tape freeze" class:on={frozen} type="button" aria-pressed={frozen} onclick={toggleFrozen} title={frozen ? 'Let the picture move again' : 'Hold the picture still, to look at a call that has just gone by'}>
+					<button class="on-tape freeze" class:on={frozen} type="button" aria-pressed={frozen} onclick={toggleFrozen} title={frozen ? 'Start the picture moving again' : 'Pause the picture to look at a call that just went by'}>
 						<Icon name={frozen ? 'play' : 'pause'} size={14} />{frozen ? 'Frozen · Resume' : 'Freeze'}
 					</button>
 					<button class="on-tape full" type="button" onclick={toggleBig}>
@@ -512,7 +512,7 @@
 					{/each}
 				</ul>
 			{:else}
-				<p class="quiet">Nothing heard yet. New birds appear here the moment they’re detected.</p>
+				<p class="quiet">Nothing heard yet. New birds will show up here as soon as they’re detected.</p>
 			{/if}
 		</section>
 
@@ -577,7 +577,7 @@
 		<span class="icon-tile"><Icon name="list" size={20} /></span>
 		<span class="log-text">
 			<b>Detection log</b>
-			<span>Every detection the station kept, with its score: what counted, and why the rest didn’t.</span>
+			<span>Every detection with its score, whether it counted, and why.</span>
 		</span>
 		<Icon name="chevRight" size={18} />
 	</a>

@@ -26,23 +26,26 @@ from ..timeutil import from_utc_ms, local_to_utc_ms
 PLACEHOLDERS: tuple[tuple[str, str], ...] = (
     ("bird", "The bird’s name"),
     ("scientific", "Its scientific name"),
-    ("reason", "Why you’re hearing about it: new here, back after 12 days, first of the day…"),
-    ("headline", "The two together, as Wrennie writes them: “Fox Sparrow is new here”"),
-    ("time", "When it was heard, by the station’s clock"),
+    ("reason", "Why you’re getting this alert, like “new here” or “back after 12 days”"),
+    ("headline", "Both together, like “Fox Sparrow is new here”"),
+    ("time", "When it was heard, in the station’s time"),
     ("date", "The date, like 2026-10-01"),
     ("week", "The week of the year"),
-    ("confidence", "How sure BirdNET was, from 0 to 1, like 0.93"),
-    ("confidence_percent", "The same as a percentage, like 93"),
+    ("confidence", "BirdNET’s score from 0 to 1, like 0.93"),
+    ("confidence_percent", "The score out of 100, like 93"),
     ("station", "The station’s name"),
-    ("link", "The detection’s page, where its recording plays (needs the station’s web address)"),
-    ("listen_link", "The same as a Markdown link, [Listen](…), for apps that show those"),
-    ("photo", "A picture of the bird on Wikimedia Commons, when it has one"),
+    (
+        "link",
+        "A link to the detection’s page, where you can play the recording (needs the station’s web address)",
+    ),
+    ("listen_link", "The same link in Markdown, like [Listen](…), for apps that support it"),
+    ("photo", "A photo of the bird from Wikimedia Commons, if there is one"),
     ("latitude", "The station’s latitude, to about a kilometer"),
     ("longitude", "The station’s longitude, to about a kilometer"),
-    ("min_confidence", "The score a bird is counted from"),
+    ("min_confidence", "The minimum score a bird needs to count"),
     ("sensitivity", "BirdNET’s sensitivity, as BirdNET-Pi wrote it"),
-    ("overlap", "How much each listening window overlaps the next, in seconds"),
-    ("count", "How many birds the message is about (for several at once)"),
+    ("overlap", "How much each three-second check overlaps the next, in seconds"),
+    ("count", "How many birds the message includes"),
 )
 NAMES = frozenset(name for name, _ in PLACEHOLDERS)
 # What BirdNET-Pi called them in its title and body.txt (longest first, so $confidencepct isn't
@@ -144,7 +147,7 @@ def reason(item: dict) -> str:
         "back": f"back after {item.get('days_away')} days",
         "rare": "rare here",
         "unusual_here": "unusual for your area this week",
-        "possible": "it would be new here; listen to confirm",
+        "possible": "it would be new here. Listen to confirm",
         "first_of_day": "first of the day",
     }.get(kind, "heard again")
 
@@ -199,8 +202,8 @@ def news_message(
             body = render(templates["body"], say)
         elif item["kind"] == "possible":
             body = (
-                f"BirdNET named it at {ctx.station} at {say['time']} ({say['confidence']}). It’s less usual "
-                "here at this time of year, so it isn’t counted until you’ve listened and said it’s right."
+                f"BirdNET named it at {ctx.station} at {say['time']} ({say['confidence']}). It’s less usual here at this time of year, so it won’t count until you listen and "
+                "confirm it."
             )
         else:
             body = (

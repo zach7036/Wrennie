@@ -30,7 +30,7 @@
 			await auth.login(name.trim(), password);
 			await goto(next, { replaceState: true });
 		} catch (err) {
-			error = err instanceof ApiError ? err.message : 'The station could not be reached. Is it running?';
+			error = err instanceof ApiError ? err.message : 'The station couldn’t be reached. Is it running?';
 			password = '';
 		} finally {
 			busy = false;
@@ -47,7 +47,7 @@
 
 <AuthShell title={station ? `Sign in to ${station}.` : 'Sign in to your station.'}>
 	{#if auth.expired}
-		<p class="aside">You were signed out. Sign in again to carry on.</p>
+		<p class="aside">You were signed out. Sign in again to continue.</p>
 	{/if}
 	{#if auth.me?.demo}
 		<p class="aside">

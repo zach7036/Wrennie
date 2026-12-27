@@ -240,7 +240,7 @@
 			const set_ = new Set(ids);
 			items = items.map((r) => (set_.has(r.id) ? { ...r, clip: { ...r.clip, pinned } } : r));
 			if (all) all = { ...all, pinned: Math.max(0, all.pinned + (pinned ? 1 : -1) * ids.length) };
-			if (ids.length > 1) say(pinned ? `${plural(ids.length, 'recording')} pinned: they’re never tidied away.` : `${plural(ids.length, 'recording')} unpinned.`);
+			if (ids.length > 1) say(pinned ? `${plural(ids.length, 'recording')} pinned. Pinned recordings are never removed automatically.` : `${plural(ids.length, 'recording')} unpinned.`);
 		} catch (e) {
 			say(e instanceof ApiError ? e.message : 'That didn’t work. Try again.');
 		}
@@ -261,11 +261,11 @@
 			const gone = new Set(ids);
 			items = items.filter((r) => !gone.has(r.id));
 			selected = new Set();
-			say(`${plural(done.deleted, only ? 'recording' : 'detection')} deleted. ${done.days} days to change your mind.`, async () => {
+			say(`${plural(done.deleted, only ? 'recording' : 'detection')} deleted. You can restore ${done.deleted === 1 ? 'it' : 'them'} for ${done.days} days.`, async () => {
 				if (only) await api.restoreRecordings({ deleted_utc_ms: done.deleted_utc_ms });
 				else await api.restoreDeleted({ deleted_utc_ms: done.deleted_utc_ms });
 				await Promise.all([load(), loadBirds()]);
-				say('Put back.');
+				say('Restored.');
 			});
 			loadBirds();
 		} catch (e) {
@@ -388,8 +388,8 @@
 		</div>
 		{#if filters.answer === 'not_bird'}
 			<p class="labels-say">
-				These sound like ones marked “No bird at all”, or BirdNET heard something else in them.
-				{#if canPin}<strong>If you do hear the bird in one, open it and say yes:</strong> Wrennie learns from that too.{/if}
+				These sound like recordings marked “No bird at all”, or BirdNET heard something else in them.
+				{#if canPin}<strong>If you hear the bird in one, open it and say yes.</strong> Wrennie learns from that too.{/if}
 				{#if canDelete}<a href="/station/sound-check#learn">How the labels learn</a>{/if}
 			</p>
 		{/if}
@@ -412,7 +412,7 @@
 			<p>
 				{filtered
 					? 'No recording fits all of these. Loosen one, or show every recording.'
-					: 'The station keeps a recording of what it detects (never one with voices in it). They appear here as birds are heard.'}
+					: 'The station keeps a recording of what it detects, except while it hears someone talking. They appear here as birds are heard.'}
 			</p>
 		</section>
 	{:else}
@@ -456,7 +456,7 @@
 							<Spectrogram src={r.clip.url} height={120} axis menu info={r.clip} detection={r.id} {formats} label="{r.common_name}, {when(r)}" />
 							<div class="ways">
 								{#if canPin}
-									<button class="btn btn-line sm" type="button" onclick={() => pin([r.id], !r.clip.pinned)} aria-pressed={r.clip.pinned} title="A pinned recording is never tidied away.">
+									<button class="btn btn-line sm" type="button" onclick={() => pin([r.id], !r.clip.pinned)} aria-pressed={r.clip.pinned} title="Pinned recordings are never removed automatically.">
 										<Icon name="pin" size={15} /><span>{r.clip.pinned ? 'Unpin' : 'Pin'}<span class="visually-hidden">{' '}the {r.common_name} from {when(r)}</span></span>
 									</button>
 									<button class="btn btn-line sm" type="button" onclick={() => askBird(r)}>
@@ -481,13 +481,13 @@
 	{/if}
 {:else if view === 'birds'}
 	{#if !birds.length}
-		<section class="card empty"><h2 class="section-title">No recordings yet</h2><p>Birds appear here once the station has kept a recording of them.</p></section>
+		<section class="card empty"><h2 class="section-title">No recordings yet</h2><p>Birds will show up here once the station has recorded them.</p></section>
 	{:else}
 		<div class="order-row">
 			<select class="choice" aria-label="Order" value={birdSort} onchange={(e) => set({ order: e.currentTarget.value })}>
 				<option value="name">A to Z</option>
 				<option value="count">Most recordings first</option>
-				<option value="room">Most room taken first</option>
+				<option value="room">Most space used first</option>
 				<option value="clearest">Clearest first</option>
 				<option value="recent">Most recent first</option>
 			</select>
@@ -511,7 +511,7 @@
 {:else if error}
 	<p class="card empty">Couldn’t load the days: {error}</p>
 {:else if !days.length}
-	<section class="card empty"><h2 class="section-title">No recordings yet</h2><p>Days appear here once the station has kept a recording.</p></section>
+	<section class="card empty"><h2 class="section-title">No recordings yet</h2><p>Days will show up here once the station has made a recording.</p></section>
 {:else}
 	{#each months as m (m.month)}
 		<section class="month" aria-label={monthYear(`${m.month}-01`)}>

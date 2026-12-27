@@ -21,10 +21,10 @@ from .files import read_mono
 
 # When a capture tool is missing, what to do about it.
 MISSING_TOOL = {
-    "ffmpeg": "Streams need ffmpeg, a free audio tool this computer doesn't have yet"
-    " (on a Raspberry Pi: sudo apt install ffmpeg).",
-    "arecord": "Microphones need arecord, part of alsa-utils, which this computer doesn't have"
-    " (on a Raspberry Pi: sudo apt install alsa-utils).",
+    "ffmpeg": "Streams need ffmpeg, a free audio tool that isn't installed yet."
+    " On a Raspberry Pi, run: sudo apt install ffmpeg",
+    "arecord": "Microphones need arecord, which isn't installed yet."
+    " On a Raspberry Pi, run: sudo apt install alsa-utils",
 }
 
 

@@ -48,14 +48,14 @@
 						? 'Marked as no bird at all.'
 						: a.said === 'other_bird'
 							? 'Marked as another bird.'
-							: 'That recording is dropped.';
+							: 'That recording is ruled out.';
 		if (q) {
 			if (q.outcome === 'unsure') {
-				return { lead: 'That’s fine.', rest: q.counted ? `${name} still counts, as “Identified by BirdNET”.` : `${name} isn’t counted, and can still be confirmed later.` };
+				return { lead: 'That’s fine.', rest: q.counted ? `${name} still counts, as “Identified by BirdNET”.` : `${name} isn’t counted. You can still confirm it later.` };
 			}
 			if (q.outcome === 'next') return { lead: gone, rest: a.said === 'no' || a.said === 'not_bird' ? 'Here is the next clearest one.' : 'Here is the next clearest recording.' };
 			if (q.outcome === 'dropped') {
-				return { lead: `${name} is ${q.counted ? 'off your list' : 'set aside'} for now.`, rest: 'Wrennie asks again only if a clearly better recording comes.' };
+				return { lead: `${name} is ${q.counted ? 'off your list' : 'set aside'} for now.`, rest: 'Wrennie will only ask again if it gets a clearly better recording.' };
 			}
 			if (a.said !== 'yes') return { lead: gone, rest: `${name} stays on your list.` };
 			if (q.counted) return { lead: `${name}: confirmed by you.`, rest: '' };
@@ -70,13 +70,13 @@
 			case 'unsure':
 				return { lead: 'That’s fine.', rest: 'Nothing changes.' };
 			case 'different':
-				return { lead: gone, rest: [a.once ? COUNTS_ONCE : 'What BirdNET said is kept.', also].filter(Boolean).join(' ') };
+				return { lead: gone, rest: [a.once ? COUNTS_ONCE : 'BirdNET’s original answer is saved.', also].filter(Boolean).join(' ') };
 			case 'not_wild':
-				return { lead: gone, rest: ['It’s out of your counts, with no mark against the bird.', also].filter(Boolean).join(' ') };
+				return { lead: gone, rest: ['It’s no longer counted. This won’t affect the bird’s other detections.', also].filter(Boolean).join(' ') };
 			case 'not_bird':
-				return { lead: gone, rest: ['It’s out of your counts.', also].filter(Boolean).join(' ') };
+				return { lead: gone, rest: ['It’s no longer counted.', also].filter(Boolean).join(' ') };
 			default:
-				return { lead: counted ? 'That recording is out of your counts.' : 'That recording stays out of your counts.', rest: also };
+				return { lead: counted ? 'That recording is no longer counted.' : 'That recording still isn’t counted.', rest: also };
 		}
 	}
 
@@ -161,7 +161,7 @@
 
 	/** Whether the sound of it is learned from (the sound check's: Wrennie's own recordings only). */
 	const learns = $derived(item.learns ?? true);
-	const NOISE = $derived(`A dog, a gate, the wind${learns ? ': Wrennie learns the sound' : ''}`);
+	const NOISE = $derived(`A dog, a gate or the wind${learns ? '. Wrennie learns the sound' : ''}`);
 	const and = $derived(learns ? '. Wrennie learns the sound' : '');
 
 	// What each answer does, in a few words under it.
@@ -169,7 +169,7 @@
 		if (!question) {
 			return {
 				yes: `${counted ? 'Keeps it' : 'Counts it'}, confirmed by you${and}`,
-				no: counted ? 'Takes this recording out of your counts' : 'Keeps this recording out of your counts',
+				no: counted ? 'Removes this recording from your counts' : 'Leaves this recording out of your counts',
 				noise: NOISE,
 				unsure: 'Nothing changes'
 			};
@@ -177,7 +177,7 @@
 		const days = item.heard_days ?? 0;
 		return {
 			yes: `${item.counts ? 'Confirms it' : days > 1 ? `Adds it, with all ${plural(days, 'day')}` : 'Adds it to your list'}${and}`,
-			no: another ? 'Drops this recording and plays the next' : item.counts ? 'Drops this recording, and takes the bird off your list for now' : 'Drops this recording, and sets the bird aside for now',
+			no: another ? 'Rules out this recording and plays the next' : item.counts ? 'Rules out this recording and takes the bird off your list for now' : 'Rules out this recording and sets the bird aside for now',
 			noise: NOISE,
 			unsure: 'Nothing changes, and it won’t be asked again'
 		};
@@ -282,7 +282,7 @@
 		</div>
 	{/if}
 	<p class="wild">
-		<button class="wild-link" type="button" onclick={() => answer('no', 'not_wild')} disabled={busy} title="It leaves your counts, with no mark against the bird">
+		<button class="wild-link" type="button" onclick={() => answer('no', 'not_wild')} disabled={busy} title="It won’t be counted, and it won’t affect the bird’s other detections">
 			Not a wild bird: a recording, a pet bird or the TV
 		</button>
 	</p>
@@ -291,7 +291,7 @@
 		bind:open={picking}
 		exclude={item.sci_name}
 		title="Which bird is it?"
-		lead="The recording moves to the bird you choose. What BirdNET said is kept, and it can be undone."
+		lead="The recording will move to the bird you choose. BirdNET’s original answer is saved, so you can undo this."
 		onchoose={different}
 	/>
 </div>

@@ -350,14 +350,14 @@ def _findings(ctx: Ctx, r: dict) -> list[dict]:
     if weeks:
         latest = weeks[-1]
         lead = latest["sunrise_min"] - latest["first_song_min"]
-        body = f"This week the first bird sang around {clock(latest['first_song_min'])}"
+        body = f"This week, the first bird sang around {clock(latest['first_song_min'])}"
         if len(weeks) >= 5:
             earlier = weeks[-5]
             then = earlier["sunrise_min"] - earlier["first_song_min"]
             if abs(lead - then) >= 8:
-                body += f", {abs(lead - then)} minutes {'earlier' if lead > then else 'later'} relative to sunrise than a month ago"
+                body += f". Measured from sunrise, that’s {abs(lead - then)} minutes {'earlier' if lead > then else 'later'} than a month ago"
         if r["dawn"]:
-            body += f". {r['dawn'][0]['common_name']} usually starts"
+            body += f". {r['dawn'][0]['common_name']} usually sings first"
         out.append(
             finding(
                 "rhythm.first_song",
@@ -365,9 +365,10 @@ def _findings(ctx: Ctx, r: dict) -> list[dict]:
                 f"The chorus starts {abs(lead)} minutes {'before' if lead >= 0 else 'after'} sunrise",
                 body + ".",
                 strength="clear" if len(weeks) >= 3 else "early",
-                how="Each morning's first song, from two hours before sunrise; the median over the week, against "
-                "sunrise at your location. Night birds, and birds already calling earlier that night (often "
-                "migrants passing over), are left out, and so are mornings the station wasn't listening.",
+                how="The first song of each morning, starting two hours before sunrise, compared with "
+                "sunrise at your location. The time shown is the middle one for the week. Night birds, "
+                "birds that were already calling overnight (often migrants passing over) and mornings "
+                "the station wasn't listening are left out.",
                 score=0.35,
                 birds=[_ref(d) for d in r["dawn"][:4]],
                 link="/insights/daily-song",
@@ -391,9 +392,10 @@ def _findings(ctx: Ctx, r: dict) -> list[dict]:
                     strength="clear"
                     if len([n for n in night["nights"] if n["listening"]]) >= 14
                     else "early",
-                    how="Detections from an hour after sunset to an hour before sunrise. A big night ranks in the top "
-                    "tenth of the last 60 nights that had calls, with at least 1.5 times the calls of a typical one. "
-                    "Many are migrants calling in flight.",
+                    how="Calls are counted from an hour after sunset to an hour before sunrise. A big night "
+                    "is one of the busiest 10% of the last 60 nights that had calls, with at least 1.5 "
+                    "times as many calls as a typical one. Many come from migrating birds calling in "
+                    "flight.",
                     score=0.8,
                     spark=[n["calls"] for n in night["nights"][-21:]],
                     link="/insights/nights",
@@ -407,8 +409,4 @@ def _teaser(r: dict) -> str:
         w = r["first_song"][-1]
         lead = w["sunrise_min"] - w["first_song_min"]
         return f"The chorus starts {abs(lead)} min {'before' if lead >= 0 else 'after'} sunrise"
-    return (
-        "Needs the station's location"
-        if not r["has_location"]
-        else "Patterns appear after a week of listening"
-    )
+    return "Needs the station's location" if not r["has_location"] else "Needs a week of listening"

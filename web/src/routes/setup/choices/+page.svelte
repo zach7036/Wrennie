@@ -47,8 +47,8 @@
 	overline={moved ? 'Welcome · 2 of 2' : undefined}
 	title="Choose what’s switched on"
 	lead={moved
-		? 'The settings people turn on and off most, as they stand on your station now. Turn off anything you don’t want. Each can be changed later, in Settings.'
-		: 'The settings people turn on and off most, all in one place. Turn off anything you don’t want. Each can be changed later, in Settings.'}
+		? 'These are the settings people change most, as they are on your station now. Turn off anything you don’t want. You can change them later in Settings.'
+		: 'These are the settings people change most. Turn off anything you don’t want. You can change them later in Settings.'}
 >
 	<Choices bind:this={list} {moved} />
 	{#if settingsEditor.error}<p class="form-error" role="alert">{settingsEditor.error}</p>{/if}

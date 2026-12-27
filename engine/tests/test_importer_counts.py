@@ -124,12 +124,12 @@ def test_every_visit_birdnet_pi_counted_counts_and_the_weak_ones_are_marked(repo
     assert report.birdnet_pi_counted == report.wrennie_counts == {"events": 11, "birds": 5}
     assert report.on_birdnet_pi_word == {"events": 6, "birds": 2}
     assert report.remarks[1:3] == [
-        "What BirdNET-Pi counted counts here: 11 visits of 5 kinds of birds. What Wrennie hears from now on "
-        "counts by its own rule: heard clearly twice, or once very clearly.",
-        "2 birds were only ever heard faintly or once. They count here as on BirdNET-Pi; if you know one "
-        "isn’t around, its own page can leave it out.",
+        "Birds that BirdNET-Pi counted also count here: 11 visits of 5 kinds of birds. From now on, Wrennie "
+        "counts a bird when it’s heard clearly twice, or once very clearly.",
+        "2 birds were only ever heard faintly or once. They count here because BirdNET-Pi counted them. If you "
+        "know one isn’t around, you can leave it out on its page.",
     ]
-    assert not any("waiting for a yes" in said for said in report.remarks)
+    assert not any("waiting for your approval" in said for said in report.remarks)
     # They are the station's birds, everywhere a bird is listed.
     listing = q.species_list(repo.con, zone(TZ), NOW)
     assert sorted(i["common_name"] for i in listing["items"]) == [
@@ -209,9 +209,9 @@ def test_a_persons_word_still_wins(repo, tmp_path):
     assert standing_of(repo)[JAY[0]] == [("unconfirmed", f"{WORD},doubted")] * 3
     assert JAY[0] not in counted(repo) and again.wrennie_counts == {"events": 8, "birds": 4}
     assert again.remarks[1] == (
-        "What BirdNET-Pi counted counts here: 8 visits of 4 kinds of birds. Not counted: 3 visits of birds "
-        "you’ve said are never here. What Wrennie hears from now on counts by its own rule: heard clearly "
-        "twice, or once very clearly."
+        "Birds that BirdNET-Pi counted also count here: 8 visits of 4 kinds of birds. Not counted: 3 visits of "
+        "birds you’ve said are never here. From now on, Wrennie counts a bird when it’s heard clearly twice, or "
+        "once very clearly."
     )
     # Taken back, all of it counts again, marked as before.
     assert repo.set_verdict(jay, None, user_id=None, now_ms=NOW)["restored"] == 3
@@ -330,7 +330,7 @@ def test_history_an_earlier_version_left_waiting_is_put_right_by_bringing_it_in_
     }
     assert counted(repo) == {CARDINAL[0]: 4, OWL[0]: 1, FINCH[0]: 1}
     assert before.wrennie_counts == {"events": 6, "birds": 3} and before.on_birdnet_pi_word["events"] == 0
-    assert any("The rest are kept, waiting for a yes." in said for said in before.remarks)
+    assert any("The rest are saved and waiting for your approval." in said for said in before.remarks)
     # Two visits from a still earlier version, which kept no chunks, and which BirdNET-Pi has since
     # deleted: the cardinal heard twice (clear then), and the jay heard once.
     con = sqlite3.connect(old)
@@ -374,5 +374,5 @@ def test_the_command_line_can_judge_the_history_by_wrennie_rule_instead(data, tm
     judged = run("--rejudge")
     assert judged["wrennie_counts"] == {"events": 6, "birds": 3}
     assert judged["on_birdnet_pi_word"]["events"] == 0
-    assert any("waiting for a yes" in said for said in judged["remarks"])
+    assert any("waiting for your approval" in said for said in judged["remarks"])
     assert run()["wrennie_counts"] == {"events": 11, "birds": 5}  # and back, as it is unless asked

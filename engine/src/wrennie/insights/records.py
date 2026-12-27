@@ -243,16 +243,16 @@ def _new_birds(ctx: Ctx, r: dict) -> dict | None:
     if all(b["confirmed"] for b in birds):
         body = "You’ve confirmed it by ear." if one else "You’ve confirmed them by ear."
     elif likely.known(ctx.con):
-        body = f"{'It’s' if one else 'They’re'} likely here at this time of year, so {'it counts' if one else 'they count'} already."
+        body = f"{'It’s' if one else 'They’re'} likely here at this time of year, so {'it already counts' if one else 'they already count'}."
     else:
-        body = f"BirdNET heard {'it' if one else 'them'} clearly, so {'it counts' if one else 'they count'} already."
+        body = f"BirdNET heard {'it' if one else 'them'} clearly, so {'it already counts' if one else 'they already count'}."
     return finding(
         "records.new",
         "records",
         title,
         f"{body} That makes {plural(r['yard_list']['total'], 'bird')} on your list.",
         strength="clear" if all(b["confirmed"] for b in birds) else "early",
-        how="The first detection of each that counts (Settings, Detection says what does).",
+        how="The first time each bird was heard clearly enough to count. Settings → Detection shows what counts.",
         score=0.95,
         birds=birds,
         link="/birds?show=new",

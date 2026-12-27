@@ -212,7 +212,7 @@
 			{#if !hits.length}
 				<p class="aside alone">Nothing found for “{query.trim()}”. Try a bird’s name, a day like “yesterday” or “May 12”, or a setting.</p>
 			{:else if !asked}
-				<p class="aside">Coming from {old}? Type what it was called there, like “Apprise” or “Species Stats”.</p>
+				<p class="aside">Coming from {old}? Search for the name you knew there, like “Apprise” or “Species Stats”.</p>
 			{/if}
 		</div>
 

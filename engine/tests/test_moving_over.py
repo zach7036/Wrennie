@@ -165,7 +165,7 @@ def test_the_front_page_box_becomes_a_note_of_text_and_links():
     assert moving.note_from_html("") == ""
     # The review says when one is cut short, or loses its pictures.
     long = proposals({"custom_info.html": '<img src="feeder.jpg"><p>' + "word " * 500 + "</p>"})["note"]
-    assert "without its pictures" in long.note and "cut to the 1,000 characters" in long.note
+    assert "without its pictures" in long.note and "shortened to 1,000 characters" in long.note
 
 
 def test_each_thing_birdnet_pi_had_becomes_a_proposal():
@@ -182,7 +182,7 @@ def test_each_thing_birdnet_pi_had_becomes_a_proposal():
     assert plan["weather"].kind == "same"  # (on as a station comes, as BirdNET-Pi Enhanced kept it)
     assert (
         "sensor.garden_temperature" in plan["home_assistant"].new
-        and "token isn’t brought over" in plan["home_assistant"].note
+        and "token wasn’t brought over" in plan["home_assistant"].note
     )
     assert plan["note"].new.startswith("Welcome to **Oak Hill**")
     assert [plan[f"appearance.{k}"].new for k in ("theme", "temperature", "wind", "clock", "numbers")] == [
@@ -217,21 +217,21 @@ def test_each_thing_birdnet_pi_had_becomes_a_proposal():
         "rtsp://192.168.1.20:554/… (with a password)",
         "rtsp://192.168.1.20:554/stream1",
     )
-    assert "password isn’t brought over" in plan["stream.1"].note and plan["stream.2"].note == ""
+    assert "password wasn’t brought over" in plan["stream.1"].note and plan["stream.2"].note == ""
     # Which birds: by BirdNET's own names; what it doesn't know is left out, by name.
     assert plan["rules.never"].new == "Never listen for: American Crow"
-    assert "knows no bird by that name: Not a" in plan["rules.never"].note
-    assert plan["rules.always"].new == "Always allow, however unlikely here: Barred Owl"
+    assert "doesn’t recognize this name, so it was left out: Not a" in plan["rules.never"].note
+    assert plan["rules.always"].new == "Always allow, even if unlikely here: Barred Owl"
     assert "rules.only" not in plan  # an empty list asks for nothing
     # Recordings.
     assert plan["clip_seconds"].new == "9 seconds" and plan["max_per_bird"].new.startswith("500")
-    assert plan["when_full"].new == "Thin old recordings when less than 6.4 GB is free"
+    assert plan["when_full"].new == "Remove old recordings when less than 6.4 GB is free"
     assert plan["photos"].kind == "same"  # (photos are on as a station comes)
     # Alerts: one place, with its level, its quiet hours and its own words.
     alerts = plan["alerts"]
     assert alerts.old == "2 Apprise addresses (ntfy, tgram)" and alerts.ticked
     assert (
-        "each bird’s first of the day" in alerts.new
+        "each bird’s first visit of the day" in alerts.new
         and "weekly report" in alerts.new
         and "22:00 to 07:00" in alerts.new
     )
@@ -247,21 +247,26 @@ def test_each_thing_birdnet_pi_had_becomes_a_proposal():
         "tgram://123456:ABC-very-secret/987654",
         "ntfy://oakhill-birds",
     ]
-    assert "In your own words" in alerts.note and "quiet hours waits" in alerts.note
+    assert (
+        "your own wording" in alerts.note
+        and "Alerts during quiet hours are sent when quiet hours end" in alerts.note
+    )
     # Its links need Wrennie's address, which isn't known here (the review is said to be from nowhere).
-    assert "need Wrennie’s web address" in alerts.note and plan["web_address"].kind == "left"
+    assert "enter Wrennie’s web address" in alerts.note and plan["web_address"].kind == "left"
     assert plan["monitor"].old == "https://hc.example.org/…"  # where it is, not the key in its address
     assert (
         plan["monitor"].action[3]["config"] == {"every_minutes": 1} and "grace period" in plan["monitor"].note
     )
     assert plan["alerts.never"].action == ("prefs", "alerts", "never", ["Cyanocitta cristata"])
-    assert "no bird by that name: Some Bird Nobody Knows" in plan["alerts.never"].note
+    assert (
+        "doesn’t recognize this name, so it was left out: Some Bird Nobody Knows" in plan["alerts.never"].note
+    )
     assert plan["updates"].kind == "same"  # (on there, and on as a station comes)
     # What stays behind, and why.
     for key, why in (
         ("password", "Not brought over"),
-        ("custom_image", "file on the BirdNET-Pi"),
-        ("info_site", "eBird’s own pages aren’t linked yet"),
+        ("custom_image", "This was a photo file on the old station"),
+        ("info_site", "no links to eBird’s pages yet"),
         ("clip_codec", "Opus"),
     ):
         assert plan[key].kind == "left" and why in plan[key].new, key
@@ -306,7 +311,7 @@ def test_birdnet_pi_as_its_installer_left_it():
     assert "back_after" not in plan and "password" not in plan and "monitor" not in plan
     # Its alerts were only the weekly report, in the installer's words: Wrennie's own words, then.
     alerts = plan["alerts"]
-    assert alerts.new == "A place called “From BirdNET-Pi” that gets the weekly report"
+    assert alerts.new == "A place called “From BirdNET-Pi” with the weekly report"
     how = alerts.action[3]
     assert (how["level"], how["weekly_report"], how["config"]) == ("reports", True, {"gap_minutes": 0})
     assert "own words" not in alerts.note and "Sunday" in alerts.note
@@ -341,7 +346,7 @@ def test_values_birdnet_pi_read_its_own_way():
     assert "whole minutes" in gaps["7.5"].note
     # Left empty, BirdNET-Pi kept 1,000 recordings of each bird; 0 was no limit, as here.
     empty = plan('MAX_FILES_SPECIES=""\n')["max_per_bird"]
-    assert (empty.old, empty.new, empty.ticked) == ("Left empty", "1,000 (its best are kept)", True)
+    assert (empty.old, empty.new, empty.ticked) == ("Left empty", "1,000 (the best ones are kept)", True)
     assert "max_per_bird" not in plan('MAX_FILES_SPECIES="0"\n')
     # The disk: any share BirdNET-Pi was set to; empty was 95%.
     kept = plan("FULL_DISK=keep\nPURGE_THRESHOLD=40\n")["when_full"]
@@ -357,8 +362,8 @@ def test_values_birdnet_pi_read_its_own_way():
     assert here().settings.weather is True
     off = plan("WEATHER_ENABLED=0\n")["weather"]
     assert (off.kind, off.old, off.settings) == ("left", "Off", None)
-    assert "Wrennie keeps an hourly record of the weather" in off.new and "to about a kilometer" in off.new
-    assert "turn “Keep a record of the weather here” off in Settings → Station" in off.new
+    assert "Wrennie gets the weather every hour" in off.new and "to within about a kilometer" in off.new
+    assert "turn off “Keep a record of the weather here” in Settings → Station" in off.new
     assert off.href.endswith("/station#weather-title")
     missing = plan("LATITUDE=38.6\nLONGITUDE=-90.2\n")["weather"]
     assert (missing.old, missing.kind) == ("On", "same")
@@ -366,15 +371,15 @@ def test_values_birdnet_pi_read_its_own_way():
     back_on = plan("LATITUDE=38.6\nLONGITUDE=-90.2\n", settings=turned_off)["weather"]
     assert (back_on.kind, back_on.ticked) == ("change", True)
     both_off = plan("WEATHER_ENABLED=0\n", settings=turned_off)["weather"]  # (turned off here already)
-    assert (both_off.kind, both_off.new, both_off.settings) == ("same", "Off: no weather is asked for", None)
+    assert (both_off.kind, both_off.new, both_off.settings) == ("same", "Off", None)
     assert "weather" not in plan("TIME_FORMAT=24\n")  # (a few lines of one say nothing of it)
     # Updates: Wrennie installs its own as it comes, and bringing settings over never turns that off.
     # A BirdNET-Pi that left them to its owner (as it came) is told so, and where to turn it off.
     assert here().settings.updates.automatic is True
     by_hand = plan("AUTOMATIC_UPDATE=0\n")["updates"]
     assert (by_hand.kind, by_hand.old, by_hand.settings) == ("left", "Off", None)
-    assert "installs a newer version by itself, at night: a backup first" in by_hand.new
-    assert "turn “Install updates automatically” off in Settings → Advanced" in by_hand.new
+    assert "installs new versions overnight, after a backup" in by_hand.new
+    assert "turn off “Install updates automatically” in Settings → Advanced" in by_hand.new
     assert by_hand.href.endswith("/advanced#updates")
     # (Left out of a whole birdnet.conf, it was off there too.)
     assert plan("LATITUDE=38.6\nLONGITUDE=-90.2\n")["updates"].kind == "left"
@@ -392,13 +397,13 @@ def test_values_birdnet_pi_read_its_own_way():
         photos = plan(f"IMAGE_PROVIDER={provider}\n")["photos"]
         assert (photos.kind, photos.old, photos.settings) == ("left", "None", None)
         assert "Wrennie shows a photo of each bird" in photos.new
-        assert "turn “Show a photo of each bird” off" in photos.new
+        assert "turn off “Show a photo of each bird”" in photos.new
         assert photos.href.endswith("/recordings#photos-title")
         off = plan(f"IMAGE_PROVIDER={provider}\n", settings=no_photos)["photos"]  # (turned off here already)
-        assert (off.kind, off.new, off.settings) == ("same", "Off: no photos are looked up", None)
+        assert (off.kind, off.new, off.settings) == ("same", "Off", None)
     back_on = plan("IMAGE_PROVIDER=WIKIPEDIA\n", settings=no_photos)["photos"]
-    assert back_on.kind == "change" and back_on.new.startswith("On: ")
-    assert "Flickr isn’t used" in plan("IMAGE_PROVIDER=FLICKR\n")["photos"].note
+    assert back_on.kind == "change" and back_on.new.startswith("On (")
+    assert "instead of Flickr" in plan("IMAGE_PROVIDER=FLICKR\n")["photos"].note
     # A recording's length, within what Wrennie keeps.
     assert plan("EXTRACTION_LENGTH=30\n")["clip_seconds"].new == "15 seconds"
     # Voices: BirdNET-Pi always left them out, 0 included (it looked through its ten likeliest
@@ -418,7 +423,7 @@ def test_values_birdnet_pi_read_its_own_way():
     assert (back_on.kind, back_on.ticked, back_on.public()["here"]) == ("change", False, "Off")
     # On the model a station runs (V3.0), whatever BirdNET-Pi had is left, with the station's own named.
     newer = plan("CONFIDENCE=0.4\nSENSITIVITY=1.25\n")["min_conf"]
-    assert newer.kind == "left" and "0.4 here would count far more" in newer.new
+    assert newer.kind == "left" and "0.4 would count far too many birds here" in newer.new
     # RARE_SPECIES_THRESHOLD was never read: one someone changed is offered, unticked, and says so.
     back = plan("RARE_SPECIES_THRESHOLD=45\n")["back_after"]
     assert (back.new, back.ticked) == ("45", False) and "never used it" in back.note
@@ -440,7 +445,7 @@ def test_values_birdnet_pi_read_its_own_way():
         'HA_URL="http://ha.local:8123"\nHA_TEMP_ENTITY="sensor.Garden_Temp"\nHA_WEATHER_ENTITY="weather.home-1"\n'
     )
     assert ha["home_assistant"].new == "http://ha.local:8123: sensor.garden_temp"
-    assert "weather.home-1 isn’t a name Home Assistant gives anything" in ha["home_assistant"].note
+    assert "weather.home-1 isn’t a valid Home Assistant name and was left out" in ha["home_assistant"].note
     path = plan('HA_URL="https://example.org/homeassistant"\nHA_TEMP_ENTITY="sensor.t"\n')["home_assistant"]
     assert path.kind == "left" and "with nothing after it" in path.new
 
@@ -457,7 +462,7 @@ def test_passwords_in_addresses_stay_behind():
     camera = plan["custom_image"]
     assert camera.kind == "change" and camera.old == "http://192.168.1.40/… (with a password) (“The feeder”)"
     assert camera.new == "From the camera at http://192.168.1.40/cgi-bin/snap?channel=0 (“The feeder”)"
-    assert "password isn’t brought over" in camera.note
+    assert "password wasn’t brought over" in camera.note
     changes = Settings().model_dump(mode="json")
     camera.settings(changes)
     assert changes["front_page"]["picture"] == "camera"
@@ -466,7 +471,7 @@ def test_passwords_in_addresses_stay_behind():
         "rtsp://192.168.1.30/s",
         "http://192.168.1.31/flv?app=bcs&user=admin",
     ]
-    assert all("password isn’t brought over" in plan[k].note for k in ("stream.1", "stream.2"))
+    assert all("password wasn’t brought over" in plan[k].note for k in ("stream.1", "stream.2"))
     shown = json.dumps([p.public() for p in plan.values()])
     for secret in ("camPass", "ssw0rd", "Sup3r"):
         assert secret not in shown, secret
@@ -494,18 +499,22 @@ def test_alerts_as_birdnet_pi_sent_them():
         ("APPRISE_NOTIFY_RARE=1\nAPPRISE_NOTIFY_EACH_DETECTION=1", "everything"),
     ):
         assert alerts(flags).action[3]["level"] == level, flags
-    assert alerts().new == "A place called “From BirdNET-Pi” that hears of nothing yet: every alert was off"
+    assert (
+        alerts().new
+        == "A place called “From BirdNET-Pi” with no alerts yet, because they were all turned off"
+    )
     # No limit between two about the same bird is once a visit here; a limit, in whole minutes.
     every = alerts(
         "APPRISE_NOTIFY_EACH_DETECTION=1\nAPPRISE_MINIMUM_SECONDS_BETWEEN_NOTIFICATIONS_PER_SPECIES=0"
     )
-    assert every.action[3]["config"]["gap_minutes"] == 0 and every.new.endswith(
-        "that hears about every visit"
-    )
+    assert every.action[3]["config"]["gap_minutes"] == 0 and every.new.endswith("with alerts for every visit")
     limited = alerts(
         "APPRISE_NOTIFY_EACH_DETECTION=1\nAPPRISE_MINIMUM_SECONDS_BETWEEN_NOTIFICATIONS_PER_SPECIES=61"
     )
-    assert limited.action[3]["config"]["gap_minutes"] == 2 and "at most every 2 minutes" in limited.new
+    assert (
+        limited.action[3]["config"]["gap_minutes"] == 2
+        and "at least 2 minutes between alerts for the same bird" in limited.new
+    )
     # Quiet hours that start when they end were none.
     none = alerts('APPRISE_QUIET_HOURS_START="0"\nAPPRISE_QUIET_HOURS_END="0"')
     assert (none.action[3]["quiet_from"], none.action[3]["quiet_to"]) == (
@@ -532,7 +541,7 @@ def test_alerts_as_birdnet_pi_sent_them():
         address="http://birdnetpi.local:8390",
     )
     assert (links["web_address"].kind, links["web_address"].new) == ("change", "http://birdnetpi.local:8390")
-    assert "need Wrennie’s web address" not in links["alerts"].note
+    assert "enter Wrennie’s web address" not in links["alerts"].note
     # apprise.txt as Apprise reads it: comments, tags, several on a line, YAML; what it can't use is said.
     read = alerts(
         apprise="# phones\n; also a comment\nfamily, kids=ntfy://oak\r\n"
@@ -544,13 +553,13 @@ def test_alerts_as_birdnet_pi_sent_them():
         "mailto://u:p@x.com?to=a@x.com,b@y.com",
         "tgram://123:abc/456",
     ]
-    assert "1 of its lines isn’t an address Apprise would send to, and is left out: “include…”." in read.note
+    assert "1 line wasn’t an address Apprise can use and was left out: “include…”." in read.note
     yaml = alerts(apprise="version: 1\nurls:\n  - ntfy://oak\n")
     assert yaml.old == "Apprise’s own settings (YAML)" and yaml.action[3]["secret"]["urls"].startswith(
         "version: 1"
     )
     nowhere = proposals({"apprise.txt": "include https://example.org/more.cfg\n"})["alerts"]
-    assert nowhere.kind == "left" and "None of its lines is an address" in nowhere.new
+    assert nowhere.kind == "left" and "Apprise can’t send to any of these addresses" in nowhere.new
     assert "alerts" not in proposals({"apprise.txt": "# only comments\n\n"})
 
 
@@ -561,9 +570,9 @@ def test_kinds_apprise_doesnt_know_are_said(monkeypatch):
         moving, "apprise_unknown", lambda text: ["myplugin://…"] if "myplugin://" in text else []
     )
     some = proposals({"apprise.txt": "ntfy://oak\nmyplugin://secret-token\n"})["alerts"]
-    assert some.kind == "change" and "Apprise doesn’t know myplugin://…" in some.note
+    assert some.kind == "change" and "Apprise doesn’t recognize myplugin://…" in some.note
     only = proposals({"apprise.txt": "myplugin://secret-token\n"})["alerts"]
-    assert only.kind == "left" and "alerts would go nowhere" in only.new and "secret" not in only.new
+    assert only.kind == "left" and "alerts wouldn’t be sent" in only.new and "secret" not in only.new
 
 
 def test_alert_lists_are_matched_as_birdnet_pi_matched_them():
@@ -583,14 +592,14 @@ def test_alert_lists_are_matched_as_birdnet_pi_matched_them():
         ["Cyanocitta cristata", "Corvus brachyrhynchos", "Turdus merula"],
     )
     assert plan["alerts.listed"].action == ("prefs", "alert_listed", True, ["Parus major"])
-    assert "no bird by that name: Nobody" in plan["alerts.listed"].note
+    assert "doesn’t recognize this name, so it was left out: Nobody" in plan["alerts.listed"].note
     # Without its names in German on the station, the German ones can't be placed yet: it says so.
     plain = proposals({"birdnet.conf": conf}, names_in=lambda lang: {})
     assert plain["alerts.never"].action[3] == ["Cyanocitta cristata", "Corvus brachyrhynchos"]
     assert "names in “de” aren’t on the station yet" in plain["alerts.never"].note
     # Before BirdNET's files are fetched, no name can be told from another: fetch them first.
     unfetched = proposals({"birdnet.conf": conf}, names={})
-    assert unfetched["alerts.never"].kind == "left" and "download BirdNET" in unfetched["alerts.never"].new
+    assert unfetched["alerts.never"].kind == "left" and "Download BirdNET" in unfetched["alerts.never"].new
 
 
 def test_beside_a_birdnet_pi_that_still_runs():
@@ -602,7 +611,10 @@ def test_beside_a_birdnet_pi_that_still_runs():
     )
     files = {**FILES, "birdnet.conf": CONF.replace('RTSP_STREAM="', 'X_RTSP_STREAM="')}
     plan = proposals(files, beside=True, settings=beside)
-    assert plan["microphone"].kind == "left" and "BirdNET-Pi’s own live stream" in plan["microphone"].new
+    assert (
+        plan["microphone"].kind == "left"
+        and "Wrennie listens through its live stream" in plan["microphone"].new
+    )
     for key, what in (("alerts", "Apprise"), ("birdweather", "BirdWeather ID"), ("monitor", "HEARTBEAT_URL")):
         assert (plan[key].kind, plan[key].public()["ticked"]) == ("change", False), key
         assert plan[key].note.startswith("BirdNET-Pi still") and f"{what} " in plan[key].note, key
@@ -628,13 +640,15 @@ def test_bird_lists_as_birdnet_pi_read_them():
     plan = proposals(files, renamed={"Regulus calendula": "Corthylio calendula"})
     never, always, only = (plan[f"rules.{r}"] for r in ("never", "always", "only"))
     assert never.action == ("rules", "never", ["Corvus brachyrhynchos", "Strix varia"])
-    assert "Dog and Siren aren’t birds: Wrennie never counts them as one." in never.note
+    assert "Dog and Siren aren’t birds, so Wrennie never counts them." in never.note
     # On two lists, the one it never counted wins; one it listened for alone is let past the filter too.
     assert always.action == ("rules", "always", ["Cardinalis cardinalis"])
-    assert "Also never listened for, which wins, as in BirdNET-Pi: Barred Owl." in always.note
+    assert "so they’re left out, as they were in BirdNET-Pi: Barred Owl." in always.note
     assert only.action == ("rules", "only", ["Parus major", "Turdus merula"])
-    assert "knows no bird by those names: Amazilia amabilis, rdus merula." in only.note
-    assert "Unlike BirdNET-Pi, Wrennie counts them however unlikely they are here." in only.note
+    assert (
+        "doesn’t recognize these names, so they were left out: Amazilia amabilis, rdus merula." in only.note
+    )
+    assert "Unlike BirdNET-Pi, Wrennie counts these birds even if they’re unlikely here." in only.note
     # An older model's name for a bird is BirdNET 2.4's when it renamed it.
     renamed = proposals(
         {"exclude_species_list.txt": "Regulus calendula_Ruby-crowned Kinglet\n"},
@@ -644,16 +658,16 @@ def test_bird_lists_as_birdnet_pi_read_them():
     assert renamed["rules.never"].action[2] == ["Corthylio calendula"]
     # A list none of whose names is known listens for every bird still, and says so.
     nobody = proposals({"include_species_list.txt": "Nobody here_Nobody\n"})["rules.only"]
-    assert nobody.kind == "left" and "goes on listening for every bird" in nobody.new
+    assert nobody.kind == "left" and "will keep listening for every bird" in nobody.new
     # A whitelist an older station kept where its listening never looked wasn't in force there.
     unread = proposals(
         {"whitelist_species_list.txt": "Strix varia\n"}, unread=frozenset({"whitelist_species_list.txt"})
     )
-    assert "wasn’t in force there" in unread["rules.always"].note
+    assert "never had any effect there" in unread["rules.always"].note
     # Before BirdNET's files are on the station, no list can be read: fetch them first.
     for key in ("rules.never", "rules.always", "rules.only"):
         unfetched = proposals(files, names={})[key]
-        assert unfetched.kind == "left" and "download BirdNET" in unfetched.new
+        assert unfetched.kind == "left" and "Download BirdNET" in unfetched.new
         assert unfetched.href == "/station/settings/advanced#files-title"
 
 
@@ -677,7 +691,7 @@ def test_the_recordings_someone_locked():
     found = {jay.rsplit("/", 1)[1]: (7, False)}
     pins = proposals(files, locked_here=lambda names: {n: v for n, v in found.items() if n in names})["pins"]
     assert (pins.kind, pins.old, pins.action) == ("change", "2 locked", ("pins", [7], []))
-    assert pins.note.startswith("1 of them has no recording here yet")
+    assert pins.note.startswith("1 of them doesn’t have a recording here yet")
     # The very recording, where the history knows it: that one, not every recording of its detection.
     found[wren.rsplit("/", 1)[1]] = (8, False, 31)
     assert proposals(files, locked_here=lambda names: found)["pins"].action == ("pins", [7], [31])
@@ -702,7 +716,7 @@ def test_bird_lists_come_under_the_names_of_the_stations_model(tmp_path):
     review = admin.post("/api/v2/import/birdnetpi/settings", json={"files": files}).json()
     proposals = {p["key"]: p for p in review["proposals"]}
     assert proposals["rules.never"]["new"] == "Never listen for: Cooper’s Hawk"
-    assert "Dog isn’t a bird: Wrennie never counts it as one." in proposals["rules.never"]["note"]
+    assert "Dog isn’t a bird, so Wrennie never counts it." in proposals["rules.never"]["note"]
     assert proposals["model"]["kind"] == "left" and "BirdNET+ V3.0" in proposals["model"]["new"]
     taken = admin.post(
         "/api/v2/import/birdnetpi/settings/apply", json={"files": files, "accept": ["rules.never"]}
@@ -904,13 +918,16 @@ def test_the_rest_of_its_set_up_is_answered_too():
     assert "The feeder" in plan["custom_image"].old
     # The birds confirmed on BirdNET-Pi are said to be here: each then counts on one clear detection.
     assert plan["here"].action == ("verdict", "here", ["Strix varia", "Cyanocitta cristata"])
-    assert "no bird by that name: Not a" in plan["here"].note and "Barred Owl" in plan["here"].new
+    assert (
+        "doesn’t recognize this name, so it was left out: Not a" in plan["here"].note
+        and "Barred Owl" in plan["here"].new
+    )
     told = moving.plan(more, here(here={"Strix varia", "Cyanocitta cristata"}))
     assert {p.key: p.kind for p in told}["here"] == "same"
     # Every kind of alert about a bird was off there: the place hears of none (only what it asks
     # for). Its wording, kept in birdnet.conf on older set-ups, comes too.
     kind, _, how = plan["alerts"].action[1:]
-    assert (kind, how["level"]) == ("apprise", "reports") and "every alert was off" in plan["alerts"].new
+    assert (kind, how["level"]) == ("apprise", "reports") and "they were all turned off" in plan["alerts"].new
     assert how["config"]["body"] == "Heard: {bird}"
 
 
@@ -948,7 +965,7 @@ def test_birds_confirmed_on_birdnet_pi_are_here(tmp_path):
     # Before BirdNET's files are on the station, no name can be placed; once fetched, they can.
     first = admin.post("/api/v2/import/birdnetpi/settings", json={"files": files}).json()
     assert [(p["key"], p["kind"]) for p in first["proposals"]] == [("here", "left")]
-    assert "download BirdNET" in first["proposals"][0]["new"]
+    assert "Download BirdNET" in first["proposals"][0]["new"]
     with_names(s.data, NAMES)
     review = admin.post("/api/v2/import/birdnetpi/settings", json={"files": files}).json()
     assert [(p["key"], p["kind"]) for p in review["proposals"]] == [("here", "change")]

@@ -17,6 +17,9 @@ back to an old day by itself. One cut short by a power cut is finished at the ne
 A backup sent from someone's device is checked the same way and kept beside the others (the last
 two). The full backup, with the station's recordings, is its own file and its own module
 (``fullbackup.py``): it is far too large to keep here.
+
+A backup without passwords leaves the station only those of its own that still fit what the backup
+puts in its place (``passwords.py``).
 """
 
 from __future__ import annotations
@@ -33,6 +36,7 @@ import sqlite3
 import tarfile
 import tempfile
 import time
+import zlib
 from collections.abc import Callable
 from pathlib import Path
 
@@ -96,20 +100,53 @@ def listing(data: DataDir) -> list[dict]:
     return sorted(out, key=lambda b: (b["created_utc_ms"], b["name"]), reverse=True)
 
 
-def prune(data: DataDir) -> list[str]:
-    """Remove backups beyond what's kept for each reason; returns the names removed."""
+def has_passwords(path: Path) -> bool | None:
+    """Whether a backup carries the station's passwords, by its own manifest (the first thing in
+    it, so this is quick however large the backup is). None when it doesn't say."""
+    if not NAME.match(path.name):
+        return False  # (a copy of the database alone)
+    try:
+        with tarfile.open(path, "r:gz") as tar:
+            first = tar.next()
+            if first is None or first.name != "manifest.json" or not first.isfile() or first.size > 1 << 20:
+                return None
+            return bool(json.loads(tar.extractfile(first).read()).get("secrets"))
+    except (tarfile.TarError, OSError, EOFError, ValueError, AttributeError, zlib.error):
+        return None
+
+
+def prune(data: DataDir, *, using: str | None = None) -> list[str]:
+    """Remove backups beyond what's kept for each reason; returns the names removed. One that is to
+    be restored stays, however old: at the next start, after a try that failed, or right now
+    (``using``)."""
+    wanted = {using, pending(data), (problem(data) or {}).get("name")}
     removed = []
     seen: dict[str, int] = {}
     for item in listing(data):
         seen[item["reason"]] = seen.get(item["reason"], 0) + 1
-        if seen[item["reason"]] > KEEP[item["reason"]]:
+        if seen[item["reason"]] > KEEP[item["reason"]] and item["name"] not in wanted:
             (data.backups / item["name"]).unlink(missing_ok=True)
             removed.append(item["name"])
     return removed
 
 
-def make(data: DataDir, reason: str = "manual", *, secrets: bool = False, now_ms: int | None = None) -> Path:
-    """Back the station up now. Raises BackupError when there isn't room."""
+def copied(path: Path, folder: Path) -> Path:
+    """A copy of a small file (settings, passwords) as it is now, only as readable as it is. What goes
+    into a backup is the copy: the file itself may be saved again before its turn comes, and the
+    backup would then not be what its own manifest says."""
+    return Path(shutil.copy2(path, folder / path.name))
+
+
+def make(
+    data: DataDir,
+    reason: str = "manual",
+    *,
+    secrets: bool = False,
+    now_ms: int | None = None,
+    using: str | None = None,
+) -> Path:
+    """Back the station up now. Raises BackupError when there isn't room. ``using`` is a backup that
+    is being restored, which the tidying afterwards leaves alone."""
     from .store import connect, schema_version
 
     if reason not in KEEP:
@@ -137,17 +174,17 @@ def make(data: DataDir, reason: str = "manual", *, secrets: bool = False, now_ms
             con.close()
         files = {"wrennie.db": copy}
         if data.settings_path.exists():
-            files["wrennie.json"] = data.settings_path
+            files["wrennie.json"] = copied(data.settings_path, work_dir)
         secrets_file = data.root / "secrets.json"
         if secrets and secrets_file.exists():
-            files["secrets.json"] = secrets_file
+            files["secrets.json"] = copied(secrets_file, work_dir)
         manifest = {
             "wrennie": __version__,
             "schema": schema,
             "reason": reason,
             "created": stamp,
-            "station": json.loads(data.settings_path.read_text(encoding="utf-8")).get("station_name")
-            if data.settings_path.exists()
+            "station": json.loads(files["wrennie.json"].read_text(encoding="utf-8")).get("station_name")
+            if "wrennie.json" in files
             else None,
             "secrets": "secrets.json" in files,
             "files": {
@@ -166,7 +203,7 @@ def make(data: DataDir, reason: str = "manual", *, secrets: bool = False, now_ms
             for name, path in files.items():
                 tar.add(path, arcname=name)
         os.replace(partial, target)
-    prune(data)
+    prune(data, using=using)
     return target
 
 
@@ -199,12 +236,12 @@ def check(path: Path, data: DataDir) -> dict:
                 if digest.hexdigest() != expected["sha256"]:
                     raise BackupError(f"{name} in the backup is damaged (its checksum doesn't match).")
             if "wrennie.db" not in manifest.get("files", {}):
-                raise BackupError("The backup has no database in it.")
+                raise BackupError("The backup doesn't include a database.")
             need, free = tar.getmember("wrennie.db").size + SPARE, shutil.disk_usage(work).free
             if free < need:
                 raise BackupError(
-                    f"There isn’t room to check that backup: it needs about {need / 1e6:,.0f} MB free, "
-                    f"and {free / 1e6:,.0f} MB is."
+                    f"Not enough space to check that backup: it needs about {need / 1e6:,.0f} MB "
+                    f"and {free / 1e6:,.0f} MB is free."
                 )
             tar.extract("wrennie.db", work, filter="data")
             con = sqlite3.connect(Path(work) / "wrennie.db")
@@ -280,11 +317,12 @@ def restore(
     manifest = check(path, data)
     before = None
     if data.db_path.exists() and not resumed:
-        before = make(data, "restore", secrets=True, now_ms=now_ms)
+        before = make(data, "restore", secrets=True, now_ms=now_ms, using=path.name)
     with tarfile.open(path, "r:gz") as tar, tempfile.TemporaryDirectory(dir=data.root) as work:
         for name in manifest["files"]:
             tar.extract(name, work, filter="data")
-        put_back(data, Path(work), list(manifest["files"]), moving=moving)
+        names = list(manifest["files"])
+        put_back(data, Path(work), names, passwords="secrets.json" in names, moving=moving)
     return before
 
 
@@ -311,9 +349,17 @@ class _Swap:
         self.away(at)
         self._move(new, at)
 
+    def over(self, new: Path, at: Path) -> None:
+        """``new`` takes the place of the file at ``at`` in one step: there is no moment without one."""
+        aside = at.with_name(f"{at.name}.removing-{self._stamp}")
+        shutil.copy2(at, aside)
+        self._aside.append(aside)
+        self._moved.append((at, aside))
+        os.replace(new, at)
+
     def undo(self) -> None:
         for path, to in reversed(self._moved):
-            os.rename(to, path)
+            os.replace(to, path)
 
     def done(self, data: DataDir) -> None:
         """Nothing is to be undone any more: remove what was put aside, now or by one cut short."""
@@ -332,12 +378,15 @@ def put_back(
     work: Path,
     names: list[str],
     *,
+    passwords: bool,
     folders: tuple[str, ...] = (),
     moving: Callable[[], None] = lambda: None,
 ) -> None:
     """Put a backup's database, settings, secrets and folders (those of ``names`` and ``folders``
     that are in ``work``) in the station's place: all of them, or none. Whatever goes wrong, what
-    was moved is moved back and the station is as it was."""
+    was moved is moved back and the station is as it was. ``passwords``: whether the backup has its
+    own. Without them, the station keeps the ones it has that still fit."""
+    fits = None if passwords else _passwords_to_keep(data, work)
     ready = None
     if "wrennie.json" in names and (work / "wrennie.json").exists():
         restored = json.loads((work / "wrennie.json").read_text(encoding="utf-8"))
@@ -351,6 +400,10 @@ def put_back(
     moving()
     swap = _Swap()
     try:
+        if fits is not None:
+            # First of all: which of them fit is found from the station's own database, so one that is
+            # cut short by a power cut has either done this already, or can still tell.
+            swap.over(fits, data.root / "secrets.json")
         for folder in folders:
             if (work / folder).exists():
                 swap.put(work / folder, data.root / folder)
@@ -366,6 +419,23 @@ def put_back(
         swap.undo()
         raise
     swap.done(data)
+
+
+def _passwords_to_keep(data: DataDir, work: Path) -> Path | None:
+    """A new ``secrets.json``, ready in ``work``, without the passwords that don't belong to anything
+    in the backup there. None when there is nothing to leave out, or it is done already."""
+    from .config import SecretStore
+    from .passwords import fitting
+
+    if not (work / "wrennie.db").exists():
+        return None  # (a restore that a power cut stopped, past that point)
+    have, keep = fitting(data, work / "wrennie.db", work / "wrennie.json")
+    if keep == have:
+        return None
+    ready = SecretStore(work / "passwords")
+    ready.save(keep)
+    log.info("the backup has no passwords: the station keeps only those of its own that still fit")
+    return ready.path
 
 
 def adopt(data: DataDir, uploaded: Path, *, now_ms: int | None = None) -> tuple[str, dict]:
@@ -391,8 +461,8 @@ def room_to_restore(data: DataDir, incoming: int = 0) -> None:
     free = shutil.disk_usage(data.root).free
     if free < need:
         raise BackupError(
-            "There isn’t room on the station to restore that: a copy of the station as it is now is kept "
-            f"first, so it needs about {need / 1e6:,.0f} MB free, and {free / 1e6:,.0f} MB is."
+            "Not enough space to restore that backup. A copy of your current data is saved first, which "
+            f"needs about {need / 1e6:,.0f} MB, and {free / 1e6:,.0f} MB is free."
         )
 
 
@@ -424,7 +494,7 @@ def again(data: DataDir) -> str:
         raise BackupError("No restore is waiting to be tried again.")
     if held["name"] == FULL:
         if fullbackup.staged(data) is None:
-            raise BackupError("The backup that was sent isn’t there any more: send it again.")
+            raise BackupError("The backup you uploaded is no longer on the station. Upload it again.")
         room_to_restore(data)  # (what it holds is on the disk already)
         mark(data, FULL)
     else:

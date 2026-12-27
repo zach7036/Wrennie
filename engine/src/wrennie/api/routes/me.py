@@ -67,7 +67,7 @@ def my_prefs(ctx: App, con: Db, identity: Me) -> dict:
 def save_my_prefs(body: PrefsIn, ctx: App, con: Db, identity: Me) -> dict:
     """Replace your choices with ``prefs``; leave a choice out (or null) to follow the station's."""
     if identity.user_id is None:
-        raise HTTPException(403, "Only an account keeps its own choices.")
+        raise HTTPException(403, "Sign in with an account to save your own choices.")
     try:
         prefs = Preferences.model_validate(body.prefs)
     except ValidationError as exc:

@@ -56,7 +56,7 @@
 			<label class="switch-row">
 				<span class="text">
 					<span class="title">Birdsong focus</span>
-					<span class="hint">Softens traffic and wind below 1.2 kHz.</span>
+					<span class="hint">Reduces traffic and wind noise below 1.2 kHz.</span>
 				</span>
 				<input class="switch" type="checkbox" checked={listen.focus} onchange={(e) => listen.setFocus(e.currentTarget.checked)} />
 			</label>
@@ -64,7 +64,7 @@
 			<label class="switch-row">
 				<span class="text">
 					<span class="title">Even out loud and quiet</span>
-					<span class="hint">Lifts a faint, far-off song; holds a loud one down.</span>
+					<span class="hint">Makes faint songs louder and loud ones softer.</span>
 				</span>
 				<input class="switch" type="checkbox" checked={listen.even} onchange={(e) => listen.setEven(e.currentTarget.checked)} />
 			</label>
@@ -76,10 +76,10 @@
 						{#each PITCHES as p (p.value)}<option value={p.value}>{p.label}</option>{/each}
 					</select>
 				</label>
-				<p class="hint">For ears that have lost the high notes. It is yours: recordings play the same way, wherever you sign in.</p>
+				<p class="hint">Helps if high notes are hard for you to hear. It’s saved to your account and applies to recordings too.</p>
 			</div>
 
-			<p class="about">Only what you hear changes. The station hears everything.</p>
+			<p class="about">These only change what you hear, not what the station detects.</p>
 		</div>
 	{/if}
 </div>

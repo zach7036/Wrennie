@@ -14,10 +14,10 @@
 
 <svelte:head><title>BirdNET · Setting up · Wrennie</title></svelte:head>
 
-<WizardShell step={3} title="BirdNET" lead="The model that recognizes birds by their songs and calls: nearly 10,000 of them, all over the world.">
+<WizardShell step={3} title="BirdNET" lead="BirdNET identifies birds by their songs and calls. It knows nearly 10,000 birds from all over the world.">
 	<ModelFiles onchange={(m) => (files = m)} />
 	{#if files && !ready && !files.install.running}
-		<p class="note">You can leave this for later: it is in Settings → Advanced, under “The BirdNET model”.</p>
+		<p class="note">You can also do this later in Settings → Advanced, under “The BirdNET model”.</p>
 	{/if}
 
 	{#snippet actions()}

@@ -70,7 +70,7 @@
 					{/each}
 				</ul>
 			{:else}
-				<p class="none">Nothing out of the ordinary yet today. A bird that is new here, back after a long time or rare for the area is listed here when it turns up.</p>
+				<p class="none">Nothing unusual yet today. Birds that are new here, back after a long time or rare for the area will show up here.</p>
 			{/if}
 			<!-- Earlier days are told in Insights; what reaches a phone is chosen in Settings. -->
 			<p class="foot">

@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import Depends, Request
 
-from .. import jobs, picture, switch, weather
+from .. import fullbackup, jobs, picture, switch, weather
 from ..auth import ANONYMOUS, Identity, Throttle
 from ..config import SettingsStore
 from ..engine import LiveSource
@@ -66,6 +66,7 @@ class AppContext:
         self.phone_codes = Codes()  # phones being set up for alerts right now
         self._locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
         self._counts: tuple[float, dict] | None = None
+        self._in_full: tuple[float, dict] | None = None
         self._names: tuple[tuple, dict[str, str]] | None = None
         self._english: tuple[tuple, dict[str, str]] | None = None
 
@@ -190,7 +191,7 @@ class AppContext:
 
     def changed(self, con: sqlite3.Connection) -> None:
         """Detections were deleted or put back: count again, and work Insights out again shortly."""
-        self._counts = None
+        self._counts = self._in_full = None
         jobs.poke(con, "snapshot", self.clock() + jobs.REVIEW_DELAY_MS)
 
     def _names_files(self) -> tuple:
@@ -244,7 +245,7 @@ class AppContext:
 
     def imported(self, _report: dict | None = None) -> None:
         """History came in: count again, and work Insights out again straight away."""
-        self._counts = None
+        self._counts = self._in_full = None
         with self.pool.connection() as con:
             jobs.poke(con, "snapshot", self.clock() + 5_000)
 
@@ -258,6 +259,14 @@ class AppContext:
             clips = con.execute("SELECT count(*), coalesce(sum(bytes), 0) FROM clips").fetchone()
             self._counts = (now, {"events": events, "clips": clips[0], "clip_bytes": clips[1]})
         return self._counts[1]
+
+    def in_full_backup(self, con: sqlite3.Connection) -> dict:
+        """The recordings a full backup would hold, and those it wouldn't, for the Backups page: like
+        ``counts``, at most once a minute."""
+        now = time.monotonic()
+        if self._in_full is None or now - self._in_full[0] > 60:
+            self._in_full = (now, fullbackup.recordings(con))
+        return self._in_full[1]
 
 
 def app_context(request: Request) -> AppContext:

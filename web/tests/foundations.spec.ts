@@ -62,10 +62,10 @@ test('search everything finds a bird, a day, a setting and what BirdNET-Pi calle
 	// A setting: lands on its part of the page, which is marked for a moment.
 	box = await openSearch(page, isMobile);
 	await box.fill('minimum confidence');
-	await expect(results.getByRole('option', { name: /How sure before counting a bird/ })).toBeVisible();
+	await expect(results.getByRole('option', { name: /Minimum score to count a bird/ })).toBeVisible();
 	await page.keyboard.press('Enter');
 	await expect(page).toHaveURL(/\/station\/settings\/detection#sure-title$/);
-	await expect(page.locator('section.spotlight')).toContainText('How sure before counting a bird');
+	await expect(page.locator('section.spotlight')).toContainText('Minimum score to count a bird');
 
 	// What BirdNET-Pi called it: where it is now, and what was left out and why.
 	box = await openSearch(page, isMobile);
@@ -293,7 +293,7 @@ async function aNewBird(page: Page) {
 		const story = {
 			kind: 'first_ever',
 			title: `${bird.common_name} is new here`,
-			body: 'It has never been recorded here before.',
+			body: 'This is the first time it’s been heard here.',
 			sci_name: bird.sci_name,
 			common_name: bird.common_name,
 			utc_ms: heard,

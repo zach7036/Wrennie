@@ -41,7 +41,7 @@
 
 <svelte:head><title>Name and place · Setting up · Wrennie</title></svelte:head>
 
-<WizardShell step={0} title="Name your station" lead="A name for the app to use, and where it listens: that sets its clock, its sunrise times and the birds expected there.">
+<WizardShell step={0} title="Name your station" lead="Give your station a name and set its location. Wrennie uses the location for the local time, sunrise and the birds that live nearby.">
 	{#if !settingsEditor.current}
 		<SettingsWaiting again={open} tall={260} />
 	{:else}
@@ -50,10 +50,10 @@
 			<input bind:value={name} maxlength="60" placeholder="Our yard" />
 			{#if error('station_name')}<span class="form-error">{error('station_name')}</span>{/if}
 		</label>
-		<h2>Where it listens</h2>
+		<h2>Location</h2>
 		<PlaceFields bind:latitude bind:longitude bind:timezone {error} />
 		{#if !placed}
-			<p class="note">You can leave the place for later, but until then Wrennie can’t tell sunrise, or which birds live nearby.</p>
+			<p class="note">You can set the location later, but until then Wrennie won’t know when sunrise is or which birds live nearby.</p>
 		{/if}
 		{#if settingsEditor.error}<p class="form-error" role="alert">{settingsEditor.error}</p>{/if}
 	{/if}

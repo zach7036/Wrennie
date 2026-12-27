@@ -49,7 +49,7 @@
 	<SettingGroup
 		title="Microphones and streams"
 		titleId="sources-title"
-		lead="Where the station listens. A USB microphone plugged into the station, or a stream from a camera, a network microphone or another station (like {old}’s live stream). With none set up, it listens to the default microphone, unless a {old} on the same computer has it: then it waits for one to be added here."
+		lead="Use a USB microphone plugged into the station, or a stream from a camera, a network microphone or another station (like {old}’s live stream). If you don’t add any, the station uses its default microphone, unless {old} is already using it on the same computer."
 	>
 		<div class="block sources"><SourcesEditor bind:rows {error} /></div>
 	</SettingGroup>
@@ -59,8 +59,8 @@
 			label
 			control="switch"
 			title="Let people hear the microphone"
-			hint="The Live page can play the yard as it sounds now, to anyone signed in and to share links that allow it. Recordings with voices are never kept either way."
-			change={!liveAudio && settingsEditor.current.live_audio ? 'the Live page no longer plays the yard’s sound, for anyone.' : ''}
+			hint="Anyone who’s signed in can hear your yard live on the Live page, and so can anyone with a share link that allows it. The voice filter doesn’t apply here, so they’ll hear voices too."
+			change={!liveAudio && settingsEditor.current.live_audio ? 'nobody will be able to hear your yard on the Live page.' : ''}
 		>
 			<input class="switch" type="checkbox" bind:checked={liveAudio} />
 		</SettingRow>

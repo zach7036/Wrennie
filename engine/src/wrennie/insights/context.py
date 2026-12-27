@@ -215,8 +215,10 @@ class Ctx:
         return hardly_named(self.con, species_id, self.moved_on)
 
     def new_model(self, may_be: str) -> str:
-        """The sentence that goes with a change across the move: "… , so part of that may be the model's"."""
-        return f" A newer BirdNET model names the birds here since {long_date(self.moved_on)}, so {may_be}."
+        """The sentence that goes with a change across the move: "… , so that may be part of the reason"."""
+        return (
+            f" A newer BirdNET model has named the birds here since {long_date(self.moved_on)}, so {may_be}."
+        )
 
     @cached_property
     def night_species(self) -> set[int]:

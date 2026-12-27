@@ -82,14 +82,14 @@ test('Settings → Detection: a rule for a bird, which birds count previewed, an
 	await settled(page);
 
 	// The page opens with what the station goes by now.
-	const inForce = page.getByRole('region', { name: 'In force now' });
+	const inForce = page.getByRole('region', { name: 'Current settings' });
 	// A bird the station knows counts on one call; only one it doesn't know yet needs more.
-	await expect(inForce).toContainText(/it scores 0\.\d\d or more.*\. One the station doesn’t know yet needs that in .*windows?, or 0\.\d\d once\./);
+	await expect(inForce).toContainText(/it scores 0\.\d\d or more.*\. A bird that’s new to the station needs that score in .*windows?, or 0\.\d\d once\./);
 	await expect(inForce).toContainText(/it scores \d\.\d\d or more/);
 
 	// A bird on "Never listen for": chosen by name, shown in the list, and said on its own page.
 	const never = page.locator('#rule-never');
-	await expect(never).toContainText('No bird is ignored');
+	await expect(never).toContainText('No birds on this list.');
 	await never.getByRole('button', { name: 'Add a bird' }).click();
 	const picker = page.getByRole('dialog');
 	await picker.getByRole('combobox').fill('blue jay');
@@ -102,8 +102,8 @@ test('Settings → Detection: a rule for a bird, which birds count previewed, an
 		await page.goto('/station/settings/detection');
 		await settled(page);
 	}
-	await never.getByRole('button', { name: /Take the Blue Jay off/ }).click();
-	await expect(never).toContainText('No bird is ignored');
+	await never.getByRole('button', { name: /Remove the Blue Jay from/ }).click();
+	await expect(never).toContainText('No birds on this list.');
 
 	// "Listen only for" silences every other bird, so the first bird on it is asked about.
 	const only = page.locator('#rule-only');
@@ -118,9 +118,9 @@ test('Settings → Detection: a rule for a bird, which birds count previewed, an
 	await expect(only).toContainText('The station listens for every bird');
 	await pickJay();
 	await page.getByRole('dialog').getByRole('button', { name: 'Listen only for it' }).click();
-	await expect(page.getByRole('note')).toContainText('listening only for this one bird');
-	await expect(inForce).toContainText('Listening only for 1 bird: every other bird is ignored.');
-	await only.getByRole('button', { name: /Take the Blue Jay off/ }).click();
+	await expect(page.getByRole('note')).toContainText('The station is only listening for this one bird');
+	await expect(inForce).toContainText('Only listening for 1 bird. Every other bird is ignored.');
+	await only.getByRole('button', { name: /Remove the Blue Jay from/ }).click();
 	await expect(only).toContainText('The station listens for every bird');
 	await expect(page.getByRole('note')).toBeHidden();
 
@@ -129,23 +129,23 @@ test('Settings → Detection: a rule for a bird, which birds count previewed, an
 	await expect(count).toContainText('Under 10: unlikely now');
 	await expect(count).toContainText('10 to 49: possible');
 	await expect(count).toContainText('50 and up: likely here');
-	await expect(inForce).toContainText('counts by itself when it is likely here that week (50 or more');
+	await expect(inForce).toContainText('counts automatically if it’s likely here that week (50 or more');
 	await expect(page.getByRole('main')).not.toContainText(/Only birds expected here|How much should Wrennie ask you/);
 	// A line drawn elsewhere is tried before anything is saved: this week's birds follow it.
 	const preview = page.locator('#expected-birds');
-	await expect(preview).toContainText(/This week \d+ birds? (is|are) likely here/);
-	const likely = async () => Number(/This week (\d+) bird/.exec(await preview.innerText())?.[1]);
+	await expect(preview).toContainText(/This week, \d+ birds? (is|are) likely here/);
+	const likely = async () => Number(/This week, (\d+) bird/.exec(await preview.innerText())?.[1]);
 	const usual = await likely();
-	await page.getByLabel(/A new bird counts by itself from/).selectOption({ label: '70' });
+	await page.getByLabel(/New birds count automatically from/).selectOption({ label: '70' });
 	await expect.poll(likely).toBeLessThan(usual);
 	await expect(preview).toContainText('fewer than now'); // against what is in force
-	await expect(count).toContainText('When you save: a new bird must be at 70 or more to count by itself, instead of 50');
+	await expect(count).toContainText('When you save: new birds will need to be at 70 or more to count automatically, instead of 50.');
 	await expect(count).toContainText('70 and up: likely here');
 	await preview.getByRole('button', { name: 'See which' }).click();
 	await expect(preview.getByRole('group', { name: 'This week’s birds' })).toContainText('Possible');
-	await page.getByLabel(/Set a bird aside under/).selectOption({ label: 'Never set any aside' });
+	await page.getByLabel(/Set birds aside under/).selectOption({ label: 'Never set any aside' });
 	await expect(count).not.toContainText('unlikely now');
-	await expect(preview).toContainText('No bird is set aside.');
+	await expect(preview).toContainText('No birds are set aside.');
 	await page.getByRole('button', { name: 'Undo changes' }).click();
 	await expect.poll(likely).toBe(usual);
 	await expect(count).toContainText('Under 10: unlikely now');
@@ -156,18 +156,18 @@ test('Settings → Detection: a rule for a bird, which birds count previewed, an
 	const unheard = page.getByLabel(/Don’t listen for birds from other parts of the world/);
 	await expect(unheard).toBeChecked();
 	await expect(inForce).toContainText('birds never expected within about 1,500 miles (2,400 km) of here');
-	await expect(page.locator('#leave-out')).toContainText('never expects within about 1,500 miles (2,400 km) of you in any week of the year');
-	await expect(page.locator('#leave-out')).toContainText('A bird you have confirmed, or put on “Always allow” below, is still listened for.');
-	await page.getByLabel(/Set a bird aside under/).selectOption({ label: 'Never set any aside' });
+	await expect(page.locator('#leave-out')).toContainText('never expects within about 1,500 miles (2,400 km) of you, in any week of the year');
+	await expect(page.locator('#leave-out')).toContainText('Birds you’ve confirmed or added to “Always allow” below aren’t affected.');
+	await page.getByLabel(/Set birds aside under/).selectOption({ label: 'Never set any aside' });
 	await expect(unheard).toHaveCount(0);
 	await page.getByRole('button', { name: 'Undo changes' }).click();
 	await unheard.uncheck();
-	await expect(page.locator('#leave-out')).toContainText('When you save: birds from other parts of the world are listened for again');
+	await expect(page.locator('#leave-out')).toContainText('When you save: birds from other parts of the world will be detected, recorded and set aside again');
 	await page.getByRole('button', { name: 'Save changes' }).click();
 	await expect.poll(async () => (await (await page.request.get('/api/v2/settings')).json()).detection.leave_out_absent).toBe(false);
-	await expect(inForce).toContainText('No bird: one from another part of the world is detected, recorded and set aside.');
+	await expect(inForce).toContainText('Birds from other parts of the world are detected, recorded and set aside.');
 	await unheard.check();
-	await expect(page.locator('#leave-out')).toContainText('When you save: from now on the station doesn’t listen for birds from other parts of the world');
+	await expect(page.locator('#leave-out')).toContainText('When you save: birds from other parts of the world won’t be detected or recorded');
 	await page.getByRole('button', { name: 'Save changes' }).click();
 	await expect.poll(async () => (await (await page.request.get('/api/v2/settings')).json()).detection.leave_out_absent).toBe(true);
 	await expect(inForce).toContainText('birds never expected within about 1,500 miles (2,400 km) of here');
@@ -176,7 +176,7 @@ test('Settings → Detection: a rule for a bird, which birds count previewed, an
 	const rare = page.getByLabel(/A bird is “rare here” when heard on/);
 	await rare.selectOption('5');
 	// A change says what saving it will do, where it is made.
-	await expect(page.locator('#counting')).toContainText('When you save: visits, returns and rarities are counted the new way everywhere');
+	await expect(page.locator('#counting')).toContainText('When you save: visits, returns and rarities will be updated everywhere');
 	await page.getByRole('button', { name: 'Save changes' }).click();
 	await expect(page.locator('.bar .status')).toContainText('Saved');
 	await expect(page.locator('#counting')).not.toContainText('When you save');
@@ -194,9 +194,9 @@ test('Settings → Recordings: the length of a recording, a limit for each bird,
 	await page.goto('/station/settings/recordings');
 	await settled(page);
 	await expect(page.getByLabel('Length of each recording')).toHaveValue('6');
-	await expect(page.locator('#when-full')).toContainText(/free now/);
+	await expect(page.locator('#when-full')).toContainText(/free right now/);
 	await expect(page.getByRole('radio', { name: /Stop keeping new recordings/ })).toBeChecked();
-	const limit = page.getByLabel('Keep, of any one bird');
+	const limit = page.getByLabel('Recordings to keep');
 	await expect(limit).toHaveValue('0');
 	await limit.selectOption('100');
 	await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible();
@@ -231,7 +231,7 @@ test('Settings → Recordings: turning photos on says they can take a few second
 	await expect(note).toHaveCount(0);
 	// Turned on, it says what to expect before anything is saved; off again, it says nothing.
 	await on.check();
-	await expect(note).toHaveText('The first time, photos can take a few seconds to appear while the station fetches them. They show up on their own as they arrive.');
+	await expect(note).toHaveText('Photos can take a few seconds to appear the first time.');
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'nothing wider than the window').toBe(true);
 	await on.uncheck();
 	await expect(note).toHaveCount(0);
@@ -271,7 +271,7 @@ test('a bird’s page: a rule from Settings, a score of its own, and its recordi
 	// Its own score.
 	const score = card.getByLabel('Counts from a score of');
 	await score.selectOption('0.5');
-	await expect(card.getByRole('status')).toContainText('Counted from 0.50');
+	await expect(card.getByRole('status')).toContainText('This bird now needs a score of 0.50 to count');
 	await score.selectOption('');
 	await expect(card.getByRole('status')).toContainText('station’s score');
 
@@ -279,12 +279,12 @@ test('a bird’s page: a rule from Settings, a score of its own, and its recordi
 	const had = await recordings();
 	await card.getByRole('button', { name: /^Delete its recordings/ }).click();
 	const ask = page.getByRole('dialog');
-	await expect(ask).toContainText('Only the sound goes: its detections stay');
+	await expect(ask).toContainText('Its detections and counts stay the same');
 	await ask.getByRole('button', { name: 'Delete recordings' }).click();
-	await expect(card.getByRole('status')).toContainText('days to change your mind');
+	await expect(card.getByRole('status')).toContainText('You can restore the recordings from Recently deleted for 30 days');
 	expect(await recordings(), 'its recordings are gone').toBeLessThan(had);
 	await card.getByRole('button', { name: 'Undo', exact: true }).click();
-	await expect(card.getByRole('status')).toContainText('Put back');
+	await expect(card.getByRole('status')).toContainText('Restored');
 	expect(await recordings(), 'and back again').toBe(had);
 });
 
@@ -313,7 +313,7 @@ test('the Journal shows other sounds apart from the birds', async ({ page }) => 
 	await expect(sounds).toContainText('never counted as birds');
 	// What the station took for a dog can be heard: the three clearest of each kind in each hour are
 	// recorded. An hour's bar is a button that says what it is and what pressing it does.
-	await expect(sounds).toContainText('Press a bar to hear what the station took for one');
+	await expect(sounds).toContainText('Press a bar to hear what was recorded');
 	const bar = sounds.getByRole('button', { name: /\d recorded\. Hear what was recorded$/ }).first();
 	test.skip(!(await bar.count()), 'no recording of another sound is kept for that day');
 	const said = (await bar.getAttribute('aria-label'))!; // "Engine, 5 times, 2 PM to 3 PM · 3 recorded. Hear what was recorded"
@@ -327,8 +327,8 @@ test('the Journal shows other sounds apart from the birds', async ({ page }) => 
 	// The hour opens under its row: how often it was noted, and each recording with when it was and
 	// how sure BirdNET was that it was this, the clearest first.
 	const hour = sounds.getByRole('region', { name: new RegExp(`^${kind}, `) });
-	await expect(hour).toContainText(noted === 1 ? 'Noted once in this hour.' : `Noted ${noted} times in this hour.`);
-	if (recorded < noted) await expect(hour).toContainText(recorded === 1 ? 'The clearest was recorded:' : `The ${recorded} clearest were recorded:`);
+	await expect(hour).toContainText(noted === 1 ? 'Heard once during this hour.' : `Heard ${noted} times during this hour.`);
+	if (recorded < noted) await expect(hour).toContainText(recorded === 1 ? 'Here’s the clearest one:' : `Here are the ${recorded} clearest:`);
 	const plays = hour.getByRole('button', { name: new RegExp(`^Play ${kind} at \\d{1,2}:\\d{2}:\\d{2} [AP]M$`) });
 	await expect(plays).toHaveCount(recorded);
 	const scores = (await hour.locator('.s-score').allInnerTexts()).map((t) => Number(/: (\d\.\d{2})$/.exec(t)![1]));
@@ -373,7 +373,7 @@ test('the Journal shows other sounds apart from the birds', async ({ page }) => 
 		await expect(strip.nth(to)).toHaveAttribute('aria-expanded', 'true');
 		await expect(strip.nth(at)).toHaveAttribute('aria-expanded', 'false');
 		await expect(strip.nth(to)).toHaveAttribute('tabindex', '0');
-		await expect(hour).toContainText(/Noted (once|\d+ times) in this hour\./);
+		await expect(hour).toContainText(/Heard (once|\d+ times) during this hour\./);
 		await strip.nth(at).click();
 		await expect(bar).toHaveAttribute('aria-expanded', 'true');
 	}
@@ -395,8 +395,8 @@ test('a recording deleted on its own waits in Recently deleted, and comes back',
 		await settled(page);
 		const row = page.locator('li', { hasText: `1 recording of the ${item!.common_name}` });
 		await expect(row).toBeVisible();
-		await row.getByRole('button', { name: 'Put back' }).click();
-		await expect(page.locator('.done')).toContainText(`1 recording of the ${item!.common_name} put back`);
+		await row.getByRole('button', { name: 'Restore' }).click();
+		await expect(page.locator('.done')).toContainText(`1 recording of the ${item!.common_name} restored`);
 	} finally {
 		await post(page, '/api/v2/deleted/recordings/restore', { deleted_utc_ms: done.deleted_utc_ms });
 	}

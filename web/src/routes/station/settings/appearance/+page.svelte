@@ -14,9 +14,9 @@
 	let draft = $state<StationAppearance>({ ...NOTHING });
 	// Field guides elsewhere, for the links on each bird's page.
 	const GUIDE_CHOICES: { key: Guide; title: string; hint: string }[] = [
-		{ key: 'allaboutbirds', title: 'All About Birds', hint: 'The Cornell Lab’s guide to the birds of the Americas. Linked only where the station is in the Americas.' },
-		{ key: 'wikipedia', title: 'Wikipedia', hint: 'In the language the station names its birds in.' },
-		{ key: 'xenocanto', title: 'xeno-canto', hint: 'Recordings of the same bird from all over the world.' }
+		{ key: 'allaboutbirds', title: 'All About Birds', hint: 'The Cornell Lab’s guide to birds of the Americas. Only shown for stations in the Americas.' },
+		{ key: 'wikipedia', title: 'Wikipedia', hint: 'In the same language as your station’s bird names.' },
+		{ key: 'xenocanto', title: 'xeno-canto', hint: 'Recordings of the bird from all over the world.' }
 	];
 	const setGuide = (key: Guide, on: boolean) => (draft.guides = GUIDES.filter((g) => (g === key ? on : draft.guides.includes(g))));
 	/** The customs of the station's place, which alerts follow for whatever is left automatic. */
@@ -68,26 +68,26 @@
 			Automatic follows each person’s own phone or computer, and anyone can choose differently for themselves in
 			<a href="/station/settings/account">Your account</a>.
 		{/snippet}
-		<ChoiceRow label="Theme" hint="Paper by day, forest at night, or one of them always." options={withAuto(THEMES)} value={draft.theme} onchange={(v) => (draft.theme = v)} />
-		<ChoiceRow label="Clock" hint="6:12 PM or 18:12, everywhere a time is shown." options={withAuto(CLOCKS)} value={draft.clock} onchange={(v) => (draft.clock = v)} />
-		<ChoiceRow label="Numbers" hint="Where the comma and the point go in large numbers and decimals." options={withAuto(NUMBERS)} value={draft.numbers} onchange={(v) => (draft.numbers = v)} />
-		<ChoiceRow label="Temperature" hint="In the Journal’s weather and Insights → Weather." options={withAuto(TEMPERATURES)} value={draft.temperature} onchange={(v) => (draft.temperature = v)} />
-		<ChoiceRow label="Wind" hint="Miles an hour, kilometers an hour or meters a second." options={withAuto(WINDS)} value={draft.wind} onchange={(v) => (draft.wind = v)} />
+		<ChoiceRow label="Theme" hint="Use the light or dark theme all the time, or let it follow your device." options={withAuto(THEMES)} value={draft.theme} onchange={(v) => (draft.theme = v)} />
+		<ChoiceRow label="Clock" hint="Shows times as 6:12 PM or 18:12." options={withAuto(CLOCKS)} value={draft.clock} onchange={(v) => (draft.clock = v)} />
+		<ChoiceRow label="Numbers" hint="How commas and periods are used in large numbers and decimals." options={withAuto(NUMBERS)} value={draft.numbers} onchange={(v) => (draft.numbers = v)} />
+		<ChoiceRow label="Temperature" hint="Used in the Journal and in Insights → Weather." options={withAuto(TEMPERATURES)} value={draft.temperature} onchange={(v) => (draft.temperature = v)} />
+		<ChoiceRow label="Wind" hint="Miles per hour, kilometers per hour or meters per second." options={withAuto(WINDS)} value={draft.wind} onchange={(v) => (draft.wind = v)} />
 	</SettingGroup>
 
 	<SettingGroup
 		title="In alerts"
 		titleId="alerts-title"
-		lead="The station writes its alerts itself, so they use the choices above. Whatever is left automatic follows the customs of the station’s place."
+		lead="Alerts use the choices above. Anything left on automatic uses what’s common where the station is."
 	>
 		{#if alerts}
 			<div class="block">
-				<p class="sample" aria-label="How an alert’s time, numbers, temperature and wind will read"><span class="overline">Alerts will read</span><span class="mono">{alerts}</span></p>
+				<p class="sample" aria-label="How times, numbers, temperature and wind will look in alerts"><span class="overline">Alerts will read</span><span class="mono">{alerts}</span></p>
 			</div>
 		{/if}
 	</SettingGroup>
 
-	<SettingGroup title="Field guides" titleId="guides-title" lead="Each bird’s page links to what others have written and recorded about it. Choose which of them to link to.">
+	<SettingGroup title="Field guides" titleId="guides-title" lead="Each bird’s page can link to more about it on other websites. Choose which ones to show.">
 		{#each GUIDE_CHOICES as g (g.key)}
 			<SettingRow label control="switch" title={g.title} hint={g.hint}>
 				<input class="switch" type="checkbox" checked={draft.guides.includes(g.key)} onchange={(e) => setGuide(g.key, e.currentTarget.checked)} />

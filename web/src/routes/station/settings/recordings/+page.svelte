@@ -53,16 +53,16 @@
 	}
 
 	const FORMATS: { value: 'opus' | 'flac' | 'wav'; title: string; text: string }[] = [
-		{ value: 'opus', title: 'Opus (recommended)', text: 'Small and clear: about 20 KB for a few seconds of song.' },
-		{ value: 'flac', title: 'FLAC', text: 'Exactly as heard, about five times larger. For people who analyze the recordings.' },
-		{ value: 'wav', title: 'WAV', text: 'Uncompressed and largest. Only if another program needs it.' }
+		{ value: 'opus', title: 'Opus (recommended)', text: 'Small files that sound clear, about 20 KB for a few seconds of song.' },
+		{ value: 'flac', title: 'FLAC', text: 'Exactly as recorded, but about five times larger. Best if you analyze your recordings.' },
+		{ value: 'wav', title: 'WAV', text: 'Uncompressed, with the largest files. Only choose this if another program needs it.' }
 	];
 	const FULL: { value: 'stop' | 'thin'; title: string; text: string }[] = [
-		{ value: 'stop', title: 'Stop keeping new recordings', text: 'Nothing is removed. New detections are still counted, without a recording, until there is room again.' },
+		{ value: 'stop', title: 'Stop keeping new recordings', text: 'Nothing is removed. New detections still count, but they won’t have recordings until there’s space again.' },
 		{
 			value: 'thin',
-			title: 'Make room by thinning old recordings',
-			text: 'The station checks every five minutes. Short of room, it tidies as above, then thins the oldest months further (down to one recording of each bird a month) until there is room. Pinned ones, ones with a note and each bird’s three best still stay.'
+			title: 'Make space by removing old recordings',
+			text: 'The station checks every five minutes. If space is low, it tidies as described above, then removes more from the oldest months until there’s enough space. It always keeps at least one recording of each bird per month, each bird’s three best, and any that are pinned or have a note.'
 		}
 	];
 
@@ -140,7 +140,7 @@
 	<SettingGroup
 		title="How recordings are saved"
 		titleId="format-title"
-		lead="Each detection keeps a few seconds of sound, for Review, the Journal and each bird’s best recordings."
+		lead="Each detection comes with a few seconds of sound that you can play in Review, the Journal and on each bird’s page."
 	>
 		<OptionList name="codec" labelledby="format-title" options={FORMATS} bind:value={codec} />
 		<SettingRow label id="clip-length" title="Length of each recording">
@@ -160,7 +160,7 @@
 	<SettingGroup
 		title="Tidying old recordings"
 		titleId="tidy-title"
-		lead="Recordings add up. Tidying keeps every one from the last few months, then the best few of each bird in each month. Each bird’s three best of all time (the ones its page plays), pinned recordings, ones with a note and your {old}’s are never touched, and detections always stay: only old audio goes."
+		lead="Tidying saves space by removing older recordings and keeping only the best few of each bird for each month. It never removes a bird’s three best recordings, or any that are pinned, have a note or came from {old}. Your detections always stay. Only the sound is removed."
 	>
 		<SettingRow
 			label
@@ -168,9 +168,9 @@
 			title="Tidy every night"
 			hint="At {night}, after the nightly backup."
 			change={tidyOn && !saved.tidy
-				? `each night at ${night}, older recordings are removed as set below. Their detections stay; only the audio goes.`
+				? `older recordings will be removed every night at ${night}, using the choices below. Only the sound is removed. The detections stay.`
 				: !tidyOn && saved.tidy
-					? 'recordings are no longer tidied at night.'
+					? 'old recordings will no longer be removed every night.'
 					: ''}
 		>
 			<input class="switch" type="checkbox" bind:checked={tidyOn} />
@@ -180,7 +180,7 @@
 				{#each withCurrent([30, 60, 90, 180, 365], keepDays) as d (d)}<option value={d}>{d} days{d === 90 ? ' (recommended)' : ''}</option>{/each}
 			</select>
 		</SettingRow>
-		<SettingRow label title="Then keep, of each bird each month">
+		<SettingRow label title="After that, for each bird each month, keep">
 			<select bind:value={keepBest}>
 				{#each withCurrent([1, 2, 3, 5, 10], keepBest) as k (k)}<option value={k}>the best {k}{k === 3 ? ' (recommended)' : ''}</option>{/each}
 			</select>
@@ -190,12 +190,12 @@
 				{#if preview}
 					<p class="preview">
 						{#if !tidyAsSaved}
-							Save to see how many recordings that would remove. Nothing is removed before {night}.
+							Save to see how many recordings this would remove. Nothing is removed before {night}.
 						{:else if preview.parts.old.count}
-							Right now that would remove {number(preview.parts.old.count)} older recordings ({bytes(preview.parts.old.bytes)}), leaving
-							{bytes(preview.free_bytes + preview.parts.old.bytes)} free.
+							Right now, this would remove {number(preview.parts.old.count)} older recordings ({bytes(preview.parts.old.bytes)}) and
+							leave {bytes(preview.free_bytes + preview.parts.old.bytes)} free.
 						{:else}
-							Right now there’s nothing old enough to tidy.
+							Right now, there’s nothing old enough to remove.
 						{/if}
 					</p>
 				{/if}
@@ -210,9 +210,9 @@
 	<SettingGroup
 		title="A limit for each bird"
 		id="limit"
-		lead="A bird that sings all day can fill a disk on its own. With a limit, each bird keeps its best recordings and no more: the ones you confirmed first, then the clearest. Pinned ones and ones with a note always stay."
+		lead="A bird that sings all day can fill up the disk. With a limit, only its best recordings are kept, starting with the ones you confirmed and then the clearest. Recordings that are pinned or have a note always stay."
 	>
-		<SettingRow label title="Keep, of any one bird">
+		<SettingRow label title="Recordings to keep">
 			<select bind:value={maxPerBird}>
 				<option value={0}>every recording (no limit)</option>
 				{#each withCurrent([25, 50, 100, 200, 500, 1000, 2000], maxPerBird).filter((n) => n > 0) as n (n)}<option value={n}>its best {number(n)}</option>{/each}
@@ -222,16 +222,16 @@
 			{#if preview && saved.max_per_bird && Number(maxPerBird) === saved.max_per_bird}
 				<p class="preview">
 					{#if preview.parts.limit.count}
-						Right now {number(preview.parts.limit.count)} recordings are over the limit ({bytes(preview.parts.limit.bytes)}). They go
-						tonight at {night}.
+						Right now, {number(preview.parts.limit.count)} recordings are over the limit ({bytes(preview.parts.limit.bytes)}). They’ll be
+						removed tonight at {night}.
 					{:else}
-						No bird is over the limit right now.
+						No birds are over the limit right now.
 					{/if}
 				</p>
 			{:else if Number(maxPerBird)}
-				<p class="preview">Save to see how many recordings are over it. Nothing is removed until {night} tonight.</p>
+				<p class="preview">Save to see how many recordings are over the limit. Nothing is removed until {night} tonight.</p>
 			{/if}
-			<a class="go" href="/recordings?view=birds">See how much room each bird takes</a>
+			<a class="go" href="/recordings?view=birds">See how much space each bird uses</a>
 		</div>
 	</SettingGroup>
 
@@ -239,7 +239,7 @@
 		title="When the disk is nearly full"
 		id="when-full"
 		titleId="full-title"
-		lead="Listening and detections carry on either way: only recordings need the room."
+		lead="The station keeps listening and counting birds either way. Only recordings need the space."
 	>
 		<SettingRow label title="Always keep free">
 			<select bind:value={minFree}>
@@ -251,15 +251,15 @@
 			<div class="block">
 				<p class="preview" class:warn={preview.low}>
 					{#if !preview.low}
-						There is {bytes(preview.free_bytes)} free now.
+						{bytes(preview.free_bytes)} is free right now.
 					{:else if preview.when_full === 'stop'}
-						Only {bytes(preview.free_bytes)} is free now, so new recordings aren’t being kept.
+						Only {bytes(preview.free_bytes)} is free right now, so new recordings aren’t being saved.
 					{:else if preview.parts.room.count || preview.parts.old.count}
-						Only {bytes(preview.free_bytes)} is free now: within five minutes the station removes
-						{number(preview.remove_count)} recordings ({bytes(preview.remove_bytes)}) to make room.
-						{#if preview.short}That still won’t be enough, so new recordings aren’t kept below 256 MB free.{/if}
+						Only {bytes(preview.free_bytes)} is free right now. In the next five minutes, the station will remove
+						{number(preview.remove_count)} recordings ({bytes(preview.remove_bytes)}) to make space.
+						{#if preview.short}That still won’t be enough, so new recordings won’t be saved when less than 256 MB is free.{/if}
 					{:else}
-						Only {bytes(preview.free_bytes)} is free now, and no recording is left that may be removed.
+						Only {bytes(preview.free_bytes)} is free right now, and there are no more recordings that can be removed.
 					{/if}
 				</p>
 			</div>
@@ -271,15 +271,14 @@
 			label
 			control="switch"
 			title="Show a photo of each bird"
-			hint="The station fetches one photo per bird it hears from Wikipedia and Wikimedia Commons, with the photographer’s credit, and a sentence or two about the bird from Wikipedia: about 60 KB a bird. Only freely licensed photos are used, and a bird without one keeps a plain tile in its place."
+			hint="For each bird it hears, the station gets one photo from Wikipedia or Wikimedia Commons, with credit to the photographer, and a short description from Wikipedia. This uses about 60 KB per bird. Only freely licensed photos are used, so a few birds may not have one."
 		>
 			<input class="switch" type="checkbox" bind:checked={photosOn} />
 		</SettingRow>
 		{#if photosOn && (!settingsEditor.current?.photos || photos.fetching)}
 			<div class="block">
 				<p class="photos-note" role="status">
-					The first time, photos can take a few seconds to appear while the station fetches them. They show up on their own as
-					they arrive.
+					Photos can take a few seconds to appear the first time.
 				</p>
 			</div>
 		{/if}

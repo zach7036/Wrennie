@@ -71,13 +71,13 @@
 	const restore = (ids: number[]) =>
 		act(async () => {
 			const done = await api.restoreDeleted({ ids });
-			return `${plural(done.restored, 'detection')} put back, with ${done.restored === 1 ? 'its recording and answers' : 'their recordings and answers'}.`;
+			return `${plural(done.restored, 'detection')} restored, with ${done.restored === 1 ? 'its recording and answers' : 'their recordings and answers'}.`;
 		});
 
 	const restoreGroup = (at: number) =>
 		act(async () => {
 			const done = await api.restoreDeleted({ deleted_utc_ms: at });
-			return `${plural(done.restored, 'detection')} put back.`;
+			return `${plural(done.restored, 'detection')} restored.`;
 		});
 
 	function ask(title: string, action: string, what: string, work: () => Promise<string>) {
@@ -91,8 +91,8 @@
 			everything ? 'Remove everything here for good?' : `Remove ${count === 1 ? 'this detection' : `these ${number(count)} detections`} for good?`,
 			everything ? 'Remove all for good' : 'Remove for good',
 			everything
-				? 'Every detection and recording waiting here goes now, and the room they take is freed. This can’t be undone.'
-				: `${count === 1 ? 'It goes' : 'They go'} now, with ${count === 1 ? 'its recording, answers and notes' : 'their recordings, answers and notes'}. This can’t be undone.`,
+				? 'This permanently removes every detection and recording on this page and frees up the space they use. This can’t be undone.'
+				: `This permanently removes ${count === 1 ? 'it, along with its recording, answers and notes' : 'them, along with their recordings, answers and notes'}. This can’t be undone.`,
 			async () => {
 				const done = await api.purgeDeleted(what);
 				const parts = [done.removed ? plural(done.removed, 'detection') : '', done.recordings ? plural(done.recordings, 'recording') : ''].filter(Boolean);
@@ -106,15 +106,15 @@
 		act(async () => {
 			const done = await api.restoreRecordings({ deleted_utc_ms: r.deleted_utc_ms, species_id: r.species_id });
 			return done.restored
-				? `${plural(done.restored, 'recording')} of the ${r.common_name} put back.`
-				: `The ${r.common_name}’s detections have been deleted since, so their recordings wait with them.`;
+				? `${plural(done.restored, 'recording')} of the ${r.common_name} restored.`
+				: `The ${r.common_name}’s detections have since been deleted too. Restore the detections, and their recordings come back with them.`;
 		});
 
 	function purgeAlone(r: DeletedRecordings) {
 		ask(
 			`Remove ${r.recordings === 1 ? 'this recording' : `these ${number(r.recordings)} recordings`} of the ${r.common_name} for good?`,
 			'Remove for good',
-			`${r.recordings === 1 ? 'Its detection stays and still counts' : 'Their detections stay and still count'}; the sound is gone. This can’t be undone.`,
+			`${r.recordings === 1 ? 'Its detection stays and still counts' : 'Their detections stay and still count'}, but there will be nothing to play. This can’t be undone.`,
 			async () => {
 				const done = await api.purgeRecordings({ deleted_utc_ms: r.deleted_utc_ms, species_id: r.species_id });
 				return `${plural(done.removed, 'recording')} removed for good${done.freed_bytes ? `, freeing ${bytes(done.freed_bytes)}` : ''}.`;
@@ -143,21 +143,19 @@
 	<div>
 		<h1 class="page-title">Recently deleted</h1>
 		<p class="lede">
-			Deleted detections wait here for {keepDays} days with their recordings, answers and notes, then go for good. So do recordings
-			deleted on their own.
-			{waiting}
+			Deleted detections and recordings are kept here for {keepDays} days in case you change your mind, and then removed for good. {waiting}
 		</p>
 	</div>
 </header>
 
 {#if !auth.can('admin')}
-	<p class="card empty">Only the station’s admins can delete detections or put them back.</p>
+	<p class="card empty">Only admins can delete detections or restore them.</p>
 {:else if loading}
 	<div class="skeleton" style="height: 220px; border-radius: 20px" aria-hidden="true"></div>
 {:else if !items.length && !alone.length}
 	<section class="card empty">
 		<h2 class="section-title">Nothing deleted</h2>
-		<p>When you delete a detection or a recording, in Recordings or on its own page, it waits here before it’s gone for good.</p>
+		<p>When you delete a detection or a recording, you can restore it from here until it’s removed for good.</p>
 	</section>
 {:else}
 	{#if alone.length}
@@ -177,7 +175,7 @@
 							<span class="when">{bytes(r.bytes)} · deleted {since(r.deleted_utc_ms)}{r.deleted_by ? ` by ${r.deleted_by}` : ''} · {left(r.days_left)}</span>
 						</span>
 						<span class="ways">
-							<button class="btn btn-line sm" type="button" disabled={busy} onclick={() => restoreAlone(r)}><Icon name="undo" size={14} />Put back</button>
+							<button class="btn btn-line sm" type="button" disabled={busy} onclick={() => restoreAlone(r)}><Icon name="undo" size={14} />Restore</button>
 							<button class="for-good" type="button" disabled={busy} onclick={() => purgeAlone(r)}>Remove for good</button>
 						</span>
 					</li>
@@ -193,7 +191,7 @@
 					<p>{plural(g.items.length, 'detection')} · {left(g.items[0].days_left)}</p>
 				</div>
 				{#if g.items.length > 1}
-					<button class="btn btn-line sm" type="button" disabled={busy} onclick={() => restoreGroup(g.at)}><Icon name="undo" size={14} />Put all {number(g.items.length)} back</button>
+					<button class="btn btn-line sm" type="button" disabled={busy} onclick={() => restoreGroup(g.at)}><Icon name="undo" size={14} />Restore all {number(g.items.length)}</button>
 				{/if}
 			</header>
 			<ul>
@@ -205,7 +203,7 @@
 							<span class="when mono">{shortDate(d.local_date)} · {time(d.start_utc_ms, tz)}{d.clips ? '' : ' · no recording'}</span>
 						</span>
 						<span class="ways">
-							<button class="btn btn-line sm" type="button" disabled={busy} onclick={() => restore([d.id])}><Icon name="undo" size={14} />Put back</button>
+							<button class="btn btn-line sm" type="button" disabled={busy} onclick={() => restore([d.id])}><Icon name="undo" size={14} />Restore</button>
 							<button class="for-good" type="button" disabled={busy} onclick={() => purge({ ids: [d.id] }, 1)}>Remove for good</button>
 						</span>
 					</li>
@@ -219,7 +217,7 @@
 	<section class="away" aria-labelledby="away-title">
 		<div>
 			<h2 id="away-title">Remove everything here for good</h2>
-			<p>It frees the room these take now, without waiting out the {keepDays} days. It can’t be undone.</p>
+			<p>This frees up the space now instead of after {keepDays} days. It can’t be undone.</p>
 		</div>
 		<button class="btn btn-danger" type="button" disabled={busy} onclick={() => purge({ everything: true }, total?.detections ?? items.length)}>
 			<Icon name="trash" size={16} />Remove all for good

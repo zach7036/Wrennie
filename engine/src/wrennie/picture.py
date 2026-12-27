@@ -29,10 +29,7 @@ STALE_S = 10 * 60  # how long the last still stands in when the camera doesn't a
 TIMEOUT_S = 8  # how long the camera may take to answer, and between the parts of its answer
 DEADLINE_S = 20  # ...and to send the whole picture
 NAME = "station-picture"
-VIDEO = (
-    "The camera answered with something that isn’t a picture. It needs the address of a "
-    "still picture (a snapshot), not of its video."
-)
+VIDEO = "That address didn’t return a picture. Use the camera’s snapshot address, not its video address."
 
 Fetch = Callable[[str, str | None, str | None], bytes]
 
@@ -56,10 +53,10 @@ def kind_of(data: bytes) -> tuple[str, str] | None:
 
 def _checked(data: bytes) -> tuple[str, str]:
     if len(data) > MAX_BYTES:
-        raise PictureError("That picture is larger than 8 MB. A smaller one will do.")
+        raise PictureError("That picture is larger than 8 MB. Choose a smaller one.")
     kind = kind_of(data)
     if kind is None:
-        raise PictureError("That isn’t a picture the app can show: use a JPEG, PNG or WebP.")
+        raise PictureError("Wrennie can’t show that type of file. Use a JPEG, PNG or WebP picture.")
     return kind
 
 
@@ -132,17 +129,19 @@ def fetch(url: str, username: str | None = None, password: str | None = None) ->
 def _plain(exc: Exception) -> str:
     if isinstance(exc, urllib.error.HTTPError):
         if exc.code in (401, 403):
-            return "The camera asked for a user name and password, or didn’t accept the ones given."
+            return "The camera needs a user name and password, or it didn’t accept the ones you entered."
         if exc.code == 404:
-            return "The camera has nothing at that address (404). Its manual says where its still picture is."
+            return (
+                "There’s nothing at that address (404). Check the camera’s manual for its snapshot address."
+            )
         if 300 <= exc.code < 400:
-            return "The camera sent the station on to another address; give that address instead."
+            return "The camera redirected to a different address. Enter that address instead."
         return f"The camera answered with an error ({exc.code})."
     text = str(exc).lower()
     if "timed out" in text or "timeout" in text:
         return "The camera didn’t answer in time."
     if any(s in text for s in ("getaddrinfo", "name or service", "nodename", "name resolution")):
-        return "The station couldn’t find a camera by that name on its network."
+        return "The station couldn’t find that camera on its network."
     if "refused" in text:
         return "Nothing answered at that address."
     return "The station couldn’t reach the camera."
@@ -196,4 +195,4 @@ class Camera:
             if self._kept is not None and now - self._kept_at < STALE_S:
                 return self._kept
             self._kept = None
-            raise PictureError(self._error or "The camera hasn’t given a picture yet.")
+            raise PictureError(self._error or "The camera hasn’t sent a picture yet.")

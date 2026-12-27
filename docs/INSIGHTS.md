@@ -85,7 +85,7 @@ the migration measures alone (below); the Birds page and each bird's page take t
 | **Confirmed** | A detection that counts: it met the bar in principle 5, or you said yes (*Confirmed by you*) |
 | **Confirmed by you** | Said of a bird: you said yes to one of its recordings, or "Yes, I have this bird" on its page or on the Birds page. Every bird on the Birds page says this or the next |
 | **Identified by BirdNET** | A bird that counts because BirdNET named it and it is likely here: nobody has said yes to it. Nothing to do; the Birds page's "Identified by BirdNET" filter lets you say yes to several quickly |
-| **Waits for your yes** | A bird heard clearly when it was only possible here, and not on the list yet. Nothing of it counts until you say yes, in Review or on its page; then all of it does |
+| **Waits for your approval** | A bird heard clearly when it was only possible here, and not on the list yet. Nothing of it counts until you say yes, in Review or on its page; then all of it does |
 | **Set aside** | Heard when the bird was unlikely here: kept, not counted, not asked about, no alert. Listed in Review → Set aside for 30 days, each with "It was here" |
 | **Left out** | A bird you've said never to count, or said no to in each recording Review played. Its page can bring it back |
 | **Heard once** | A bird counted on one day only that nobody has confirmed. Nothing to do: it says how little the bird's place on the list rests on, until it is heard on another day or confirmed |
@@ -302,7 +302,7 @@ visit it counted.
   visit at once isn't taken for a check of each recording.
 - **How likely each bird was here decides the rest**, by the week each detection was heard in, as
   for what is heard from now on (principle 5): a bird that was only ever possible when it was
-  heard waits for your yes, and what was heard of a bird when it was unlikely is set aside. No
+  heard waits for your approval, and what was heard of a bird when it was unlikely is set aside. No
   recording of those may be left, so Review lists them under its questions ("less usual birds
   from BirdNET-Pi Enhanced") with "I have this bird" and "Leave it out". One yes brings a bird
   back with all its days.
@@ -331,8 +331,5 @@ marked with their status.
   sorts by a bird's best score in the stretch, which says more than an average over faint and
   clear calls alike. **Export** saves the birds shown, in the order shown, as a CSV made in the
   browser: detections, days heard, clearest score, first and last heard on the station's clock.
-- **eBird checklists** hold only birds someone confirmed by listening, one line for each bird in
-  each hour, never the model's word alone ("All observations reported" is No). A stationary
-  checklist is as long as the station really listened that hour.
 - **This year against last** places every week in its week of the year (weeks start on Monday), so
   the two years line up even when the station started listening part-way through a year.

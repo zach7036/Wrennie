@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import csv
-import datetime as dt
 import io
-import sqlite3
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
@@ -16,7 +14,7 @@ from ...likely import POSSIBLE, UNLIKELY
 from ...store import connect, reviewing
 from ...store import queries as q
 from ...timeutil import from_utc_ms
-from ..context import App, AppContext, Db
+from ..context import App, Db
 
 DATE = r"^\d{4}-\d{2}-\d{2}$"
 
@@ -194,97 +192,5 @@ def _not_counted(status: str, marks: str, hits: int, conf: float, clear: tuple[i
     if UNLIKELY in marks:
         return "set aside: unlikely here that week"
     if POSSIBLE in marks and (hits >= clear[0] or conf >= clear[1] or q.BIRDNETPI_WORD in marks):
-        return "waits for your yes"
+        return "waits for your approval"
     return "heard faintly"
-
-
-def _ebird(
-    ctx: AppContext,
-    con: sqlite3.Connection,
-    first: str | None,
-    last: str | None,
-    location: str,
-    state: str,
-    country: str,
-    protocol: str,
-    observers: int,
-    comments: str,
-) -> list[list[str]]:
-    from ...export import ebird_rows
-
-    loc = ctx.settings.location
-    return ebird_rows(
-        con,
-        ctx.tz(),
-        location=" ".join(location.split()) or ctx.settings.station_name,
-        latitude=loc.latitude,
-        longitude=loc.longitude,
-        first=first,
-        last=last,
-        state=state.upper(),
-        country=country.upper(),
-        protocol=protocol,
-        observers=observers,
-        comments=" ".join(comments.split()),
-    )
-
-
-# What a checklist says of itself, as someone exporting chooses (the Explore page's eBird dialog).
-EbirdLocation = Annotated[str, Query(max_length=120)]
-EbirdState = Annotated[str, Query(pattern=r"^[A-Za-z0-9]{0,3}$")]
-EbirdCountry = Annotated[str, Query(pattern=r"^([A-Za-z]{2})?$")]
-EbirdObservers = Annotated[int, Query(ge=1, le=99)]
-EbirdComments = Annotated[str, Query(max_length=400)]
-
-
-@router.get("/export/ebird")
-def preview_ebird(
-    ctx: App,
-    con: Db,
-    first: Annotated[str | None, Query(alias="from", pattern=DATE)] = None,
-    last: Annotated[str | None, Query(alias="to", pattern=DATE)] = None,
-    location: EbirdLocation = "",
-    state: EbirdState = "",
-    country: EbirdCountry = "",
-    protocol: Literal["stationary", "incidental"] = "stationary",
-    observers: EbirdObservers = 1,
-    comments: EbirdComments = "",
-) -> dict:
-    """What the eBird file would hold, before it is downloaded: how much, and its first lines."""
-    from ...export import EBIRD_COLUMNS
-
-    rows = _ebird(ctx, con, first, last, location, state, country, protocol, observers, comments)
-    dates = sorted({dt.datetime.strptime(r[8], "%m/%d/%Y").date().isoformat() for r in rows})
-    return {
-        "columns": list(EBIRD_COLUMNS),
-        "lines": len(rows),
-        "checklists": len({(r[8], r[9]) for r in rows}),
-        "birds": len({(r[1], r[2]) for r in rows}),
-        "first_date": dates[0] if dates else None,
-        "last_date": dates[-1] if dates else None,
-        "rows": rows[:6],
-    }
-
-
-@router.get("/export/ebird.csv")
-def export_ebird(
-    ctx: App,
-    con: Db,
-    first: Annotated[str | None, Query(alias="from", pattern=DATE)] = None,
-    last: Annotated[str | None, Query(alias="to", pattern=DATE)] = None,
-    location: EbirdLocation = "",
-    state: EbirdState = "",
-    country: EbirdCountry = "",
-    protocol: Literal["stationary", "incidental"] = "stationary",
-    observers: EbirdObservers = 1,
-    comments: EbirdComments = "",
-) -> StreamingResponse:
-    """Birds you've confirmed, as hourly checklists in eBird's Record Format."""
-    rows = _ebird(ctx, con, first, last, location, state, country, protocol, observers, comments)
-    out = io.StringIO()
-    csv.writer(out).writerows(rows)  # eBird's format has no header line
-    return StreamingResponse(
-        iter([out.getvalue()]),
-        media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="wrennie-ebird.csv"'},
-    )

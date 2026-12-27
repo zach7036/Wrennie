@@ -105,34 +105,34 @@
 				cls: 'chip-moss',
 				icon: 'check',
 				why: d.counted_in
-					? `BirdNET called this ${aBird(d.original.common_name)}. You said it was ${aBird(e.common_name)}, which has its own detection at that moment (${timeSeconds(d.counted_in.start_utc_ms, tz)}). That one counts, so this one isn’t counted again.`
+					? `BirdNET called this ${aBird(d.original.common_name)}. You said it was ${aBird(e.common_name)}, which already has a detection at the same moment (${timeSeconds(d.counted_in.start_utc_ms, tz)}). That one counts, so this one doesn’t.`
 					: `BirdNET called this ${aBird(d.original.common_name)}. You said it was ${aBird(e.common_name)}, so it counts as one.`
 			};
 		if (e.status === 'verified') return { chip: 'You said yes', cls: 'chip-moss', icon: 'check', why: 'You listened and confirmed it, so it counts.' };
-		if (e.status === 'rejected') return { chip: 'You said no', cls: 'chip-ember', icon: 'x', why: 'You said this wasn’t the bird, so it’s left out of every count. It isn’t deleted.' };
+		if (e.status === 'rejected') return { chip: 'You said no', cls: 'chip-ember', icon: 'x', why: 'You said this wasn’t the bird, so it isn’t counted. It hasn’t been deleted.' };
 		if (e.status === 'confirmed') {
 			if (flags.includes('established')) return { chip: 'Counted', cls: 'chip-moss', why: 'This bird is well established here, so one clear detection is enough to count.' };
 			if (flags.includes('birdnetpi_word'))
 				return {
 					chip: 'Counted',
 					cls: 'chip-moss',
-					why: `${old} counted this, so it counts here too. It was heard faintly or only once, so Wrennie on its own would have waited to hear more.`
+					why: `${old} counted this, so it counts here too. It was heard faintly or only once, so Wrennie wouldn’t have counted it on its own.`
 				};
 			return { chip: 'Counted', cls: 'chip-moss', why: 'Heard clearly, more than once, so the station counted it.' };
 		}
 		if (flags.includes('doubted'))
-			return { chip: 'Not counted', cls: 'chip-quiet', why: 'This bird is left out at your station (by “Never count this bird”, or by your answers in Review), so nothing of it counts. Its own page can bring it back.' };
+			return { chip: 'Not counted', cls: 'chip-quiet', why: 'This bird isn’t counted at your station, either because of “Never count this bird” or your answers in Review. You can change that on its page.' };
 		if (flags.includes('under_score'))
-			return { chip: 'Not counted', cls: 'chip-quiet', why: 'It scored under this bird’s own score to count from, which was set to hold for earlier detections too. It isn’t deleted: the bird’s own page can count it again, and so does a yes here.' };
+			return { chip: 'Not counted', cls: 'chip-quiet', why: 'It scored below the minimum set for this bird, which also applies to earlier detections. It hasn’t been deleted. To count it, say yes here or change the score on the bird’s page.' };
 		if (flags.includes('out_of_range'))
 			return {
 				chip: 'Set aside',
 				cls: 'chip-quiet',
-				why: 'Hardly anyone reports this bird near here at this time of year, so it was set aside: not counted, however sure the sound was. If it really was here, say so in Review, under Set aside.'
+				why: 'This bird is rarely reported near here at this time of year, so it was set aside and not counted. If it really was here, you can say so in Review, under Set aside.'
 			};
 		if (flags.includes('less_likely') && (e.hits >= 2 || e.max_conf >= 0.85))
-			return { chip: 'Waits for your yes', cls: 'chip-quiet', why: 'This bird is only possible here at this time of year and isn’t on your list yet, so it waits in Review for your yes.' };
-		return { chip: 'Heard faintly', cls: 'chip-quiet', why: 'Heard too briefly or too faintly to count on its own. It’s kept, and counts once you say yes.' };
+			return { chip: 'Waits for your approval', cls: 'chip-quiet', why: 'This bird is less likely here at this time of year and isn’t on your list yet, so it’s waiting in Review for your approval.' };
+		return { chip: 'Heard faintly', cls: 'chip-quiet', why: 'It was too short or too faint to count on its own. It’s kept, and it will count if you say yes.' };
 	});
 
 	const facts = $derived.by(() => {
@@ -198,16 +198,16 @@
 		if (d?.original)
 			return {
 				title: `${who} heard ${aBird(e.common_name)}`,
-				text: `This replaces BirdNET’s answer, ${d.original.common_name}. ${d.counted_in ? COUNTS_ONCE : `It counts as ${aBird(e.common_name)} now.`}`,
+				text: `This replaces BirdNET’s answer, ${d.original.common_name}. ${d.counted_in ? COUNTS_ONCE : `It now counts as ${aBird(e.common_name)}.`}`,
 				icon: 'check',
 				settles: true
 			};
 		if (latest.verdict === 'yes') return { title: `${who} heard ${aBird(e.common_name)}`, text: 'Confirmed, so it counts.', icon: 'check', settles: true };
 		if (latest.verdict === 'unsure') return { title: `${who} couldn’t tell`, text: 'Nothing changes.', icon: 'help', settles: false };
-		const out = 'It’s left out of every count';
+		const out = 'It isn’t counted';
 		if (latest.reason === 'not_bird') return { title: `${who} heard no bird at all`, text: `${out}.`, icon: 'x', settles: true };
-		if (latest.reason === 'other_bird') return { title: `${who} heard another bird`, text: 'Nobody has said which, so it’s left out of every count.', icon: 'birds', settles: true };
-		if (latest.reason === 'not_wild') return { title: `${who} said it isn’t a wild bird`, text: `${out}, with no mark against the bird.`, icon: 'x', settles: true };
+		if (latest.reason === 'other_bird') return { title: `${who} heard another bird`, text: 'Nobody has said which one, so it isn’t counted.', icon: 'birds', settles: true };
+		if (latest.reason === 'not_wild') return { title: `${who} said it isn’t a wild bird`, text: `${out}, and it won’t affect the bird’s other detections.`, icon: 'x', settles: true };
 		return { title: `${who} said it isn’t ${aBird(e.common_name)}`, text: `${out}.`, icon: 'x', settles: true };
 	});
 	/** For whoever can answer: the answer stands where the question was, until they change it. */
@@ -301,11 +301,11 @@
 				const done = await api.deleteRecordings([at]);
 				await load(at);
 				say(at, {
-					text: `Recording deleted; the detection stays and still counts. ${done.days} days to change your mind.`,
+					text: `Recording deleted. The detection stays and still counts. You can restore the recording for ${done.days} days.`,
 					undo: async () => {
 						await api.restoreRecordings({ deleted_utc_ms: done.deleted_utc_ms });
 						await load(at);
-						say(at, { text: 'Recording put back.' });
+						say(at, { text: 'Recording restored.' });
 					}
 				});
 				return;
@@ -399,7 +399,7 @@
 {#if missing}
 	<section class="card gone">
 		<h1 class="page-title">That detection isn’t here</h1>
-		<p>It may have been deleted. Deleted detections wait in Recently deleted for 30 days, where an admin can put them back.</p>
+		<p>It may have been deleted. An admin can restore deleted detections from Recently deleted for 30 days.</p>
 		<div class="gone-ways">
 			<a class="btn btn-ink" href="/journal">Open the Journal</a>
 			{#if canDelete}<a class="btn btn-line" href="/recordings/deleted">Recently deleted</a>{/if}
@@ -447,7 +447,7 @@
 					disabled={busy}
 					onclick={pin}
 					aria-pressed={e.clip.pinned}
-					title="A pinned recording is never tidied away, and leads the bird’s best recordings."
+					title="Pinned recordings are never removed automatically, and they’re shown first on the bird’s page."
 				>
 					<Icon name="pin" size={16} />{e.clip.pinned ? 'Unpin' : 'Pin'}<span class="visually-hidden">{' '}the recording</span>
 				</button>
@@ -460,7 +460,7 @@
 			<label class="field">
 				<span class="label">A note about this {e.common_name}</span>
 				<textarea bind:this={noteField} bind:value={noteText} rows="2" maxlength="4000" placeholder="What you saw or heard, or why you are sure"></textarea>
-				<span class="hint">Notes are kept with the bird. This one goes under {longDate(e.local_date)}, the day of this detection.</span>
+				<span class="hint">Notes are saved on the bird’s page. This one will be dated {longDate(e.local_date)}, the day of this detection.</span>
 			</label>
 			<div class="note-ways">
 				<button class="btn btn-ink" type="submit" disabled={busy || !noteText.trim()}>Save the note</button>
@@ -478,7 +478,7 @@
 				<p id="ask-what">
 					{answered.text}
 					{#if d.counted_in}<a class="counts" href="/detections/{d.counted_in.id}">Open the one that counts</a>{/if}
-					{#if unlabelled}The “Might not be a bird” label is gone, and Wrennie compares others with this one.{/if}
+					{#if unlabelled}The “Might not be a bird” label is gone, and Wrennie will learn from your answer.{/if}
 					<span class="mono">{sinceOf(latest.created_utc_ms)}{latest.visit ? ', with the rest of its visit' : ''}{latest.from_birdnet_pi ? `, in ${old}` : ''}</span>
 				</p>
 			</div>
@@ -509,7 +509,7 @@
 					class="btn btn-line"
 					type="button"
 					disabled={busy || latest?.reason === 'not_bird'}
-					title="A dog, a gate, the wind: it leaves the counts, and Wrennie learns the sound"
+					title="A dog, a gate or the wind. It won’t be counted, and Wrennie learns the sound"
 					onclick={() => answer('no', 'not_bird')}><Icon name="x" size={17} />No bird at all</button
 				>
 				<button class="btn btn-line" type="button" disabled={busy} onclick={() => answer('unsure')}><Icon name="help" size={17} />Can’t tell</button>
@@ -517,7 +517,7 @@
 					class="btn btn-quiet"
 					type="button"
 					disabled={busy || latest?.reason === 'not_wild'}
-					title="It leaves the counts, with no mark against the bird or against BirdNET"
+					title="It won’t be counted, and it won’t affect the bird’s other detections"
 					onclick={() => answer('no', 'not_wild')}
 				>
 					Not a wild bird: a recording, a pet bird or the TV
@@ -554,7 +554,7 @@
 				<div>
 					<h2 id="visit-title" class="section-title">The visit it belongs to</h2>
 					<p class="lead-in">
-						{plural(d.visit.detections.length, 'detection')} between {time(d.visit.start_utc_ms, tz)} and {time(d.visit.end_utc_ms, tz)}, with no gap longer than {plural(d.visit.gap_minutes, 'minute')}.
+						{plural(d.visit.detections.length, 'detection')} between {time(d.visit.start_utc_ms, tz)} and {time(d.visit.end_utc_ms, tz)}, no more than {plural(d.visit.gap_minutes, 'minute')} apart.
 					</p>
 				</div>
 				<ul class="visit">
@@ -587,7 +587,7 @@
 						{#if doubt.birdnet}<p>{doubt.birdnet}</p>{/if}
 						{#if doubt.alike}
 							<p>
-								It sounds more like recordings marked “No bird at all” than like ones marked “Yes”.
+								This sounds more like recordings marked “No bird at all” than ones marked “Yes”.
 								{#if doubt.like}<a href="/detections/{doubt.like.id}">The closest one: {doubt.like.common_name}, {shortDate(doubt.like.local_date)}, {time(doubt.like.start_utc_ms, tz)}</a>{/if}
 							</p>
 						{/if}
@@ -595,12 +595,12 @@
 							<p class="teach">
 								<Icon name="check" size={16} weight={2.4} />
 								<span>
-									{#if doubt.none}No {e.common_name} has a “Yes” yet, so there’s no real one to compare it with. <strong>If you hear one here, say yes.</strong>{:else}<strong>If you do hear the bird, say yes.</strong>{/if}
+									{#if doubt.none}No {e.common_name} has been marked “Yes” yet, so there’s no real one to compare it with. <strong>If you hear one here, say yes.</strong>{:else}<strong>If you do hear the bird, say yes.</strong>{/if}
 									Wrennie learns from it.
 								</span>
 							</p>
 						{/if}
-						<p class="only">It’s only a label: your counts stay the same.</p>
+						<p class="only">This is only a label. Your counts stay the same.</p>
 					</div>
 				{/if}
 				<dl class="kv facts">
@@ -638,7 +638,7 @@
 		<section class="away" aria-labelledby="away-title">
 			<div>
 				<h2 id="away-title">Delete this detection</h2>
-				<p>You choose what goes: the detection with its recording, or only the recording. Either waits in Recently deleted for 30 days.</p>
+				<p>You can delete the detection and its recording, or only the recording. You can restore either one from Recently deleted for 30 days.</p>
 			</div>
 			<button class="btn btn-danger" type="button" disabled={busy} onclick={() => (deleteOpen = true)}><Icon name="trash" size={16} />Delete…</button>
 		</section>
@@ -663,7 +663,7 @@
 	<BirdPicker
 		bind:open={pickerOpen}
 		title="Which bird is it?"
-		lead="BirdNET called this {aBird(d.original ? d.original.common_name : e.common_name)}. Choose what it really was; its answer is kept alongside yours."
+		lead="BirdNET called this {aBird(d.original ? d.original.common_name : e.common_name)}. Choose what it really was. BirdNET’s original answer is saved too."
 		exclude={e.sci_name}
 		onchoose={changeBird}
 	/>

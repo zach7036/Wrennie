@@ -158,7 +158,7 @@ def save_settings(body: SettingsIn, request: Request, ctx: App, con: Db, identit
         return JSONResponse(
             status_code=409,
             content={
-                "detail": "Someone else saved the settings a moment ago. Here they are; make your change again.",
+                "detail": "Someone else just changed the settings. Here are the latest ones. Make your change again.",
                 "settings": _full(ctx, con),
             },
         )
@@ -247,7 +247,7 @@ def test_source(body: SourceTestIn, ctx: App) -> dict:
     try:
         src = Source.model_validate({"name": raw.get("name") or "Test", **raw})
     except Exception as exc:
-        raise HTTPException(422, "Fill in the microphone's device or the stream's address first.") from exc
+        raise HTTPException(422, "Enter the microphone's device name or the stream's address first.") from exc
     source = make_source(src, 48000, ctx.settings_store.secrets)
     if src.kind == "stream" and (username or password):
         clean, url_user, url_password = split_credentials(src.url)

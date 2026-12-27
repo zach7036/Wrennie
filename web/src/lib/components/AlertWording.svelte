@@ -121,7 +121,7 @@
 		<textarea bind:this={inputs.body} bind:value={body} onfocus={() => (last = 'body')} rows="2" maxlength="2000" placeholder="Wrennie’s own wording"></textarea>
 	</label>
 	<div class="places" role="group" aria-labelledby="{uid}-says">
-		<span class="label" id="{uid}-says">What a message can say <span class="soft">(choose one to put it in)</span></span>
+		<span class="label" id="{uid}-says">Details you can add <span class="soft">(choose one to insert it)</span></span>
 		<div class="chips">
 			{#each offered as p (p.name)}
 				<button type="button" class="place" class:on={told === p.name} onclick={() => put(p.name)} onmouseenter={() => (told = p.name)} onfocus={() => (told = p.name)}>
@@ -136,12 +136,12 @@
 	</div>
 	<label class="check">
 		<input type="checkbox" bind:checked={onePerBird} />
-		A message for each bird, even when several come at once
+		Send a separate message for each bird, even when several are heard at once
 	</label>
 	{#if !onePerBird}
 		<label class="check">
 			<input type="checkbox" bind:checked={several} />
-			Word it differently when several birds come at once
+			Use different wording when several birds are heard at once
 		</label>
 	{/if}
 	{#if several && !onePerBird}
@@ -161,13 +161,13 @@
 		{#if shown?.unknown.length}
 			<p class="warn">
 				{shown.unknown.map((n) => `{${n}}`).join(', ')}
-				{shown.unknown.length === 1 ? 'isn’t' : 'aren’t'} something a message can say. Choose from the list, or write it without the braces.
+				{shown.unknown.length === 1 ? 'isn’t a detail' : 'aren’t details'} you can add. Choose from the list, or remove the braces.
 			</p>
 		{/if}
 		{#if usesLink && shown && !shown.link}
-			<p class="warn">Links stay empty until the station knows its web address: <a href="/station/settings/station#address-title">Settings → Station</a>.</p>
+			<p class="warn">Links stay empty until you set the station’s web address in <a href="/station/settings/station#address-title">Settings → Station</a>.</p>
 		{/if}
-		<span class="hint">Times and numbers follow the station’s own clock and units.</span>
+		<span class="hint">Times and numbers use the station’s clock and units.</span>
 	</div>
 
 	{#if error}<p class="form-error" role="alert">{error}</p>{/if}

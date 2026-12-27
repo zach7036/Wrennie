@@ -106,7 +106,6 @@ the station's rule instead, leaving the weaker visits unconfirmed.
 | `photos.py` | Birds' photos from Wikipedia and Wikimedia Commons: freely licensed, credited, fetched once |
 | `about.py` | A sentence or two about each bird from the opening of its Wikipedia article: quoted as written, credited (CC BY-SA 4.0), fetched with the photos |
 | `notify/` | Alerts: what counts as news, where alerts go and in whose words, queuing and sending them (webhooks, Apprise, MQTT, Web Push, BirdWeather), and telling uptime monitors the station is listening |
-| `export.py` | eBird checklists of the birds confirmed in Review, with the details whoever exports them chooses |
 | `guides.py` | Field guides elsewhere that a bird's page links to, each found by the bird's own names |
 | `backup.py`, `retention.py` | Backups (made, checked, kept, restored); keeping recordings in check: tidying old ones, a limit for each bird, making room when the disk is nearly full |
 | `fullbackup.py` | The full backup, with recordings: one .tar written as it is downloaded, and read back, checked and staged as it is uploaded |

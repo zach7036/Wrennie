@@ -126,19 +126,19 @@ test('Coming from BirdNET-Pi: its settings are looked through, and only what is 
 	await expect(coming.getByText('Choose birds.db')).toBeHidden();
 	await fitsAndReads(page, 'on Coming from BirdNET-Pi, before anything is chosen');
 
-	await coming.getByText('Only how it was set up: its settings files').click();
+	await coming.getByText('Bring over only its settings').click();
 	await coming.locator('input[type=file][multiple]').setInputFiles(FILES);
 	const review = coming.getByRole('group', { name: 'What would be brought over' });
 	await expect(review).toBeVisible();
-	await expect(coming.getByText('Not read: holiday.jpg')).toBeVisible();
+	await expect(coming.getByText('Skipped: holiday.jpg')).toBeVisible();
 	// What each thing would become is said, with what the station has now; passwords stay behind, unshown.
 	// The score a bird counted from is said and left where it was: it is a number of the model
 	// BirdNET-Pi ran, and the newer one here scores the same call higher. No box to tick; the reason given.
-	const sure = review.locator('li', { hasText: 'How sure before counting a bird' });
+	const sure = review.locator('li', { hasText: 'Minimum score to count a bird' });
 	await expect(sure).toContainText('Confidence 0.7 at sensitivity 1.25');
-	await expect(sure).toContainText('Wrennie runs the newer BirdNET model (V3.0), which scores the same call higher');
+	await expect(sure).toContainText('Wrennie uses the newer BirdNET model (V3.0), which gives higher scores than the older one');
 	await expect(sure).toContainText('Wrennie counts from');
-	await expect(sure.getByRole('link', { name: 'Where it is here' })).toHaveAttribute('href', '/station/settings/detection#sure-title');
+	await expect(sure.getByRole('link', { name: 'Open this setting' })).toHaveAttribute('href', '/station/settings/detection#sure-title');
 	await expect(review.locator('[id="take-min_conf"]')).toHaveCount(0);
 	// (The clock was chosen by its owner: ticked. What BirdNET-Pi's installer chose, the light theme, starts unticked, and says so.)
 	await expect(review.locator('li', { hasText: 'BirdNET-Pi’s default' }).first()).toBeVisible();
@@ -175,11 +175,11 @@ test('Its backup file is sent whole, and its settings come back to be looked thr
 	let sent = 0;
 	page.on('request', (r) => r.url().includes('/import/birdnetpi/backup') && sent++);
 	await chooser.setInputFiles({ name: 'holiday.tar', mimeType: 'application/x-tar', buffer: Buffer.from('not a backup at all '.repeat(200)) });
-	await expect(coming.getByRole('alert')).toContainText('isn’t a backup made by BirdNET-Pi');
+	await expect(coming.getByRole('alert')).toContainText('That file isn’t a BirdNET-Pi backup');
 	expect(sent).toBe(0);
 	// ...and a .tar of something else is refused by the station, in words.
 	await chooser.setInputFiles({ name: 'holiday.tar', mimeType: 'application/x-tar', buffer: tar({ 'holiday/notes.txt': 'hello' }) });
-	await expect(coming.getByRole('alert')).toContainText('holds none of what a BirdNET-Pi backup does');
+	await expect(coming.getByRole('alert')).toContainText('That file doesn’t have anything from a BirdNET-Pi backup in it');
 	expect(sent).toBe(1);
 
 	// A backup with only its settings in it (no history, no recordings): nothing is brought in, and
@@ -188,12 +188,12 @@ test('Its backup file is sent whole, and its settings come back to be looked thr
 	await chooser.setInputFiles({ name: 'backup-20260927T101500.tar', mimeType: 'application/x-tar', buffer: backup });
 	const review = coming.getByRole('group', { name: 'What would be brought over' });
 	await expect(review).toBeVisible({ timeout: 30_000 });
-	await expect(review).toContainText('How sure before counting a bird');
+	await expect(review).toContainText('Minimum score to count a bird');
 	await expect(coming.getByRole('list', { name: 'The files read' })).toContainText('birdnet.conf');
 	await expect(coming.getByText('had no birds.db in it')).toBeVisible();
 	// Its backups never hold its whitelist or its front-page note: that is said, with where to find them.
-	await expect(coming.getByText('BirdNET-Pi’s backup never holds')).toContainText('whitelist_species_list.txt');
-	await expect(coming.getByText('Not among them:')).not.toContainText('whitelist_species_list.txt');
+	await expect(coming.getByText('BirdNET-Pi’s backup doesn’t include')).toContainText('whitelist_species_list.txt');
+	await expect(coming.getByText('These weren’t included:')).not.toContainText('whitelist_species_list.txt');
 	const job = await get(page, '/api/v2/import/birdnetpi');
 	expect(job.running).toBeFalsy();
 	expect((await get(page, '/api/v2/now')).today).toEqual(heard);
@@ -238,13 +238,13 @@ test('A BirdNET-Pi on the same computer is offered first, and its recordings can
 
 	// Recordings that still play from its folder: copies can be kept while there is room for them all.
 	const recordings = coming.getByRole('region', { name: 'Its recordings' });
-	await expect(recordings).toContainText('1,234 recordings still play from BirdNET-Pi’s own folder (3.5 GB)');
+	await expect(recordings).toContainText('1,234 recordings still play from BirdNET-Pi’s folder (3.5 GB)');
 	await expect(recordings.getByRole('button', { name: 'Keep copies here' })).toBeEnabled();
 	await fitsAndReads(page, 'on Coming from BirdNET-Pi, with one on the same computer');
 	free = 1e9;
 	await page.reload();
 	await settled(page);
-	await expect(card(page).getByRole('region', { name: 'Its recordings' })).toContainText('need more room than the station has free (1.0 GB)');
+	await expect(card(page).getByRole('region', { name: 'Its recordings' })).toContainText('There isn’t enough free space to copy them all. The station has 1.0 GB free.');
 	await expect(card(page).getByRole('button', { name: 'Keep copies here' })).toBeDisabled();
 });
 
@@ -255,7 +255,7 @@ test('Setting up, and Backups, both lead to it', async ({ page }) => {
 	await expect(page.getByRole('heading', { level: 2, name: 'Its backup: everything in one file' })).toBeVisible();
 	await expect(page.getByRole('heading', { level: 2, name: 'What it heard' })).toBeVisible();
 	await expect(page.getByRole('heading', { level: 2, name: 'How it was set up' })).toBeVisible();
-	await page.getByText('Only what it heard: a copy of birds.db').click();
+	await page.getByText('Bring over only its detections, from a copy of birds.db').click();
 	await expect(page.getByText('Choose birds.db')).toBeVisible();
 	await fitsAndReads(page, 'on the wizard’s Coming from BirdNET-Pi step');
 
@@ -300,20 +300,20 @@ test('Switching over from a BirdNET-Pi on the same computer, and going back', as
 	// Where things stand comes first (whoever reads this is in Wrennie already): both are running, and
 	// it is BirdNET-Pi that has the microphone. Then why one would switch: what Wrennie is, by what it has.
 	await expect(taking.getByRole('heading', { name: 'The last step: switch over to Wrennie' })).toBeVisible();
-	await expect(taking.locator('p').first()).toContainText('Right now, both are running on this computer. BirdNET-Pi is still the one in charge: it has the microphone');
-	await expect(taking.locator('p').nth(1)).toContainText('Switch over, and Wrennie runs your station by itself. It is a completely new app, built from the ground up');
+	await expect(taking.locator('p').first()).toContainText('Right now, both are running on this computer. BirdNET-Pi is still in charge of the microphone');
+	await expect(taking.locator('p').nth(1)).toContainText('Switch over, and Wrennie runs your station by itself. It’s a completely new app, built from the ground up');
 	// What stops is an app. The model is BirdNET still, in a newer version: said before anything is asked.
-	await expect(taking).toContainText('Your birds are still named by BirdNET, in its newer version.');
-	await expect(taking).toContainText('BirdNET+ V3.0, which knows nearly 10,000 birds, where the one BirdNET-Pi uses knows about 6,500');
+	await expect(taking).toContainText('Your birds are still named by BirdNET, in a newer version.');
+	await expect(taking).toContainText('BirdNET+ V3.0, which knows nearly 10,000 birds, compared with about 6,500 in the version BirdNET-Pi uses');
 	await expect(taking).toContainText('BirdNET-Pi is stopped, not removed');
 	await expect(taking).toContainText('Wrennie will listen to USB PnP Sound Device.'); // (one microphone: nothing to choose)
 	await taking.getByRole('button', { name: 'Switch over to Wrennie' }).click();
 	let box = await fitsShortWindow('Switch over to Wrennie?');
-	await expect(box.getByRole('listitem').first()).toContainText('Wrennie runs your station by itself. A completely new app, built from the ground up');
-	await expect(box).toContainText('Your birds are still named by BirdNET, in its newer version');
-	await expect(box).toContainText('if it gives no sound, BirdNET-Pi is put back as it was');
-	await expect(box).toContainText('The BirdNET-Pi app stops recording');
-	await expect(box).toContainText('Nothing of BirdNET-Pi’s is deleted');
+	await expect(box.getByRole('listitem').first()).toContainText('Wrennie runs your station by itself. It’s a completely new app, built from the ground up');
+	await expect(box).toContainText('Your birds are still named by BirdNET, in a newer version');
+	await expect(box).toContainText('If there’s no sound, BirdNET-Pi goes back to how it was');
+	await expect(box).toContainText('The BirdNET-Pi app finishes analyzing its last recordings');
+	await expect(box).toContainText('Nothing in BirdNET-Pi is deleted');
 	await box.getByRole('button', { name: 'Cancel' }).click();
 	expect(asked, 'nothing is asked until it is said outright').toEqual([]);
 
@@ -323,13 +323,13 @@ test('Switching over from a BirdNET-Pi on the same computer, and going back', as
 	await expect(taking.getByRole('status')).toContainText('Switching over.');
 	await expect(taking.getByRole('button')).toHaveCount(0); // (nothing to press while it is done)
 	expect(asked).toEqual([{ action: 'over', microphone: usb.device }]);
-	const steps = ['BirdNET-Pi stopped recording.', 'The microphone was tried, and it hears.', 'BirdNET-Pi’s services are stopped, and kept from starting again.'];
+	const steps = ['BirdNET-Pi stopped recording.', 'The microphone was tested, and it works.', 'BirdNET-Pi is stopped and won’t start again on its own.'];
 	// (The helper writes plain apostrophes; the page sets them as it sets its own.)
 	state = { ...beside, switched: true, microphones: [], port_80: true, last: { action: 'over', ok: true, message: 'Wrennie has taken over from BirdNET-Pi.', steps: steps.map((s) => s.replace('’', "'")), at_utc_ms: Date.now() } };
 	await expect(taking).toContainText('Wrennie has taken BirdNET-Pi’s place.', { timeout: 15_000 });
 	await expect(taking.getByRole('heading', { name: 'Wrennie runs your station now' })).toBeVisible(); // done wins over to-do
-	await expect(taking).toContainText('at this computer’s plain address too');
-	await expect(taking).toContainText('Your birds are still named by BirdNET, in its newer version (BirdNET+ V3.0).');
+	await expect(taking).toContainText(/The web address you used for\s+BirdNET-Pi( Enhanced)? now opens Wrennie too\./);
+	await expect(taking).toContainText('Your birds are still named by BirdNET, in a newer version (BirdNET+ V3.0).');
 	await expect(taking.getByRole('button', { name: 'Switch over to Wrennie' })).toHaveCount(0); // done wins over to-do
 	await taking.getByText('What was done').click();
 	await expect(taking.getByRole('listitem')).toHaveText(steps);
@@ -341,7 +341,7 @@ test('Switching over from a BirdNET-Pi on the same computer, and going back', as
 	const ours = `${host}:${ownPort}`;
 	await taking.getByRole('button', { name: 'Go back to BirdNET-Pi' }).click();
 	box = await fitsShortWindow('Go back to BirdNET-Pi?');
-	await expect(box).toContainText('BirdNET-Pi has nothing for the time Wrennie was in its place');
+	await expect(box).toContainText('BirdNET-Pi won’t have any detections from the time Wrennie was running the station');
 	await expect(box).toContainText(`To get back to Wrennie later, just add :${ownPort} to the end of the web address: ${ours}`);
 	await box.getByRole('button', { name: 'Go back' }).click();
 	expect(asked[1]).toEqual({ action: 'back', microphone: null });
@@ -374,7 +374,7 @@ test('Switching over from a BirdNET-Pi on the same computer, and going back', as
 	// Wrennie, up again, says it is done. Nothing opens by itself: there is a button for each app, and
 	// the way back is still there to read.
 	await theOldApp(page, `http://${host}/`);
-	state = { ...beside, last: { action: 'back', ok: true, message: 'BirdNET-Pi is back, and Wrennie listens beside it again.', steps: [], at_utc_ms: Date.now() } };
+	state = { ...beside, last: { action: 'back', ok: true, message: 'BirdNET-Pi is back, and Wrennie is listening alongside it.', steps: [], at_utc_ms: Date.now() } };
 	const done = page.getByRole('dialog', { name: 'BirdNET-Pi is back' });
 	await expect(done).toBeVisible({ timeout: 15_000 });
 	await expect(done.getByRole('heading', { name: 'BirdNET-Pi is back' })).toBeFocused();
@@ -399,7 +399,7 @@ test('Switching over from a BirdNET-Pi on the same computer, and going back', as
 	await page.goto(`http://${ours}/station/settings/advanced`);
 	await settled(page);
 	await expect(page.getByRole('dialog')).toHaveCount(0);
-	await expect(taking.getByRole('status')).toContainText('BirdNET-Pi is back as it was', { timeout: 15_000 });
+	await expect(taking.getByRole('status')).toContainText('BirdNET-Pi is running again, just as it was', { timeout: 15_000 });
 	await expect(taking.getByRole('heading', { name: 'The last step: switch over to Wrennie' })).toBeVisible();
 	await expect(taking.getByRole('button', { name: 'Switch over to Wrennie' })).toBeVisible();
 
@@ -440,7 +440,7 @@ test('Switching over from a BirdNET-Pi on the same computer, and going back', as
 	state = { ...beside, available: false, last: { ...failed, at_utc_ms: Date.now() - 2 * 24 * 3600_000 } };
 	await page.reload();
 	await settled(page);
-	await expect(taking).toContainText('wasn’t set up by Wrennie’s installer');
+	await expect(taking).toContainText('This station wasn’t set up with Wrennie’s installer');
 	await expect(taking.getByRole('alert')).toHaveCount(0);
 	await expect(taking.getByRole('button')).toHaveCount(0);
 	state = { ...beside, beside: false, microphones: [] };
@@ -584,18 +584,18 @@ const MOVED = {
 		at_utc_ms: 1_797_000_000_000,
 		brought: [
 			setting('station_name', 'Station', 'Station name', 'Oak Hill', 'Oak Hill', '', '/station/settings/station#name-title'),
-			setting('location', 'Station', 'Where the station is', '38.6271, -90.1994', '38.6271, -90.1994', 'Check the time zone beside the place.', '/station/settings/station#where-title'),
+			setting('location', 'Station', 'Where the station is', '38.6271, -90.1994', '38.6271, -90.1994', 'BirdNET-Pi’s settings don’t include a time zone, so check that the one next to the location is right.', '/station/settings/station#where-title'),
 			setting('alerts', 'Notifications', 'Where alerts go', '1 Apprise address (ntfy)', 'A place called “From BirdNET-Pi” tells of new birds', '', '/station/settings/notifications#where-title')
 		],
 		yours: [setting('visit_gap', 'Detection', 'A visit ends after', '5 quiet minutes', '5 quiet minutes', 'BirdNET-Pi Enhanced’s default.', '/station/settings/detection#counting')],
 		left: [
-			setting('password', 'People & sharing', 'The password for the web page', 'Set', 'Not brought over. Here each person has an account of their own.', '', '/station/settings/people#people-title'),
+			setting('password', 'People & sharing', 'The password for the web page', 'Set', 'Not brought over. In Wrennie, each person has their own account.', '', '/station/settings/people#people-title'),
 			setting(
 				'min_conf',
 				'Detection',
-				'How sure before counting a bird',
+				'Minimum score to count a bird',
 				'Confidence 0.7 at sensitivity 1.25',
-				'Not brought over. Wrennie runs the newer BirdNET model (V3.0), which scores the same call higher than the older model did, so 0.7 here would count far more than it did before. Wrennie counts from 0.70; raise or lower it in Settings → Detection once you have seen a day or two.',
+				'Not brought over. Wrennie uses the newer BirdNET model (V3.0), which gives higher scores than the older one, so 0.7 would count far too many birds here. Wrennie counts from 0.70. After a day or two, you can change it in Settings → Detection.',
 				'',
 				'/station/settings/detection#sure-title'
 			)
@@ -636,17 +636,17 @@ test('A station that has moved: its welcome says what came over, and what didn�
 	await expect(page.getByRole('heading', { level: 1, name: 'Your station has moved to Wrennie' })).toBeVisible();
 	await expect(page.getByRole('navigation', { name: 'Setting up' })).toBeHidden();
 	await expect(page.getByRole('main')).toContainText('Welcome · 1 of 2');
-	await expect(page.getByRole('main')).toContainText(`Here is what came over from ${OLD} by itself, and the little that didn’t. There is nothing you have to set up, and all of it can be changed later in Settings.`);
+	await expect(page.getByRole('main')).toContainText(`Here’s what came over from ${OLD}, and the few things that didn’t. You don’t have to set anything up, and you can change it all later in Settings.`);
 	const came = page.getByRole('region', { name: 'Your station has moved to Wrennie' });
 	const line = (title: string) => came.getByRole('listitem').filter({ hasText: title }).first();
 	await expect(line('Everything it heard')).toContainText('1,013,669 detections of 216 birds, from March 2, 2026 to December 6, 2026');
-	await expect(line('Everything it heard')).toContainText('with 9 answers you gave, 12 favorites, 3 notes, 666 recordings you protected and the weather of 6,480 hours');
-	await expect(line('Its recordings')).toContainText(`136,410 recordings play here (6.1 GB), from ${OLD}’s own folder`);
-	await expect(line('Listening')).toContainText(`Wrennie listens to Microphone itself now. ${OLD} is stopped`);
+	await expect(line('Everything it heard')).toContainText('with 9 answers you gave, 12 favorites, 3 notes, 666 recordings you protected and 6,480 hours of weather records');
+	await expect(line('Its recordings')).toContainText(`136,410 recordings play here (6.1 GB), straight from ${OLD}’s folder`);
+	await expect(line('Listening')).toContainText(`Wrennie now listens to Microphone itself. ${OLD} is stopped`);
 	// What stops is an app. The model is BirdNET still, in its newer version.
-	await expect(line('BirdNET, the model that names your birds')).toContainText(`Still BirdNET, in its newer version: BirdNET+ V3.0 knows nearly 10,000 birds, where the one ${OLD} uses knows about 6,500.`);
-	await expect(line('The address you know')).toContainText(`It opens Wrennie now, where ${OLD}’s pages were.`);
-	await expect(line('How it was set up')).toContainText('3 settings are as you had them.');
+	await expect(line('BirdNET, the model that names your birds')).toContainText(`It’s still BirdNET, in a newer version. BirdNET+ V3.0 knows nearly 10,000 birds, compared with about 6,500 in the version ${OLD} uses.`);
+	await expect(line('The address you know')).toContainText(`It now opens Wrennie instead of ${OLD}.`);
+	await expect(line('How it was set up')).toContainText('3 settings are just as you had them.');
 	// What came is in view as the page opens, and the way in stays in a short window.
 	const size = page.viewportSize()!;
 	await page.setViewportSize({ width: size.width, height: 734 });
@@ -659,19 +659,19 @@ test('A station that has moved: its welcome says what came over, and what didn�
 	// What couldn't come says why, and where it is set here; what came with something to know says it.
 	const missed = came.getByRole('region', { name: 'What didn’t come over' });
 	await expect(missed.getByRole('listitem')).toHaveCount(2);
-	await expect(missed.getByRole('listitem').first()).toContainText(`The password for the web page ${OLD} had: Set Not brought over. Here each person has an account of their own.`);
-	await expect(missed.getByRole('link', { name: 'Where it is here' }).first()).toHaveAttribute('href', '/station/settings/people#people-title');
+	await expect(missed.getByRole('listitem').first()).toContainText(`The password for the web page ${OLD} had: Set Not brought over. In Wrennie, each person has their own account.`);
+	await expect(missed.getByRole('link', { name: 'Open this setting' }).first()).toHaveAttribute('href', '/station/settings/people#people-title');
 	// The score a bird counted from is one of them: a number of the model the old app ran, which
 	// the newer BirdNET here scores above. It says so, and where the station's own is set.
 	const score = missed.getByRole('listitem').nth(1);
-	await expect(score).toContainText(`How sure before counting a bird ${OLD} had: Confidence 0.7 at sensitivity 1.25 Not brought over. Wrennie runs the newer BirdNET model (V3.0)`);
+	await expect(score).toContainText(`Minimum score to count a bird ${OLD} had: Confidence 0.7 at sensitivity 1.25 Not brought over. Wrennie uses the newer BirdNET model (V3.0)`);
 	await expect(score).toContainText('Wrennie counts from 0.70');
-	await expect(score.getByRole('link', { name: 'Where it is here' })).toHaveAttribute('href', '/station/settings/detection#sure-title');
+	await expect(score.getByRole('link', { name: 'Open this setting' })).toHaveAttribute('href', '/station/settings/detection#sure-title');
 	const noted = came.getByRole('region', { name: 'Worth knowing' });
-	await expect(noted.getByRole('listitem')).toHaveText([/Where the station is\s*Check the time zone beside the place\./]);
-	await expect(came).toContainText(`One of ${OLD}’s settings was only what its installer chose, so Wrennie keeps its own for it.`);
+	await expect(noted.getByRole('listitem')).toHaveText([/Where the station is\s*BirdNET-Pi’s settings don’t include a time zone, so check that the one next to the location is right\./]);
+	await expect(came).toContainText(`One of ${OLD}’s settings was still what its installer chose, so Wrennie uses its own instead.`);
 	await expect(came.getByRole('link', { name: 'Look through it' })).toHaveAttribute('href', '/station/settings/advanced#its-settings');
-	await expect(came).toContainText(`${OLD} is stopped, not removed: its recordings, its history and its settings stay where they are.`);
+	await expect(came).toContainText(`${OLD} is stopped, not removed. Its recordings, history and settings are still there.`);
 	await fitsAndReads(page, 'on the welcome of a station that has moved');
 
 	// Then the switches people turn on and off most, as they stand, in one list: nothing was off in
@@ -681,7 +681,7 @@ test('A station that has moved: its welcome says what came over, and what didn�
 	await settled(page);
 	const on = page.getByRole('region', { name: 'Choose what’s switched on' });
 	await expect(page.getByRole('main')).toContainText('Welcome · 2 of 2');
-	await expect(page.getByRole('main')).toContainText('as they stand on your station now');
+	await expect(page.getByRole('main')).toContainText('as they are on your station now');
 	await expect(page.getByRole('navigation', { name: 'Setting up' })).toBeHidden();
 	await expect(on.getByRole('checkbox')).toHaveCount(8);
 	await expect(on.getByText(`Was off in ${OLD}`)).toHaveCount(0);
@@ -699,14 +699,14 @@ test('A station that has moved: its welcome says what came over, and what didn�
 	await page.goto('/station/settings/advanced');
 	await settled(page);
 	await expect(page.getByRole('heading', { name: `Coming from ${OLD}` })).toBeVisible(); // (called by the name its owner knows)
-	await expect(card(page)).toContainText(`What came over when your station moved from ${OLD}, and the ways of bringing in more`);
+	await expect(card(page)).toContainText(`See what came over when your station moved from ${OLD}, and bring over more`);
 	const first = card(page).locator('section[aria-labelledby="came-over"]');
 	await expect(first.getByRole('heading', { name: 'What came over with your station' })).toBeVisible();
 	await expect(first).toContainText(`${OLD}’s settings haven’t come over yet.`);
 	await expect(first.getByText('How it was set up')).toHaveCount(0);
 	expect(asked.settle).toBe(0);
 	await first.getByRole('button', { name: 'Bring its settings over' }).click();
-	await expect(first).toContainText('3 settings are as you had them.');
+	await expect(first).toContainText('3 settings are just as you had them.');
 	await expect(first.getByRole('button', { name: 'Bring its settings over' })).toHaveCount(0); // done wins over to-do
 	expect(asked.settle).toBe(1);
 	await fitsAndReads(page, 'in Settings, on a station that has moved');
@@ -724,14 +724,14 @@ test('The way to the old app’s pages is offered only while it runs beside Wren
 	await settled(page);
 	const way = page.getByRole('link', { name: 'Open it' });
 	await expect(way).toHaveAttribute('href', 'http://birdnetpi.local/');
-	await expect(page.getByText('The old app, still running beside this one.')).toBeVisible();
+	await expect(page.getByText('The old app, still running alongside this one.')).toBeVisible();
 
 	await asMoved(page);
 	await page.reload();
 	await settled(page);
 	await expect(page.getByRole('link', { name: 'Open display' })).toBeVisible();
 	await expect(way).toHaveCount(0);
-	await expect(page.getByText('The old app, still running beside this one.')).toHaveCount(0);
+	await expect(page.getByText('The old app, still running alongside this one.')).toHaveCount(0);
 });
 
 test('Before there is an account, a station that has moved says so', async ({ page }) => {
@@ -744,7 +744,7 @@ test('Before there is an account, a station that has moved says so', async ({ pa
 	await page.goto('/setup');
 	await settled(page);
 	await expect(page.getByRole('heading', { level: 1, name: 'Your station has moved to Wrennie.' })).toBeVisible();
-	await expect(page.getByRole('main')).toContainText(`Wrennie runs it now, with everything from ${OLD} brought along. All it needs is an account for you.`);
+	await expect(page.getByRole('main')).toContainText(`Wrennie now runs your station, with everything from ${OLD} brought over. You just need to create your account.`);
 	await expect(page.getByRole('main')).not.toContainText('five short steps');
 	await fitsAndReads(page, 'on the welcome of a station that has moved, before it has an account');
 	await page.getByRole('button', { name: 'Begin' }).click();
@@ -764,8 +764,8 @@ test('A setup code handed over with the address is filled in, and leaves the add
 	await settled(page);
 	await expect(page).toHaveURL(/[/]setup$/);
 	await page.getByRole('button', { name: 'Begin' }).click();
-	await expect(page.getByRole('main')).toContainText('Your setup code came along with you. All that’s left is your name and a password.');
-	await expect(page.getByRole('main')).not.toContainText('the installer ended with');
+	await expect(page.getByRole('main')).toContainText('Your setup code is already filled in. Just add your name and a password.');
+	await expect(page.getByRole('main')).not.toContainText('Enter the setup code');
 	await expect(page.getByLabel('Setup code')).toHaveValue('WREN-2345');
 	await expect(page.getByLabel('Your name')).toBeFocused();
 	await fitsAndReads(page, 'on the account page of a station whose setup code was handed over');
@@ -786,7 +786,7 @@ test('A setup code handed over with the address is filled in, and leaves the add
 		await page.getByRole('button', { name: 'Begin' }).click();
 		await expect(page.getByLabel('Setup code')).toHaveValue(code);
 		await expect(page.getByLabel(code ? 'Your name' : 'Setup code')).toBeFocused();
-		if (!code) await expect(page.getByRole('main')).toContainText('enter the setup code the installer ended with.');
+		if (!code) await expect(page.getByRole('main')).toContainText('Enter the setup code the installer showed at the end.');
 	}
 	await page.unroute('**/api/v2/auth/me');
 	await page.request.post('/api/v2/auth/login', { data: DEMO }); // (signed in again, for what tidies up after each test)
@@ -807,13 +807,13 @@ test('Someone coming from BirdNET-Pi Enhanced reads its whole name wherever it i
 	await settled(page);
 	await expect(page.getByRole('heading', { name: `Coming from ${OLD}` })).toBeVisible();
 	const taking = card(page).locator('section[aria-labelledby="taking-over"]');
-	await expect(taking.locator('p').first()).toContainText(`Right now, both are running on this computer. ${OLD} is still the one in charge`);
-	await expect(taking).toContainText(`where the one ${OLD} uses knows about 6,500`);
+	await expect(taking.locator('p').first()).toContainText(`${OLD} is still in charge of the microphone and works the same as always.`);
+	await expect(taking).toContainText(`compared with about 6,500 in the version ${OLD} uses`);
 	await expect(taking).toContainText(`${OLD} is stopped, not removed`);
 	expect(await taking.innerText(), 'the part about switching over').not.toMatch(bare);
 	await taking.getByRole('button', { name: 'Switch over to Wrennie' }).click();
 	const box = page.getByRole('dialog', { name: 'Switch over to Wrennie?' });
-	await expect(box).toContainText(`Nothing of ${OLD}’s is deleted. Go back to ${OLD}, on this page, undoes all of it.`);
+	await expect(box).toContainText(`Nothing in ${OLD} is deleted. To undo all of this, use Go back to ${OLD} on this page.`);
 	expect(await box.innerText(), 'the box that asks first').not.toMatch(bare);
 	await box.getByRole('button', { name: 'Cancel' }).click();
 	// The other ways in say whose menus to open; a folder keeps the name it has on the disk.

@@ -83,8 +83,8 @@
 				: `Listened on ${number(r.now.listening_days)} of ${plural(r.now.days, 'day')}${r.complete ? '' : ` so far (through ${r.through === r.today ? 'today' : longDate(r.through)})`}.`;
 		if (!r.before) return listened;
 		const against = r.complete
-			? `Set against the ${word} before (${stretch(r.before.first, r.before.last, r.period, false)}).`
-			: `Set against the same stretch of the ${word} before (${stretch(r.before.first, r.before.last, 'week', false)}).`;
+			? `Compared with the ${word} before (${stretch(r.before.first, r.before.last, r.period, false)}).`
+			: `Compared with the same part of the ${word} before (${stretch(r.before.first, r.before.last, 'week', false)}).`;
 		return `${listened} ${against}`;
 	});
 
@@ -119,7 +119,7 @@
 
 <svelte:head><title>{title ? `${title} · ` : ''}Reports · Insights · Wrennie</title></svelte:head>
 
-<TopicHeader title={title || 'Reports'} description={sub || 'A week, a month or a year at the station, set against the one before.'}>
+<TopicHeader title={title || 'Reports'} description={sub || 'A summary of a week, a month or a year, compared with the one before.'}>
 	<div class="seg" role="group" aria-label="How long a stretch">
 		<!-- Week, Month and Year each open the one under way now: this week, this month, this year.
 		     (They used to carry the day being looked at across, so from this year the week opened was
@@ -148,8 +148,8 @@
 	<div class="report flow" class:loading aria-busy={loading}>
 		{#if !data.now.species}
 			<p class="card say-so">
-				{listened ? `No bird was counted ${when}.` : `There is nothing to report: the station wasn’t listening ${when}.`}
-				{#if !data.complete}This {word} is still under way, and fills in as the station hears birds.{/if}
+				{listened ? `No bird was counted ${when}.` : `There’s nothing to report. The station wasn’t listening ${when}.`}
+				{#if !data.complete}This {word} isn’t over yet. The report fills in as the station hears birds.{/if}
 			</p>
 		{:else}
 			<div class="kpis card">
@@ -192,7 +192,7 @@
 				<div class="panel-head">
 					<div>
 						<h2 id="by-day">{data.months ? 'Month by month' : 'Day by day'}</h2>
-						<span class="panel-note">Species heard{data.months ? ' each month' : ' each day'}; a gray stub where the station wasn’t listening</span>
+						<span class="panel-note">Species heard{data.months ? ' each month' : ' each day'}. A gray mark means the station wasn’t listening.</span>
 					</div>
 				</div>
 				<BarChart
@@ -210,7 +210,7 @@
 			<div class="side-by-side main-first">
 				<section class="panel" aria-labelledby="birds">
 					<div class="panel-head">
-						<div><h2 id="birds">Birds heard</h2><span class="panel-note">Ranked by the days each was heard on</span></div>
+						<div><h2 id="birds">Birds heard</h2><span class="panel-note">Ranked by the number of days each was heard</span></div>
 					</div>
 					<table class="birds plain">
 						<thead>
@@ -283,7 +283,7 @@
 					{/if}
 					{#if data.missing.length}
 						<div>
-							<h3 class="overline" id="missing">Not heard {when}: regulars of the {word} before</h3>
+							<h3 class="overline" id="missing">Regulars from the {word} before, not heard {when}</h3>
 							<ul class="list">
 								{#each data.missing as b (b.species_id)}
 									<li><a class="bird-name" href="/birds/{b.species_id}">{b.common_name}</a><span class="when">{plural(b.days_before, 'day')} before</span></li>
@@ -295,13 +295,12 @@
 			</div>
 
 			<p class="panel-note">
-				Birds are ranked by the days they were heard on, so a chatty bird can’t lead by talking a lot.{data.complete
-					? ''
-					: ` This ${word} is still under way: it is set against the same stretch of the ${word} before, not the whole of it.`}
+				Birds are ranked by days instead of detections, so a bird that calls nonstop doesn’t take over the
+					list.{data.complete ? '' : ` This ${word} isn’t over yet, so it’s compared with the same part of the ${word} before.`}
 			</p>
 			{#if data.period === 'year'}
 				<p class="see-also">
-					<a class="more-link" href="/insights/year?year={data.first.slice(0, 4)}">Year &amp; records<Icon name="arrowRight" size={15} /></a> has the birds that stood out.
+					<a class="more-link" href="/insights/year?year={data.first.slice(0, 4)}">Year &amp; records<Icon name="arrowRight" size={15} /></a> shows the birds that stood out.
 				</p>
 			{/if}
 		{/if}

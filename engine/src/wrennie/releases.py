@@ -8,8 +8,8 @@ station.
 
 With "Install updates automatically" on, a newer release is installed that night by the same
 steps as an update asked for by hand (``wrennie/update.py``): signature checked, a backup first,
-and back to the old version if the new one doesn't start well. A version that already failed here
-isn't tried again on its own.
+and back to the old version if the new one doesn't start well, or gets no sound from a microphone
+that worked. A version that already failed here isn't tried again on its own.
 """
 
 from __future__ import annotations
@@ -115,13 +115,18 @@ def check(con: sqlite3.Connection, *, now_ms: int, opener: Opener | None = None)
     return state(con)
 
 
-def _failed_here(data: DataDir, version: str) -> bool:
-    """Whether this version was tried on this station and didn't take."""
+def failed_here(data: DataDir, version: str) -> bool:
+    """Whether this version was tried on this station and didn't take. (One that got no sound, when
+    the version before it didn't either, wasn't at fault: it is tried again.)"""
     try:
         status = json.loads((data.root / "update-status.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
-    return status.get("version") == version and status.get("state") in ("failed", "rolled back")
+    return (
+        status.get("version") == version
+        and status.get("state") in ("failed", "rolled back")
+        and not status.get("old_too")
+    )
 
 
 def run(data: DataDir, *, now_ms: int | None = None, opener: Opener | None = None) -> str:
@@ -147,9 +152,9 @@ def run(data: DataDir, *, now_ms: int | None = None, opener: Opener | None = Non
     if not settings.updates.automatic:
         return f"Wrennie {version} is out"
     if not os.environ.get("WRENNIE_INSTALL_ROOT"):
-        return f"Wrennie {version} is out (this station wasn't set up by the installer, so it can't update itself)"
-    if _failed_here(data, version):
-        return f"Wrennie {version} is out, but didn't start well here before: it is left for someone to try"
+        return f"Wrennie {version} is out (this station wasn't set up with the installer, so it can't update itself)"
+    if failed_here(data, version):
+        return f"Wrennie {version} is out, but it didn't work here before, so it won't be installed automatically"
     request = data.root / "update-request"
     if not request.exists():
         request.write_text(json.dumps({"version": version}), encoding="utf-8")

@@ -5,7 +5,7 @@ import { csvField, stamp, toCsv } from '../src/lib/csv';
 import { clearOfBars } from './bars';
 
 // Pages that grew to cover what BirdNET-Pi's did: the Birds page over a stretch of time and as a
-// spreadsheet, the Journal's filter, keys and visits, the eBird checklist's details, and the field
+// spreadsheet, the Journal's filter, keys and visits, and the field
 // guides a bird's page links to. Whatever a test saves it puts back; files are made in the browser
 // or by the station, and nothing leaves it.
 
@@ -332,62 +332,6 @@ test('Journal: Back returns to the day as it was left, and a link opens the day 
 	await expect(page.locator('.playerbar')).toBeHidden();
 });
 
-test('Explore: the eBird checklist’s details, a look at the file, and what was typed remembered', async ({ page }) => {
-	await page.goto('/insights/explore');
-	await settled(page);
-	await page.getByRole('button', { name: 'eBird checklists…' }).click();
-	const dialog = page.getByRole('dialog', { name: 'Checklists for eBird' });
-	await expect(dialog).toBeVisible();
-	const from = await dialog.getByLabel('From').inputValue();
-	const to = await dialog.getByLabel('To', { exact: true }).inputValue();
-	const plain = await get(page, `/api/v2/export/ebird?from=${from}&to=${to}`);
-	const download = dialog.getByRole('link', { name: 'Download the file' });
-	const preview = dialog.getByRole('region', { name: 'What the file will hold' });
-
-	if (plain.lines === 0) {
-		// Nobody has confirmed a bird in these dates: it says so, and there is nothing to download.
-		await expect(preview).toContainText('there is nothing to send');
-		await expect(dialog.getByRole('button', { name: 'Download the file' })).toBeDisabled();
-		return;
-	}
-	await expect(preview).toContainText(`${count(plain.lines)} line`);
-	await expect(preview.locator('tbody tr')).toHaveCount(Math.min(plain.lines, 6));
-	await expect(preview.locator('tbody tr').first()).toContainText('Stationary');
-	await fitsAndReads(page, 'on Explore with the eBird dialog open');
-
-	// What is typed is checked as it is typed.
-	await dialog.getByLabel('Location name').fill('Maple Lane, the yard');
-	await dialog.getByLabel(/State or province/).fill('ny');
-	await dialog.getByLabel(/Country/).fill('U1');
-	await expect(dialog.getByText('Two letters, like US, CA or GB.')).toBeVisible();
-	await expect(dialog.getByRole('button', { name: 'Download the file' })).toBeDisabled();
-	await dialog.getByLabel(/Country/).fill('us');
-	await dialog.getByRole('radio', { name: /Incidental/ }).check();
-	await dialog.getByLabel('People listening').fill('2');
-	await expect(preview.locator('tbody tr').first()).toContainText('Incidental');
-	await expect(preview.locator('tbody tr').first()).toContainText('Maple Lane, the yard');
-
-	const saving = page.waitForEvent('download');
-	await download.click();
-	const file = await saving;
-	expect(file.suggestedFilename()).toBe('wrennie-ebird.csv');
-	const lines = fs.readFileSync(await file.path(), 'utf8').trimEnd().split(/\r?\n/);
-	expect(lines.length).toBe(plain.lines);
-	expect(lines[0]).toContain('"Maple Lane, the yard"');
-	expect(lines[0]).toContain(',NY,US,Incidental,2,,N,');
-	await expect(dialog).toBeHidden();
-
-	// The next time, it is as it was left.
-	await page.getByRole('button', { name: 'eBird checklists…' }).click();
-	await expect(dialog.getByLabel('Location name')).toHaveValue('Maple Lane, the yard');
-	await expect(dialog.getByLabel(/State or province/)).toHaveValue('NY');
-	await expect(dialog.getByLabel(/Country/)).toHaveValue('US');
-	await expect(dialog.getByRole('radio', { name: /Incidental/ })).toBeChecked();
-	await expect(dialog.getByLabel('People listening')).toHaveValue('2');
-	await dialog.getByRole('button', { name: 'Cancel' }).click();
-	await expect(dialog).toBeHidden();
-});
-
 test('Field guides: the ones the station chose are the ones a bird’s page links to', async ({ page }) => {
 	const bird = (await get(page, '/api/v2/species')).items[0];
 	const before: { key: string; label: string; href: string }[] = (await get(page, `/api/v2/species/${bird.species_id}`)).links;
@@ -438,7 +382,7 @@ test('A bird’s page: its parts have their own addresses, and one “At your st
 		await expect(box.locator('.likely-top')).toContainText(/(Likely|Possible|Unlikely) here now/);
 		await expect(box.locator('.likely-top')).toContainText(`${detail.likely.now} on a scale of 0 to 100`);
 		await expect(box.getByRole('img', { name: /through the year/ })).toBeVisible();
-		await expect(box.locator('.likely .caption')).toContainText('How often people near you report it, through the year.');
+		await expect(box.locator('.likely .caption')).toContainText('How often people near you report it through the year.');
 	}
 	await expect(box.getByLabel('Alerts')).toHaveValue(detail.prefs.alerts);
 	await expect(box.getByLabel('Counts from a score of')).toHaveValue(detail.prefs.min_conf == null ? '' : String(detail.prefs.min_conf));
@@ -452,7 +396,7 @@ test('A bird’s page: its parts have their own addresses, and one “At your st
 	if (await remove.count()) {
 		await remove.click();
 		const asks = page.getByRole('dialog');
-		await expect(asks).toContainText('Only the sound goes: its detections stay, so every count stays as it is.');
+		await expect(asks).toContainText('Its detections and counts stay the same, but there will be nothing to play for them.');
 		await expect(asks).toContainText('Recently deleted for 30 days');
 		await fitsAndReads(page, 'on a bird’s page, asked about deleting');
 		await asks.getByRole('button', { name: 'Cancel' }).click();
@@ -638,8 +582,8 @@ test('Birds: every bird says whose word it rests on, and “Identified by BirdNE
 	// wait in Review for a yes are not among them, and stand apart on a pill of their own. (How
 	// many a person has confirmed is on the filter of that name.)
 	const lede = page.locator('.page-top .lede');
-	await expect(lede).toHaveText(new RegExp(`^\\s*${count(all.total)} species( since [A-Z][a-z]+ \\d{4})?\\s*4 more need your yes\\s*$`));
-	await expect(lede.getByRole('link', { name: '4 more need your yes' })).toHaveAttribute('href', '/review');
+	await expect(lede).toHaveText(new RegExp(`^\\s*${count(all.total)} species( since [A-Z][a-z]+ \\d{4})?\\s*4 more need your approval\\s*$`));
+	await expect(lede.getByRole('link', { name: '4 more need your approval' })).toHaveAttribute('href', '/review');
 
 	// Each filter lists the birds it is of, and is in the address.
 	const filters = page.getByRole('group', { name: 'Filter birds' });
@@ -661,7 +605,7 @@ test('Birds: every bird says whose word it rests on, and “Identified by BirdNE
 	await expect(not).toContainText(String(items.length - 3));
 	await not.click();
 	await expect(page).toHaveURL(/[?&]show=unconfirmed(&|$)/);
-	await expect(page.getByText('These all count already. If you know you have a bird, say so here: there’s nothing to listen to.')).toBeVisible();
+	await expect(page.getByText('These birds already count. If you know you have one, you can confirm it here without listening to anything.')).toBeVisible();
 	if (await showAll.count()) await showAll.click();
 	await expect(page.getByRole('button', { name: /^Yes, I have this bird/ })).toHaveCount(items.length - 3);
 	await fitsAndReads(page, 'on Birds, under “Identified by BirdNET”');
@@ -967,7 +911,7 @@ test('A bird never heard here: found by name, said to be so, and opened on a pag
 	// own: no days, no recordings, only how often the bird is around and where to read more.
 	await expect(page.locator('.hero .chip').first()).toHaveText(/^Not heard (at .+|here) yet$/);
 	const box2 = page.getByRole('region', { name: 'At your station' });
-	await expect(box2.locator('.standing')).toHaveText('Not heard here yet. Nothing on this page comes from your microphone. It fills in once the station hears the bird.');
+	await expect(box2.locator('.standing')).toHaveText('Not heard here yet. Nothing on this page comes from your station yet. It fills in once the bird is heard.');
 	await expect(page.getByRole('heading', { name: 'Through the year' })).toHaveCount(0);
 	await expect(page.locator('dl.strip')).toHaveCount(0);
 	await expect(page.getByRole('navigation', { name: 'Parts of this page' }).getByRole('link', { name: /^(Recordings|Patterns)/ })).toHaveCount(0);
@@ -984,8 +928,8 @@ test('A bird never heard here: found by name, said to be so, and opened on a pag
 	});
 	await page.reload();
 	await settled(page);
-	await expect(box2.locator('.standing')).toHaveText('Not heard here yet. Nothing on this page comes from your microphone.');
-	await expect(box2.locator('.rule')).toContainText(`The station doesn’t listen for the ${never!.common_name}: BirdNET’s location model never expects it within about 1,500 miles (2,400 km) of you. Say you have it, and it will.`);
+	await expect(box2.locator('.standing')).toHaveText('Not heard here yet. Nothing on this page comes from your station.');
+	await expect(box2.locator('.rule')).toContainText(`The station doesn’t listen for the ${never!.common_name}, because BirdNET’s location model never expects it within about 1,500 miles (2,400 km) of you. If you do have it, say so and the station will start listening for it.`);
 	await fitsAndReads(page, 'on the page of a bird the station doesn’t listen for');
 	await page.unroute(new RegExp(`/api/v2/species/${id}$`));
 

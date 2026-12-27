@@ -438,19 +438,19 @@ export const INSIGHTS_TABS: { href: string; label: string }[] = [
  * the tabs, each with a line saying what it holds.
  */
 export const RESEARCH_PAGES: { href: string; icon: string; title: string; about: string }[] = [
-	{ href: '/insights/explore', icon: 'filter', title: 'Explore the data', about: 'Any bird, any dates, any measure, as a chart or a spreadsheet.' },
-	{ href: '/insights/station', icon: 'shield', title: 'Station accuracy', about: 'How often it’s right, how sure it usually is, and every hour it listened.' },
-	{ href: '/insights/weather', icon: 'cloud', title: 'Weather and song', about: 'Rain, wind and warmth, and the temperatures each bird is heard at.' },
-	{ href: '/insights/arrivals', icon: 'list', title: 'Arrival dates', about: 'Every arrival of the last twelve months, beside the one a year before.' },
-	{ href: '/insights/nights', icon: 'moon', title: 'Night calls', about: 'Calls after dark, night by night.' },
-	{ href: '/insights/days', icon: 'calendar', title: 'Busy and quiet days', about: 'The days that stood out, beside what was usual.' }
+	{ href: '/insights/explore', icon: 'filter', title: 'Explore the data', about: 'Chart any bird over any dates, and download the numbers.' },
+	{ href: '/insights/station', icon: 'shield', title: 'Station accuracy', about: 'How often the station is right, how confident it is, and when it was listening.' },
+	{ href: '/insights/weather', icon: 'cloud', title: 'Weather and song', about: 'How rain, wind and temperature affect song, and when each bird is heard.' },
+	{ href: '/insights/arrivals', icon: 'list', title: 'Arrival dates', about: 'When each bird arrived over the last twelve months, compared with a year earlier.' },
+	{ href: '/insights/nights', icon: 'moon', title: 'Night calls', about: 'Calls heard after dark, night by night.' },
+	{ href: '/insights/days', icon: 'calendar', title: 'Busy and quiet days', about: 'Days that were much busier or quieter than usual.' }
 ];
 
 /** Where a finding's link leads, in a few words: what its button says. */
 export function linkLabel(link: string, bird?: string): string {
 	const path = link.split(/[?#]/)[0];
 	if (path === '/insights/seasons') return 'Who is arriving and leaving';
-	if (path === '/insights/daily-song') return 'How the day’s song goes';
+	if (path === '/insights/daily-song') return 'When birds sing through the day';
 	if (path === '/insights/year') return 'The year so far';
 	if (path === '/insights/nights') return 'Night calls, night by night';
 	if (path === '/insights/weather') return 'Weather and song';

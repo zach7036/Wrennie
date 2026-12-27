@@ -91,7 +91,7 @@ def recordings_zip(ctx: App, con: Db, ids: Annotated[str, Query(max_length=8000)
     wanted = [int(x) for x in ids.split(",") if x.strip().isdigit()]
     rows = recordings.zip_rows(con, wanted)
     if not rows:
-        raise HTTPException(404, "None of these detections has a recording.")
+        raise HTTPException(404, "None of these detections have a recording.")
     return StreamingResponse(
         recordings.zip_stream(ctx.data, rows, ctx.tz()),
         media_type="application/zip",
@@ -104,13 +104,13 @@ def sound_clip(sound_id: int, ctx: App, con: Db) -> FileResponse:
     """The recording kept of a sound that isn't a bird (a dog, an engine), as it was saved."""
     row = con.execute("SELECT clip_path, clip_codec FROM other_sounds WHERE id = ?", (sound_id,)).fetchone()
     if row is None or not row["clip_path"]:
-        raise HTTPException(404, "No recording was kept of this sound.")
+        raise HTTPException(404, "There’s no recording of this sound.")
     try:
         path = ClipStore(ctx.data.clips).resolve(row["clip_path"], False)
     except ValueError as exc:
-        raise HTTPException(404, "No recording was kept of this sound.") from exc
+        raise HTTPException(404, "There’s no recording of this sound.") from exc
     if not path.exists():
-        raise HTTPException(410, "The recording is no longer on disk.")
+        raise HTTPException(410, "The recording is no longer on the station.")
     return FileResponse(
         path,
         media_type=recordings.media_type(path, row["clip_codec"]),
@@ -145,7 +145,7 @@ def clip(
     except ValueError as exc:  # a link in BirdNET-Pi's folder now leads somewhere else: not followed
         raise HTTPException(410, "This recording’s file now leads out of BirdNET-Pi’s recordings.") from exc
     if not path.exists():
-        raise HTTPException(410, "The clip file is no longer on disk")
+        raise HTTPException(410, "The recording is no longer on the station")
     try:
         # (Played, it comes in a form a browser can play; downloaded, as it was saved.)
         file, media_type = recordings.rendered(
@@ -170,7 +170,7 @@ def clip(
 def detection(event_id: int, ctx: App, con: Db, identity: Me) -> dict:
     found = library.detection(con, event_id, ctx.tz(), gap_ms=ctx.settings.counting.visit_gap_ms)
     if found is None:
-        raise HTTPException(404, "No such detection. It may have been deleted.")
+        raise HTTPException(404, "That detection wasn’t found. It may have been deleted.")
     found["formats"] = recordings.formats()
     found["sound_check"] = None
     if ctx.settings.sound_check and identity.at_least("viewer"):
@@ -468,7 +468,7 @@ def restore_deleted(body: RestoreIn, request: Request, ctx: App, con: Db, identi
             )
         ]
     if not ids:
-        raise HTTPException(422, "Say which deleted detections to put back.")
+        raise HTTPException(422, "Choose which deleted detections to restore.")
     out = recordings.restore(ctx.data, con, ids, **ctx.settings.detection.evidence)
     if out["restored"]:
         ctx.changed(con)
@@ -496,7 +496,7 @@ def purge_deleted(body: PurgeIn, request: Request, ctx: App, con: Db, identity: 
     elif body.ids:
         out = recordings.purge(ctx.data, con, event_ids=body.ids)
     else:
-        raise HTTPException(422, "Say which deleted detections to remove for good.")
+        raise HTTPException(422, "Choose which deleted detections to remove for good.")
     if out["removed"] or out.get("recordings"):
         AuthStore(con).audit(
             "detections_purged",

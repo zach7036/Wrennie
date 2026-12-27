@@ -15,14 +15,18 @@ from .weather import weather
 TOPICS: dict[str, tuple[str, str, Callable[[Ctx], dict]]] = {
     "migration": (
         "Migration and seasons",
-        "Who's arriving and leaving, and when, against last year",
+        "Which birds are arriving and leaving, compared with last year",
         migration,
     ),
-    "rhythm": ("Daily rhythm", "When the yard sings, measured from sunrise", rhythm),
-    "weather": ("Weather", "How rain, wind and warmth change the song", weather),
-    "records": ("Records", "Your yard list, firsts, streaks and rarities", records),
-    "trends": ("Trends and variety", "Busier or quieter, and who's up or down on last year", trends),
-    "station": ("Station accuracy", "Listening time, gaps and how often IDs hold up", station),
+    "rhythm": ("Daily rhythm", "When birds sing through the day, measured from sunrise", rhythm),
+    "weather": ("Weather", "How rain, wind and temperature affect song", weather),
+    "records": ("Records", "Your bird list, first sightings, streaks and rare finds", records),
+    "trends": (
+        "Trends and variety",
+        "Whether the yard is busier or quieter than last year, and which birds changed",
+        trends,
+    ),
+    "station": ("Station accuracy", "Listening time, gaps and how often identifications are right", station),
 }
 MAX_HIGHLIGHTS = 4
 MAX_PER_TOPIC = 1

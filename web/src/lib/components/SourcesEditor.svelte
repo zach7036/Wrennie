@@ -49,7 +49,7 @@
 				<label class="field">
 					<span class="label">Device</span>
 					<input bind:value={row.device} spellcheck="false" placeholder="default" />
-					<span class="hint">“default”, or one like plughw:CARD=Device (arecord -L lists them).</span>
+					<span class="hint">Use “default” or a name like plughw:CARD=Device. The command arecord -L lists them.</span>
 				</label>
 			{:else}
 				<label class="field">
@@ -82,7 +82,7 @@
 				<label class="field delay">
 					<span class="label">Runs behind by <span class="optional">seconds</span></span>
 					<input type="number" min="0" max="60" step="0.5" bind:value={row.delay_s} inputmode="decimal" />
-					<span class="hint">Streams arrive a little late. If you know by how much (a {old}’s is often a few seconds), detections are dated when the bird sang.</span>
+					<span class="hint">Streams arrive a little late ({old}’s is often a few seconds behind). If you know the delay, enter it here so detections show when the bird actually sang.</span>
 				</label>
 				<label class="field">
 					<span class="label">Listen to</span>
@@ -91,7 +91,7 @@
 						<option value="left">The left side only</option>
 						<option value="right">The right side only</option>
 					</select>
-					<span class="hint">For a stereo microphone, or two microphones on one sound card: the side that hears the birds best.</span>
+					<span class="hint">For a stereo microphone, or two microphones on one sound card. Choose the side that hears birds best.</span>
 				</label>
 			</div>
 		{:else}
@@ -103,7 +103,7 @@
 						<option value="left">The left side only</option>
 						<option value="right">The right side only</option>
 					</select>
-					<span class="hint">For a stereo microphone, or two microphones on one sound card: the side that hears the birds best.</span>
+					<span class="hint">For a stereo microphone, or two microphones on one sound card. Choose the side that hears birds best.</span>
 				</label>
 			</div>
 		{/if}

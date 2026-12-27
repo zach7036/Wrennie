@@ -133,7 +133,7 @@
 				<p class="none">
 					{#if failed}The list of birds couldn’t be read. Try again in a moment.
 					{:else if loading}Looking…
-					{:else if query.trim()}No bird BirdNET knows has “{query.trim()}” in its name.
+					{:else if query.trim()}No birds found for “{query.trim()}”.
 					{:else}Type a name to find any bird BirdNET knows.{/if}
 				</p>
 			{/each}

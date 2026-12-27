@@ -137,8 +137,8 @@ _BIRDNET_PI_PAGES = frozenset(
     ("views.php", "index.php", "overview.php", "spectrogram.php", "play.php", "history.php", "stats.php")
 )
 STREAM_GONE = (
-    "This is Wrennie: BirdNET-Pi’s live stream isn’t here. In Wrennie, Live → Play in other "
-    "apps makes an address for VLC, Home Assistant or a speaker.\n"
+    "This is Wrennie, so BirdNET-Pi’s live stream isn’t here. To get an address for VLC, Home Assistant "
+    "or a speaker, go to Live → Play in other apps.\n"
 )
 
 

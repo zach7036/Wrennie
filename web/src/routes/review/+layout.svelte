@@ -14,7 +14,7 @@
 	<section class="card closed">
 		<span class="icon-tile mark"><Icon name="review" size={24} /></span>
 		<h1 class="page-title">Review is for the station’s members</h1>
-		<p>Checking detections needs an account that can review. Whoever runs the station can change yours in Station → People.</p>
+		<p>Your account can’t review detections. The person who runs the station can change that in Station → People.</p>
 		<a class="btn btn-ink" href="/">Back to Today</a>
 	</section>
 {:else}

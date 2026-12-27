@@ -106,7 +106,7 @@ test('Live: listening aids are yours, and the microphone has an address for othe
 
 	// It isn't shown again; a new one stops the old one working; and it can be turned off.
 	await otherApps.click();
-	await expect(dialog).toContainText('There is an address');
+	await expect(dialog).toContainText('You already have an address');
 	await expect(dialog.locator('code')).toHaveCount(0);
 	await dialog.getByRole('button', { name: 'Make a new address' }).click();
 	await expect(dialog).toContainText('will stop working');
@@ -143,13 +143,13 @@ test('Live: the detection log lists what was heard, its score, and whether it co
 	await settled(page);
 	// Low on Live, a way to it that says what it is.
 	const way = page.getByRole('link', { name: /Detection log/ });
-	await expect(way).toContainText('what counted, and why the rest didn’t');
+	await expect(way).toContainText('Every detection with its score, whether it counted, and why.');
 	await way.click();
 	await expect(page).toHaveURL(/\/live\/log$/);
 	await settled(page);
 	await expect(page.getByRole('heading', { level: 1, name: 'Detection log' })).toBeVisible();
 	// It says what it takes to count, in the station's own numbers.
-	await expect(page.locator('.page-top .lede')).toContainText(/As the station is set now, a bird counts when it scores 0\.\d\d or more\. One it doesn’t know yet needs that in .* three-second windows?, or 0\.\d\d once\. Nothing\s+scoring under 0\.\d\d is kept\./);
+	await expect(page.locator('.page-top .lede')).toContainText(/With your current settings, a bird needs\s+a score of 0\.\d\d or more to count\. A bird that’s new to the station needs that score in .* three-second windows?, or\s+0\.\d\d once\. Anything below 0\.\d\d isn’t saved\./);
 	// A line for each detection, newest first: its time, the bird, the score itself, and the verdict.
 	const rows = page.locator('.row:not(.head)');
 	await expect(rows).toHaveCount(everything.items.length);
@@ -169,7 +169,7 @@ test('Live: the detection log lists what was heard, its score, and whether it co
 		await expect(rows).toHaveCount(held.items.length);
 		await expect(page.locator('.row:not(.head) .chip').first()).toHaveText('Not counted');
 		await expect(page.locator('.row:not(.head) .chip', { hasText: /^Counted$/ })).toHaveCount(0);
-		await expect(rows.first().locator('.why')).toHaveText(/only \d+ windows?|Set aside|left out here|waits for your yes|said no|Too faint/);
+		await expect(rows.first().locator('.why')).toHaveText(/only \d+ windows?|Set aside|isn’t counted here|waiting for your approval|said no|too faint/);
 	} else {
 		await expect(page.getByText('Nothing has been left uncounted.')).toBeVisible();
 	}

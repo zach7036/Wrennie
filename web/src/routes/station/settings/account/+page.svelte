@@ -45,7 +45,7 @@
 		message = null;
 		try {
 			await api.changePassword(current, next);
-			message = { ok: true, text: 'Your password is changed, and you’re signed out everywhere else.' };
+			message = { ok: true, text: 'Your password has been changed. You’ve been signed out everywhere else.' };
 			current = next = again = '';
 			await loadSessions();
 		} catch (err) {
@@ -82,9 +82,9 @@
 
 	const roleText = $derived(
 		auth.me?.role === 'admin'
-			? 'You run the station: settings, people and sharing.'
+			? 'You can change the station’s settings, add people and share it.'
 			: auth.me?.role === 'member'
-				? 'You can review detections and keep favorites and notes.'
+				? 'You can review detections, choose favorites and write notes.'
 				: 'You can look around and listen.'
 	);
 </script>
@@ -104,7 +104,7 @@
 	id="look"
 	titleId="look-title"
 	title="How Wrennie looks for you"
-	lead="Your own choices, the same wherever you sign in. “The station’s” follows what this station’s admins chose for everyone, or your device where they left it automatic."
+	lead="These choices are only for you and apply wherever you sign in. “The station’s” uses what the station’s admins chose for everyone, or your device’s own setting if they left it on automatic."
 >
 	<ChoiceRow label="Theme" hint={following('theme', prefs.theme)} options={withStation(THEMES)} value={prefs.own.theme ?? null} onchange={(v) => prefs.choose('theme', v)} />
 	<ChoiceRow label="Clock" hint={following('clock', prefs.clock)} options={withStation(CLOCKS)} value={prefs.own.clock ?? null} onchange={(v) => prefs.choose('clock', v)} />
@@ -119,7 +119,7 @@
 	<ChoiceRow label="Wind" hint={following('wind', prefs.wind)} options={withStation(WINDS)} value={prefs.own.wind ?? null} onchange={(v) => prefs.choose('wind', v)} />
 	<div class="block stack">
 		<p class="sample"><span class="overline">For you, right now</span><span class="mono">{sampleNow}</span></p>
-		{#if prefs.error}<p class="form-error" role="alert">Your choice applies here, but couldn’t be kept with your account: {prefs.error}</p>{/if}
+		{#if prefs.error}<p class="form-error" role="alert">Your choice works on this device, but it couldn’t be saved to your account: {prefs.error}</p>{/if}
 	</div>
 </SettingGroup>
 
@@ -127,12 +127,12 @@
 	id="listening"
 	titleId="listening-title"
 	title="Listening aids"
-	lead="How recordings are played for you, wherever you sign in. They change only what you hear, never what the station detects or keeps. The same choices are in the ⋯ menu on every recording."
+	lead="These change how recordings sound to you, wherever you sign in. They don’t affect what the station detects or records. You’ll also find them in the ⋯ menu on every recording."
 >
 	<SettingRow
 		label
 		title="Lower the pitch"
-		hint="Many birds sing between 4 and 8 kHz, where hearing fades first. An octave lower, at the same speed, brings a warbler’s song back within reach. The station makes the lowered copy the first time you play a recording."
+		hint="Many birds sing at high pitches (4 to 8 kHz) that become harder to hear with age. This plays recordings an octave lower at the same speed, so songs like a warbler’s are easier to hear."
 	>
 		<select value={player.aids.pitch} onchange={(e) => player.set('pitch', Number(e.currentTarget.value))}>
 			{#each PITCHES as o (o.value)}<option value={o.value}>{o.label}</option>{/each}

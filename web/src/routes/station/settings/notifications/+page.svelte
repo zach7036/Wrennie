@@ -22,13 +22,13 @@
 	// How much a place hears. What is news comes to every place that hears of birds at all; each
 	// step down adds to it (the station has these four and no others).
 	const LEVELS: { value: NotifyLevel; title: string; text: string }[] = [
-		{ value: 'unusual', title: 'Only what is news', text: 'The three above and nothing else. Most people keep this.' },
-		{ value: 'firsts', title: 'News, and each bird’s first visit of the day', text: 'One alert a day for every bird that turns up.' },
-		{ value: 'everything', title: 'Every visit', text: 'Each time a bird comes by. “How often” keeps a busy bird from filling your phone.' },
-		{ value: 'reports', title: 'No birds', text: 'Only the summary of the day or the weekly report, if you ask for one below. A bird set to alert on its own page still does.' }
+		{ value: 'unusual', title: 'Only what is news', text: 'Only the three above. Most people choose this.' },
+		{ value: 'firsts', title: 'News, and each bird’s first visit of the day', text: 'One alert a day for each bird that’s heard.' },
+		{ value: 'everything', title: 'Every visit', text: 'An alert every time a bird visits. Use “How often” to limit alerts about busy birds.' },
+		{ value: 'reports', title: 'No birds', text: 'Only the daily summary or weekly report, if you turn them on below. Birds with alerts turned on from their own page still send them.' }
 	];
 	const GAPS = [0, 5, 10, 15, 30, 60, 120, 360, 720, 1440];
-	const gapWords = (m: number) => (m === 0 ? 'every visit (no wait)' : m < 60 ? `${m} minutes` : m === 60 ? 'an hour' : m < 1440 ? `${m / 60} hours` : 'a day');
+	const gapWords = (m: number) => (m === 0 ? 'none (every visit)' : m < 60 ? `${m} minutes` : m === 60 ? 'an hour' : m < 1440 ? `${m / 60} hours` : 'a day');
 
 	/** Whether a place hears about birds (BirdWeather is sent every counted bird; a monitor only that the station listens). */
 	const hears = (t: NotifyTarget) => t.kind !== 'birdweather' && t.kind !== 'monitor';
@@ -194,7 +194,7 @@
 			{/if}
 
 			<SettingGroup title="What you’ll hear about" id="tell">
-				<SettingRow icon="sparkle" title="A bird new to this station" hint="The first time it is ever heard here." />
+				<SettingRow icon="sparkle" title="A bird new to this station" hint="The first time it’s ever heard here." />
 				<SettingRow icon="refresh" title="A bird back after a while">
 					{#snippet note()}
 						{#if counting}After {counting.back_after_days} days away.{:else}After a while away.{/if}
@@ -216,19 +216,19 @@
 						<h3 id="how-much-title">How much to tell {place.kind === 'push' ? nameOf(place).replace(/^./, (c) => c.toLowerCase()) : place.name}</h3>
 						<OptionList name="level" labelledby="how-much-title" options={LEVELS} bind:value={level} onchange={(v) => set({ level: v })} />
 					</div>
-					<SettingRow label control="switch" icon="help" title="A new bird waiting for your yes" hint="One that is only possible here at that time of year, heard clearly. It isn’t counted yet: the alert takes you to Review to listen and say.">
+					<SettingRow label control="switch" icon="help" title="A new bird waiting for your approval" hint="A bird that’s less likely here at this time of year, but was heard clearly. It isn’t counted yet. The alert opens Review so you can listen and decide.">
 						<input class="switch" type="checkbox" checked={!!choices.possible} onchange={(e) => flip(e, (on) => ({ config: { possible: on } }))} />
 					</SettingRow>
 				{:else}
 					<div class="block nowhere">
-						<p>Once you’ve picked where alerts go, choose here how much to hear: only this news, or up to every visit.</p>
+						<p>After you choose where alerts go, you can pick how many you get here, from only the news above to every visit.</p>
 					</div>
 				{/if}
 			</SettingGroup>
 
 			{#if place}
 				<SettingGroup title={places.length > 1 ? `How often · ${nameOf(place)}` : 'How often'} id="how-often">
-					<SettingRow label icon="clock" title="The same bird again, at most every" hint="So a busy bird doesn’t fill your phone. News always comes at once.">
+					<SettingRow label icon="clock" title="Time between alerts about the same bird" hint="So a busy bird doesn’t fill your phone. News always arrives right away.">
 						<select
 							value={gap}
 							onchange={(e) => {
@@ -243,7 +243,7 @@
 						icon="moon"
 						control={place.quiet_from && place.quiet_to ? 'pick' : 'switch'}
 						title="Quiet hours"
-						hint={place.quiet_from && place.quiet_to ? `Alerts wait until ${hour(place.quiet_to)}, then come together.` : 'Alerts come at any hour.'}
+						hint={place.quiet_from && place.quiet_to ? `Alerts wait until ${hour(place.quiet_to)}, then arrive together.` : 'Alerts come at any hour.'}
 					>
 						{#if place.quiet_from && place.quiet_to}
 							<span class="hours">
@@ -277,7 +277,7 @@
 						control="switch"
 						icon="calendar"
 						title="A summary of the day"
-						hint={takesReports ? `One message each evening at ${clockTime(20 * 60 + 30)}, with the day in a few lines.` : 'For your phone, email and other apps. It is too long for a pop-up.'}
+						hint={takesReports ? `One message each evening at ${clockTime(20 * 60 + 30)}, with a short summary of the day.` : 'For your phone, email and other apps. It’s too long for a pop-up.'}
 					>
 						<input class="switch" type="checkbox" checked={takesReports && place.daily_summary} disabled={!takesReports} onchange={(e) => flip(e, (on) => ({ daily_summary: on }))} />
 					</SettingRow>
@@ -286,7 +286,7 @@
 						control="switch"
 						icon="list"
 						title="A weekly report"
-						hint={takesReports ? 'One message on Sundays, with the week.' : 'For your phone, email and other apps. It is too long for a pop-up.'}
+						hint={takesReports ? 'One message every Sunday, with a summary of the week.' : 'For your phone, email and other apps. It’s too long for a pop-up.'}
 					>
 						<input class="switch" type="checkbox" checked={takesReports && place.weekly_report} disabled={!takesReports} onchange={(e) => flip(e, (on) => ({ weekly_report: on }))} />
 					</SettingRow>
@@ -314,7 +314,7 @@
 								<div class="more">
 									<span class="more-text">
 										<span class="more-title">{ownWords ? 'Its own wording' : 'Wrennie’s own wording'}</span>
-										<span class="hint">{choices.one_per_bird ? 'A message for each bird, even when several come at once.' : 'Several birds at once come in one message.'}</span>
+										<span class="hint">{choices.one_per_bird ? 'Each bird gets its own message, even when several are heard at once.' : 'When several birds are heard at once, they’re sent in one message.'}</span>
 									</span>
 									<button class="btn btn-line sm" type="button" aria-expanded="false" onclick={() => (editing = true)}>Change the wording</button>
 								</div>
@@ -322,7 +322,7 @@
 								<div class="more">
 									<span class="more-text">
 										<span class="more-title">Wrennie’s own wording</span>
-										<span class="hint">Each place alerts go can have words of its own, once it is added.</span>
+										<span class="hint">After you add a place for alerts to go, you can change the wording for it.</span>
 									</span>
 								</div>
 							{/if}
@@ -333,8 +333,8 @@
 						<SettingRow
 							label
 							control="switch"
-							title="Send the bird’s photo along"
-							hint={listing?.photos ? 'With an alert about one bird, where the app that shows it takes pictures.' : 'Photos are off: turn them on in Settings → Recordings & photos.'}
+							title="Include a photo of the bird"
+							hint={listing?.photos ? 'Adds a photo to alerts about a single bird, if the app that receives them can show pictures.' : 'Photos are turned off. Turn them on in Settings → Recordings & photos.'}
 						>
 							<input class="switch" type="checkbox" checked={!!choices.photo && !!listing?.photos} disabled={!listing?.photos} onchange={(e) => flip(e, (on) => ({ config: { photo: on } }))} />
 						</SettingRow>
@@ -342,12 +342,12 @@
 				</SettingGroup>
 			{/if}
 
-			<SettingGroup title="Which birds" id="alert-birds" titleId="birds-title" quiet lead="For everywhere alerts go at once. A bird left out here is still heard, counted and recorded; each bird’s own page can also set how often you hear about it.">
+			<SettingGroup title="Which birds" id="alert-birds" titleId="birds-title" quiet lead="These choices apply everywhere your alerts go. Birds you leave out here are still detected, counted and recorded. You can also change how often you get alerts about a bird on its own page.">
 				<AlertBirds />
 			</SettingGroup>
 
 			{#if loaded}
-				<SettingGroup title="Sent lately" titleId="recent-title" quiet>
+				<SettingGroup title="Recently sent" titleId="recent-title" quiet>
 					<ul class="recent">
 						{#each recent as r (r.id)}
 							<li>
@@ -363,7 +363,7 @@
 				</SettingGroup>
 			{/if}
 
-			<p class="saved-note"><Icon name="check" size={15} weight={2.2} />Changes on this page are saved as you make them.</p>
+			<p class="saved-note"><Icon name="check" size={15} weight={2.2} />Changes on this page are saved automatically.</p>
 		</div>
 
 		{#if wide}<aside class="side">{@render phone()}</aside>{/if}

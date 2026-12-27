@@ -252,7 +252,7 @@ def finish_phone(code: str, body: PhoneIn, request: Request, ctx: App, con: Db) 
     phone = ctx.phone_codes.get(code)
     endpoint = str(body.push.get("endpoint"))
     if phone is None or (phone.state == "done" and phone.endpoint != endpoint):
-        raise HTTPException(404, "This code can’t be used any more. Get a new one in Wrennie.")
+        raise HTTPException(404, "This code no longer works. Get a new one in Wrennie.")
     if phone.state == "trying":
         raise HTTPException(409, "Your station is already sending this phone a test.")
     phone.state, phone.message = "trying", None
@@ -274,7 +274,9 @@ def finish_phone(code: str, body: PhoneIn, request: Request, ctx: App, con: Db) 
             store.remove(target.id)
         known = isinstance(exc, TargetRejected)
         phone.state = "failed"
-        phone.message = str(exc) if known else "Something went wrong on the station. Its log says what."
+        phone.message = (
+            str(exc) if known else "Something went wrong on the station. Check its logs for details."
+        )
         if known:
             raise HTTPException(422, phone.message) from exc
         raise

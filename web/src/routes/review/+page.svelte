@@ -139,7 +139,7 @@
 	const leave = (b: WaitingBird) =>
 		act(async () => {
 			await api.leaveOut(b.species_id);
-			await said({ lead: `${b.common_name} stays out of your counts.`, rest: 'Its own page can still add it.', undo: () => api.listAgain(b.species_id) });
+			await said({ lead: `${b.common_name} stays out of your counts.`, rest: 'You can still add it from its own page.', undo: () => api.listAgain(b.species_id) });
 		});
 
 	onMount(() => {
@@ -171,21 +171,21 @@
 		if (!current) return { label: '', tone: 'chip-quiet' };
 		if (current.kind === 'spot') return { label: 'Spot check', tone: 'chip-quiet' };
 		if (current.kind === 'new') return { label: 'Counts already', tone: 'chip-moss' };
-		return { label: current.kind === 'again' ? 'Not counted' : 'Waits for your yes', tone: 'chip-ember' };
+		return { label: current.kind === 'again' ? 'Not counted' : 'Waits for your approval', tone: 'chip-ember' };
 	});
 
 	/** Why the question is asked, and what the bird's standing is, in a sentence or two under it. */
 	const why = $derived.by(() => {
 		if (!current) return '';
 		const days = current.heard_days ?? 1;
-		if (current.kind === 'spot') return `Heard ${day(current.local_date)} at ${time(current.start_utc_ms, tz)}. It counts already: this only shows how often Wrennie is right.`;
+		if (current.kind === 'spot') return `Heard ${day(current.local_date)} at ${time(current.start_utc_ms, tz)}. It already counts. Your answer just helps show how often Wrennie is right.`;
 		if (current.kind === 'again') {
-			return `You said no to its recordings before, so nothing of it counts. A clearly better one came ${day(current.local_date)}: a yes puts the bird on your list.`;
+			return `You said no to its earlier recordings, so this bird isn’t counted. A clearly better recording came in ${day(current.local_date)}. If you say yes, the bird goes on your list.`;
 		}
 		if (current.kind === 'new') {
 			const heard = days > 1 && current.first_date ? `Heard on ${plural(days, 'day')} since ${shortDate(current.first_date)}` : `First heard ${day(current.first_date ?? current.local_date)}`;
 			const likely = current.likely_then != null && current.likely_then >= 50;
-			return `${heard}${likely ? near(current, 'at a time of year') : ''}. It’s on your list already: your ear only confirms it.`;
+			return `${heard}${likely ? near(current, 'at a time of year') : ''}. It’s already on your list. Listen to confirm it.`;
 		}
 		const lastDay = current.last_date ?? current.local_date;
 		const heard = days > 1 ? `Heard on ${plural(days, 'day')}, the last ${day(lastDay)}` : `Heard ${day(lastDay)}`;
@@ -220,7 +220,7 @@
 <svelte:head><title>Review · Wrennie</title></svelte:head>
 <svelte:window bind:innerHeight bind:innerWidth />
 
-{#snippet lede()}Only if you feel like it: Wrennie carries on without your answers.{/snippet}
+{#snippet lede()}This is optional. Wrennie works fine without your answers.{/snippet}
 
 <ReviewTop {lede} />
 
@@ -325,11 +325,11 @@
 			<span class="done-icon"><Icon name="check" size={28} weight={2} /></span>
 			{#if spotting}
 				<h2>No spot checks waiting</h2>
-				<p>Wrennie picks a few each night from what it counted that day.</p>
+				<p>Wrennie picks a few of each day’s detections every night.</p>
 				<button class="btn btn-line" type="button" onclick={() => view.set({ show: 'birds' })}>Back to the birds to check</button>
 			{:else}
 				<h2>All checked</h2>
-				<p>Nothing needs you. A question comes when a bird is new here, or is heard at a time of year when it’s less usual.</p>
+				<p>You’re all caught up. Wrennie will ask when it hears a bird that’s new here or less usual for the time of year.</p>
 			{/if}
 		</section>
 	{/if}
@@ -339,8 +339,8 @@
 			<div class="panel-top">
 				<h2 class="section-title" id="others-title">{othersTitle}</h2>
 				<p>
-					{imported ? `${old} heard these` : others.length === 1 ? 'This one was heard' : 'These were heard'} when {others.length === 1 ? 'it was' : 'they were'} less usual here, and no recording
-					is left to play. If you know you have {others.length === 1 ? 'it' : 'one'}, say so and it counts.
+					{imported ? `${old} heard these` : others.length === 1 ? 'This one was heard' : 'These were heard'} when {others.length === 1 ? 'it was' : 'they were'} less
+					usual here, and there’s no recording to play. If you know you have {others.length === 1 ? 'it' : 'one'}, say so and it will count.
 				</p>
 			</div>
 			<ul class="rows">
@@ -370,9 +370,9 @@
 				<h2 class="section-title" id="spot-title">Spot checks</h2>
 				<p>
 					{#if spot.waiting}
-						{spot.waiting === 1 ? 'One detection' : `${number(spot.waiting)} detections`} Wrennie already counts, picked at random. Your answers show how often it’s right.
+						{spot.waiting === 1 ? 'One detection that already counts' : `${number(spot.waiting)} detections that already count`}, picked at random. Your answers show how often Wrennie is right.
 					{:else}
-						None waiting. Wrennie picks {spot.per_day === 1 ? 'one' : number(spot.per_day)} each night from what it counted that day.
+						None waiting. Wrennie picks {spot.per_day === 1 ? 'one' : number(spot.per_day)} of each day’s detections every night.
 					{/if}
 				</p>
 			</div>

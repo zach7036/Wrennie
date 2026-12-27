@@ -582,11 +582,11 @@ def test_email_from_someones_own_account(station, tmp_path):
     # What went wrong, in words that say what to do, and never the password.
     refused = smtplib.SMTPAuthenticationError(535, b"5.7.8 Username and Password not accepted")
     for trouble, why in (
-        (refused, "Gmail didn't accept the password. It takes an app password"),
-        (smtplib.SMTPRecipientsRefused({"bob@": (550, b"no such user")}), "wouldn't send to that address"),
+        (refused, "Gmail didn't accept the password. Use an app password"),
+        (smtplib.SMTPRecipientsRefused({"bob@": (550, b"no such user")}), "couldn't send to that address"),
         (smtplib.SMTPDataError(552, b"too big"), r"wouldn't take the message \(552\)"),
         (smtplib.SMTPNotSupportedError("STARTTLS"), "secure connection"),
-        (smtplib.SMTPServerDisconnected("gone"), "hung up"),
+        (smtplib.SMTPServerDisconnected("gone"), "closed the connection"),
         (TimeoutError("timed out"), "Gmail didn't answer in time"),
     ):
         with pytest.raises(ChannelError, match=why) as said:
@@ -809,47 +809,6 @@ def test_targets_in_the_app(station):
     assert SecretStore(s.data.root).target(target_id) == {}
 
 
-# -- eBird ---------------------------------------------------------------------------------------
-
-
-def test_ebird_checklists_hold_only_birds_a_person_confirmed(station):
-    import csv
-
-    from wrennie.export import COMMENT, ebird_rows
-
-    s = station
-    s.heard("Setophaga petechia", "Yellow Warbler", at(TODAY, "06:10"), status="verified", conf=0.91)
-    s.heard(
-        "Setophaga petechia", "Yellow Warbler", at(TODAY, "06:40"), status="verified"
-    )  # same hour: one line
-    s.heard("Cardinalis cardinalis", "Northern Cardinal", at(TODAY, "07:05"), status="verified", conf=0.88)
-    s.heard(
-        "Strix varia", "Barred Owl", at(TODAY, "06:20"), status="confirmed"
-    )  # the model's word alone: left out
-    s.con.execute(
-        "INSERT INTO listening_hourly (local_date, local_hour, source_id, seconds) VALUES (?, 6, ?, 3480)",
-        (TODAY, s.source),
-    )
-    rows = ebird_rows(
-        s.con, TZ, location="Oak Hill", latitude=38.62714, longitude=-90.19941, first=TODAY, last=TODAY
-    )
-    golden = [
-        ["Yellow Warbler", "Setophaga", "petechia", "X", "Heard at 06:10; BirdNET score 0.91; confirmed by listening.",
-         "Oak Hill", "38.6271", "-90.1994", "09/28/2026", "06:00", "", "", "Stationary", "1", "58", "N", "", "", COMMENT],
-        ["Northern Cardinal", "Cardinalis", "cardinalis", "X", "Heard at 07:05; BirdNET score 0.88; confirmed by listening.",
-         "Oak Hill", "38.6271", "-90.1994", "09/28/2026", "07:00", "", "", "Stationary", "1", "60", "N", "", "", COMMENT],
-    ]  # fmt: skip
-    assert rows == golden
-    assert all(len(r) == 19 for r in rows)  # eBird's Record Format has 19 columns
-
-    app = create_app(s.data, clock=lambda: NOW)
-    viewer, member = signed_in(app, s.data, "viewer"), signed_in(app, s.data, "member")
-    assert viewer.get("/api/v2/export/ebird.csv").status_code == 403
-    got = member.get(f"/api/v2/export/ebird.csv?from={TODAY}&to={TODAY}")
-    assert got.headers["content-type"].startswith("text/csv")
-    assert list(csv.reader(io.StringIO(got.text))) == golden
-
-
 # -- Web Push ------------------------------------------------------------------------------------
 
 
@@ -983,7 +942,7 @@ def test_an_alert_really_reaches_a_browser(station, push_service):
     with pytest.raises(ChannelError, match="^The browser's alert service couldn't be reached. Check"):
         push.send(s.con, secrets, compose.test_message("Oak Hill"), now_ms=NOW)
     assert push._why(ValueError("x"), "https://web.push.apple.com/abc") == (
-        "The station couldn't prepare the alert. Its log says why."
+        "The station couldn't prepare the alert. Check its logs for details."
     )
     assert push._why(OSError("x"), "https://web.push.apple.com/abc").startswith("Apple's alert service")
     assert push._why(OSError("x"), "https://fcm.googleapis.com/abc").startswith("Google's alert service")
@@ -1041,13 +1000,16 @@ def test_a_phone_that_said_yes_is_a_place_of_its_own(station, push_service, monk
         assert (begun["key"], begun["home"]) == (public, "http://192.168.1.20:8390")
         return f"/api/v2/notify/phone/{begun['code']}"
 
+    # Asked for again before a phone has used it, it is the same code: the page waits for the right one.
     here = begin()
+    assert begin() == here
     waiting = {"state": "waiting", "message": None, "target_id": None}
     assert admin.get(here).json() == waiting and phone.get(here).status_code == 401
     answer = {"name": "iPhone", "push": {**real, "endpoint": service.endpoint}}
     assert phone.post(here[:-1] + "0", json=answer).status_code == 404  # another code
     assert phone.post(here, json={"push": {"endpoint": "x"}}).status_code == 422
     assert admin.get(here).json()["state"] == "failed" and t.all() == []
+    assert begin() == here and admin.get(here).json() == waiting
 
     # It may try again. The test it gets says it worked, on both screens.
     assert phone.post(here, json=answer).json() == {"station": "Oak Hill"}
@@ -1099,14 +1061,14 @@ def test_a_phones_code_is_good_for_an_hour_or_while_it_is_on_a_screen():
 
     now = [0.0]
     codes = Codes(lambda: now[0])
-    left, watched = codes.new(1), codes.new(1)
+    left, watched = codes.new(2), codes.new(1)
     assert len(left) == 16 and left != watched and codes.get("a" * 16) is None
     now[0] = KEPT_S - 1
     assert codes.get(left) and codes.get(watched, watched=True)
     now[0] = KEPT_S + 1
     assert codes.get(left) is None and codes.get(watched).user_id == 1
-    for _ in range(MOST):
-        codes.new(2)
+    for user in range(MOST):
+        codes.new(100 + user)
     assert codes.get(watched) is None  # (only so many are out at a time)
 
 

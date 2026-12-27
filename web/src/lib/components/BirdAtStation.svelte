@@ -64,45 +64,45 @@
 				return { word: 'Counts', text: `${plural(s.events, 'detection')} on ${plural(s.days_heard, 'day')}.` };
 			case 'waits':
 				return {
-					word: 'Waits for your yes',
-					text: `Heard on ${plural(s.waits_days, 'day')}, when it was less usual here.${member ? ` Say yes and ${s.waits_days === 1 ? 'it counts' : 'all of them count'}.` : ''}`
+					word: 'Waits for your approval',
+					text: `Heard on ${plural(s.waits_days, 'day')} when it was less usual here.${member ? ` If you say yes, ${s.waits_days === 1 ? 'that day counts' : 'all of them count'}.` : ''}`
 				};
 			case 'aside':
-				return { word: 'Set aside', text: 'Not counted: it was unlikely here when it was heard.' };
+				return { word: 'Set aside', text: 'Not counted, because it was unlikely here when it was heard.' };
 			case 'dropped':
-				return { word: 'Set aside', text: 'Not counted: you said no to its recordings in Review.' };
+				return { word: 'Set aside', text: 'Not counted, because you said no to its recordings in Review.' };
 			case 'under':
-				return { word: 'Not counted', text: `What was heard of it scored under ${fixed(d.own_score?.score ?? 0, 2)}, its own score to count from.` };
+				return { word: 'Not counted', text: `Its detections scored below ${fixed(d.own_score?.score ?? 0, 2)}, the minimum score set for this bird.` };
 			default:
 				if (!s.detections)
 					return {
 						word: 'Not heard here yet',
 						text:
 							s.verdict === 'here'
-								? 'You said you have it. The first time the station hears it clearly, it counts.'
+								? 'You said you have this bird. It will count the first time the station hears it clearly.'
 								: d.station.never_expected
-									? 'Nothing on this page comes from your microphone.'
-									: 'Nothing on this page comes from your microphone. It fills in once the station hears the bird.'
+									? 'Nothing on this page comes from your station.'
+									: 'Nothing on this page comes from your station yet. It fills in once the bird is heard.'
 					};
 				return s.verdict === 'here'
-					? { word: 'Not counted yet', text: 'You said you have it, but it has only been heard faintly. Its next clear detection counts.' }
-					: { word: 'Not counted yet', text: `Heard only faintly, on ${plural(s.faint_days, 'day')}: never clearly enough to count.` };
+					? { word: 'Not counted yet', text: 'You said you have this bird, but it has only been heard faintly. Its next clear detection will count.' }
+					: { word: 'Not counted yet', text: `Heard on ${plural(s.faint_days, 'day')}, but never clearly enough to count.` };
 		}
 	});
 
 	// A rule of its own, set in Settings → Detection: said here because it changes what the station hears of it.
 	const rule = $derived.by(() => {
 		const r = d.prefs.rule;
-		if (r === 'never') return `The station doesn’t listen for the ${name}: it isn’t detected or recorded.`;
+		if (r === 'never') return `The station doesn’t listen for the ${name}, so it isn’t detected or recorded.`;
 		if (d.station.listening_only && r !== 'only')
-			return `The station is listening only for ${plural(d.station.listening_only, 'other bird')} just now, so the ${name} isn’t being detected.`;
+			return `The station is only listening for ${plural(d.station.listening_only, 'other bird')} right now, so the ${name} isn’t being detected.`;
 		if (r === 'only')
 			return d.station.listening_only === 1
-				? 'The only bird the station listens for just now; every other bird is ignored.'
-				: `One of the ${plural(d.station.listening_only, 'bird')} the station listens for just now; every other bird is ignored.`;
-		if (r === 'always') return 'It counts however unlikely it is here: a rule you gave it.';
+				? 'This is the only bird the station is listening for right now. Every other bird is ignored.'
+				: `This is one of the ${plural(d.station.listening_only, 'bird')} the station is listening for right now. Every other bird is ignored.`;
+		if (r === 'always') return 'This bird is set to always count, even when it’s unlikely here.';
 		if (d.station.never_expected)
-			return `The station doesn’t listen for the ${name}: BirdNET’s location model never expects it within about 1,500 miles (2,400 km) of you.${member ? ' Say you have it, and it will.' : ''}`;
+			return `The station doesn’t listen for the ${name}, because BirdNET’s location model never expects it within about 1,500 miles (2,400 km) of you.${member ? ' If you do have it, say so and the station will start listening for it.' : ''}`;
 		return null;
 	});
 
@@ -127,7 +127,7 @@
 		const halves = Array.from({ length: 24 }, (_, i) => Math.floor(((k.year[i * 2] ?? 0) + (k.year[i * 2 + 1] ?? 0)) / 2));
 		const current = Math.floor((k.week - 1) / 2);
 		const lines =
-			(k.counts_from >= 100 ? 'A new bird always waits for your yes.' : `From ${k.counts_from} up, a new bird counts by itself.`) +
+			(k.counts_from >= 100 ? 'A new bird always waits for your approval.' : `From ${k.counts_from} up, a new bird counts automatically.`) +
 			(k.aside_under > 0 ? ` Under ${k.aside_under}, it’s set aside.` : '');
 		return {
 			now: k.now,
@@ -177,12 +177,12 @@
 	}
 
 	function undoYes() {
-		void word(null, 'yes', (moved) => (moved ? `Undone. ${plural(moved, 'detection')} of it ${moved === 1 ? 'waits' : 'wait'} again.` : 'Undone: it isn’t confirmed any more.'));
+		void word(null, 'yes', (moved) => (moved ? `Undone. ${plural(moved, 'detection')} ${moved === 1 ? 'is' : 'are'} waiting for your approval again.` : 'Undone. It’s no longer confirmed.'));
 	}
 
 	function never() {
 		before = s.verdict;
-		void word('not_here', 'never', (moved) => (moved ? `Left out: ${plural(moved, 'detection')} of it no longer ${moved === 1 ? 'counts' : 'count'}.` : 'Left out: nothing of it counts.'));
+		void word('not_here', 'never', (moved) => (moved ? `Left out. ${plural(moved, 'detection')} no longer ${moved === 1 ? 'counts' : 'count'}.` : 'Left out. It isn’t counted.'));
 	}
 
 	function again() {
@@ -198,7 +198,7 @@
 		try {
 			await undo();
 		} catch (e) {
-			said = fail(e, 'That couldn’t be put back from here. Look in Recently deleted.');
+			said = fail(e, 'That couldn’t be restored from here. Try Recently deleted.');
 		} finally {
 			busy = false;
 		}
@@ -236,10 +236,10 @@
 	function count(score: number | null) {
 		void save({ min_conf: score }, (r) => {
 			const back = r.changed.given_back ?? 0;
-			if (score === null) return back ? `Back to the station’s score. ${plural(back, 'detection')} of it ${back === 1 ? 'counts' : 'count'} again.` : 'Back to the station’s score, from now on.';
-			const from = `Counted from ${fixed(score, 2)}`;
-			if (r.score_past) return `${from}, earlier detections too. Anything under it isn’t recorded.`;
-			return `${from} from now on: anything under it isn’t recorded.${d.own_score?.under ? '' : ' What was heard before stays as it is.'}`;
+			if (score === null) return back ? `Now using the station’s score. ${plural(back, 'detection')} ${back === 1 ? 'counts' : 'count'} again.` : 'Now using the station’s score.';
+			const from = `This bird now needs a score of ${fixed(score, 2)} to count`;
+			if (r.score_past) return `${from}, including its earlier detections. Lower scores won’t be recorded.`;
+			return `${from}. Lower scores won’t be recorded.${d.own_score?.under ? '' : ' Earlier detections aren’t affected.'}`;
 		});
 	}
 
@@ -274,13 +274,13 @@
 				ok: true,
 				text:
 					chosen === 'recordings'
-						? `${plural(done.deleted, 'recording')} deleted: only the sound, every detection stays. ${done.days} days to change your mind, in Recently deleted.`
-						: `${plural(done.deleted, 'detection')} deleted. ${done.days} days to change your mind, in Recently deleted.`,
+						? `${plural(done.deleted, 'recording')} deleted. The detections are still here. You can restore the recordings from Recently deleted for ${done.days} days.`
+						: `${plural(done.deleted, 'detection')} deleted. You can restore them from Recently deleted for ${done.days} days.`,
 				undo: async () => {
 					if (chosen === 'recordings') await api.restoreRecordings({ deleted_utc_ms: done.deleted_utc_ms, species_id: bird });
 					else await api.restoreDeleted({ deleted_utc_ms: done.deleted_utc_ms });
 					await onchanged();
-					said = { ok: true, text: 'Put back.' };
+					said = { ok: true, text: 'Restored.' };
 				}
 			};
 		} catch (e) {
@@ -313,7 +313,7 @@
 				<span class="alike-icon"><Icon name="alert" size={15} /></span>
 				<span>
 					<strong>It sounds like {aBird(alike.common_name)}.</strong>
-					{alike.often}, the BirdNET model names one at the same moment, so it may be hearing one bird and naming two.
+					{alike.often}, BirdNET detects both at the same moment, so it may be hearing one bird and naming two.
 					<a href="/birds/{alike.species_id}">Open the {alike.common_name}</a> to compare their recordings.
 				</span>
 			</p>
@@ -322,7 +322,7 @@
 
 	{#if member && s.standing !== 'never'}
 		{#if s.verdict === 'here'}
-			<button class="btn btn-quiet sm act" type="button" data-word="yes" disabled={busy} onclick={undoYes} aria-label="Undo your yes to the {name}">
+			<button class="btn btn-quiet sm act" type="button" data-word="yes" disabled={busy} onclick={undoYes} aria-label="Undo your approval of the {name}">
 				<Icon name="undo" size={15} />Undo
 			</button>
 		{:else if !s.confirmed}
@@ -343,13 +343,13 @@
 			<p class="likely-top"><strong>{likely.word}</strong><span><b class="mono">{likely.now}</b> on a scale of 0 to 100</span></p>
 			<div class="likely-chart">
 				<!-- (Each half-month has the whole height of the chart to be pointed at.) -->
-				<div class="likely-year" role="img" aria-label="How often people near you report the {name}, through the year. {likely.word}: {onScale(likely.now)}." use:tips>
+				<div class="likely-year" role="img" aria-label="How often people near you report the {name} through the year. {likely.word}: {onScale(likely.now)}." use:tips>
 					{#each likely.bars as b, i (i)}<span class="slot" data-tip={b.said}><i class={b.band} class:now={b.now} style:height="{Math.max(3, b.v)}%"></i></span>{/each}
 					{#if likely.line !== null}<span class="line" style:bottom="{likely.line}%"></span>{/if}
 				</div>
 				<div class="axis" aria-hidden="true"><span>Jan</span><span>Apr</span><span>Jul</span><span>Oct</span><span>Dec</span></div>
 			</div>
-			<p class="caption">How often people near you report it, through the year. {likely.lines}</p>
+			<p class="caption">How often people near you report it through the year. {likely.lines}</p>
 		</div>
 	{/if}
 
@@ -386,8 +386,8 @@
 				{@const n = d.prefs.score_past ? d.own_score.held : d.own_score.under}
 				<div class="earlier">
 					<p>
-						{#if d.prefs.score_past}{plural(n, 'earlier detection')} under {fixed(d.own_score.score, 2)} {n === 1 ? 'isn’t' : 'aren’t'} counted.{:else}{plural(n, 'earlier detection')} scored under {fixed(d.own_score.score, 2)} and still {n === 1 ? 'counts' : 'count'}.{/if}
-						{#if d.own_score.imported}What came from {old} stays as it was.{/if}
+						{#if d.prefs.score_past}{plural(n, 'earlier detection')} below {fixed(d.own_score.score, 2)} {n === 1 ? 'isn’t' : 'aren’t'} counted.{:else}{plural(n, 'earlier detection')} scored below {fixed(d.own_score.score, 2)} and still {n === 1 ? 'counts' : 'count'}.{/if}
+						{#if d.own_score.imported}Detections from {old} aren’t affected.{/if}
 					</p>
 					<button class="link" type="button" disabled={busy} onclick={() => countEarlier(!!d.prefs.score_past)}>{d.prefs.score_past ? (n === 1 ? 'Count it again' : 'Count them again') : n === 1 ? 'Don’t count it' : 'Don’t count them'}</button>
 				</div>
@@ -405,7 +405,7 @@
 				{/if}
 			{/if}
 			{#if admin && (s.detections || s.recordings)}
-				<button class="link" type="button" disabled={busy} onclick={askDelete}>{unpinned > 0 ? 'Delete its recordings…' : 'Delete what was heard of it…'}</button>
+				<button class="link" type="button" disabled={busy} onclick={askDelete}>{unpinned > 0 ? 'Delete its recordings…' : 'Delete its detections…'}</button>
 			{/if}
 		</div>
 	{/if}
@@ -413,7 +413,7 @@
 
 <ConfirmDialog
 	bind:open={deleteOpen}
-	title={what === 'everything' ? `Delete everything heard of the ${name}?` : `Delete the ${name}’s recordings?`}
+	title={what === 'everything' ? `Delete all detections of the ${name}?` : `Delete the ${name}’s recordings?`}
 	action={what === 'everything' ? 'Delete everything' : 'Delete recordings'}
 	danger
 	{busy}
@@ -426,9 +426,9 @@
 				<span>
 					<strong>Only its recordings</strong>
 					<span>
-						{plural(unpinned, 'recording')}{!s.recordings_pinned && s.recording_bytes ? ` (${bytes(s.recording_bytes)})` : ''}
-						{unpinned === 1 ? 'goes' : 'go'}{s.recordings_pinned ? `; its ${plural(s.recordings_pinned, 'pinned recording')} ${s.recordings_pinned === 1 ? 'stays' : 'stay'}` : ''}.
-						Only the sound goes: its detections stay, so every count stays as it is. You just can’t play them any more.
+						Deletes
+						{plural(unpinned, 'recording')}{!s.recordings_pinned && s.recording_bytes ? ` (${bytes(s.recording_bytes)})` : ''}{s.recordings_pinned ? ` and keeps its ${plural(s.recordings_pinned, 'pinned recording')}` : ''}.
+						Its detections and counts stay the same, but there will be nothing to play for them.
 					</span>
 				</span>
 			</label>
@@ -437,16 +437,16 @@
 			<label class:on={what === 'everything'}>
 				<input type="radio" name="delete-bird" value="everything" bind:group={what} />
 				<span>
-					<strong>Everything heard of it</strong>
+					<strong>Its detections and recordings</strong>
 					<span>
-						All {plural(s.detections, 'detection')} of it, with {s.recordings ? plural(s.recordings, 'recording') : 'no recordings'}, your answers about them and its place in
-						every count. Your notes, its photo and its rules stay.
+						Deletes {plural(s.detections, 'detection')}, {s.recordings ? plural(s.recordings, 'recording') : 'no recordings'} and your
+						answers about them, and removes the bird from your counts. Your notes, its photo and its settings stay.
 					</span>
 				</span>
 			</label>
 		{/if}
 	</div>
-	<p>Either way they wait in Recently deleted for 30 days, and can be put back from there.</p>
+	<p>You can restore them from Recently deleted for 30 days.</p>
 </ConfirmDialog>
 
 <style>

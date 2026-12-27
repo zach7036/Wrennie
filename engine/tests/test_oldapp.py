@@ -37,7 +37,7 @@ def test_an_answer_says_the_name_all_through():
         "ok": True,
         "message": "Wrennie has taken over from BirdNET-Pi.",
         "steps": ["BirdNET-Pi stopped recording.", "Its folder is /home/pi/BirdNET-Pi/scripts."],
-        "report": {"notes": ("What BirdNET-Pi counted counts here: 12 birds",), "detections": 1200},
+        "report": {"notes": ("Birds that BirdNET-Pi counted also count here: 12 birds",), "detections": 1200},
         "at_utc_ms": None,
     }
     assert named_all(answer, PLAIN) is answer
@@ -45,7 +45,10 @@ def test_an_answer_says_the_name_all_through():
         "ok": True,
         "message": "Wrennie has taken over from BirdNET-Pi Enhanced.",
         "steps": ["BirdNET-Pi Enhanced stopped recording.", "Its folder is /home/pi/BirdNET-Pi/scripts."],
-        "report": {"notes": ["What BirdNET-Pi Enhanced counted counts here: 12 birds"], "detections": 1200},
+        "report": {
+            "notes": ["Birds that BirdNET-Pi Enhanced counted also count here: 12 birds"],
+            "detections": 1200,
+        },
         "at_utc_ms": None,
     }
     # Said twice, it is still said once.

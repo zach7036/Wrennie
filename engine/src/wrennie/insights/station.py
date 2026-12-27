@@ -333,9 +333,9 @@ def _findings(ctx: Ctx, r: dict) -> list[dict]:
                 f"The station missed {plural(gap['hours'], 'hour')}",
                 f"No audio from {_hour(hour)} on {long_date(day)}"
                 + (f" until {_hour(resumed)}" if resumed else ", and it hasn't resumed")
-                + ". Insights leave that time out, so it can't look like a quiet spell.",
+                + ". Insights skips that time, so it doesn't count as a quiet period.",
                 strength="clear",
-                how="The engine records how much audio it analyzed in every hour; a gap is an hour with less than 30 minutes.",
+                how="The station keeps track of how much audio it analyzed each hour. An hour with less than 30 minutes counts as a gap.",
                 score=0.75 if gap["to"] is None else 0.5,
                 link="/insights/station",
             )
@@ -348,12 +348,13 @@ def _findings(ctx: Ctx, r: dict) -> list[dict]:
                 "station.clarity",
                 "station",
                 "Birds are coming through less clearly",
-                f"Over the last four weeks each bird's best score of the day has averaged {abs(drop):.2f} lower than "
-                "in the three months before. Worth a listen on Live: a microphone that got wet, or something "
-                "new and noisy nearby, sounds like this. The season changing who sings can do it too.",
+                f"Over the last four weeks, each bird's best score of the day has averaged "
+                f"{abs(drop):.2f} lower than in the three months before. A wet microphone or a new noise "
+                "nearby can cause this, so it's worth listening on the Live page. It can also happen "
+                "when the season changes which birds are singing.",
                 strength="early",
-                how="The best confidence each bird reached each day, averaged by week; the last four weeks against "
-                "the twelve before them.",
+                how="Each bird's best confidence score of the day, averaged by week. The last four weeks are "
+                "compared with the twelve weeks before them.",
                 score=0.4,
                 link="/insights/station#clarity",
             )
@@ -365,9 +366,9 @@ def _findings(ctx: Ctx, r: dict) -> list[dict]:
                 "station",
                 f"{row['common_name']} is often misidentified",
                 f"You confirmed {row['yes']} of the {plural(row['yes'] + row['no'], 'detection')} you checked "
-                f"({round(row['rate'] * 100)}%), so its unchecked detections deserve a second listen in Review.",
+                f"({round(row['rate'] * 100)}%), so its other detections may be wrong too. Listen to a few of them to check.",
                 strength="clear" if row["yes"] + row["no"] >= 10 else "early",
-                how="Your answers in Review: the share of this bird's checked detections you said were right.",
+                how="The percentage of this bird's detections you said were right in Review.",
                 score=0.45,
                 species={k: row[k] for k in ("species_id", "sci_name", "common_name")},
                 link=f"/birds/{row['species_id']}",

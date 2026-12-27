@@ -136,7 +136,7 @@ test('a note and a photo: set in Settings, shown on Today', async ({ page }) => 
 	await page.goto('/station/settings/station');
 	await settled(page);
 	await picture.locator('input[type=file]').setInputFiles({ name: 'page.png', mimeType: 'image/png', buffer: Buffer.from('<html><script>alert(1)</script>') });
-	await expect(picture.locator('.probe')).toContainText('isn’t a picture the app can show');
+	await expect(picture.locator('.probe')).toContainText('Wrennie can’t show that type of file');
 	// Taken away again: Today has no picture.
 	await picture.getByRole('button', { name: 'Remove it' }).click();
 	await expect(picture.getByRole('button', { name: 'No picture' })).toHaveAttribute('aria-pressed', 'true');
@@ -165,7 +165,7 @@ test('a camera: tried before it is saved, and its password never comes back', as
 	// On Today, a camera that isn't answering leaves a line, not a hole.
 	await page.goto('/');
 	await settled(page);
-	await expect(page.getByText('The station’s camera isn’t answering just now.')).toBeVisible();
+	await expect(page.getByText('The station’s camera isn’t responding right now.')).toBeVisible();
 	await expect(page.locator('figure.picture')).toHaveCount(0);
 	await fitsAndReads(page, 'on Today with a camera that isn’t answering');
 });
@@ -179,7 +179,7 @@ test('Today: what is left to set up, the stories of the day, and the weather', a
 	expect(list.needed_left).toBe(0);
 	if (list.show) {
 		const card = page.getByRole('region', { name: 'Make the most of your station' });
-		await expect(card).toContainText('It has all it needs.');
+		await expect(card).toContainText('Everything it needs is set up.');
 		await expect(card.getByRole('listitem')).toHaveCount(0);
 		await card.getByRole('button', { name: 'Show them' }).click();
 		await expect(card.getByRole('listitem')).toHaveCount(list.items.length);
@@ -340,7 +340,7 @@ test('Today: the day hour by hour, midnight to midnight, read by pointing at it 
 
 	// Stepped along with the arrow keys, each stretch says its time and its count; it starts from
 	// now, and what is still to come says so.
-	const plot = chart.getByRole('slider', { name: 'The day, a stretch at a time' });
+	const plot = chart.getByRole('slider', { name: 'Choose a time of day' });
 	await plot.focus();
 	await expect(plot).toHaveAttribute('aria-valuetext', /: 3 detections$/);
 	await expect(chart.locator('.tip')).toContainText('3 detections');

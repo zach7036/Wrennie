@@ -50,7 +50,7 @@ def check_policy(password: str, name: str = "") -> None:
     if len(password) > MAX_LENGTH:
         raise PasswordRejected(f"Use at most {MAX_LENGTH} characters.")
     if name and password.strip().lower() == name.strip().lower():
-        raise PasswordRejected("Use something other than the name you sign in with.")
+        raise PasswordRejected("Your password can't be the same as your name.")
 
 
 def hash_password(password: str, *, n: int = N, r: int = R, p: int = P) -> str:

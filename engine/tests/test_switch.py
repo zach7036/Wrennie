@@ -241,7 +241,7 @@ def test_switching_over_and_back_leaves_birdnet_pi_as_it_was(tmp_path):
     assert paused.count(switch.PAUSED) == 6 and paused.count("#birdnet") == 7
     assert "\n0 1 * * 1 pi /usr/local/bin/weekly_report.sh" not in paused
     assert "\n*/5 * * * * pi /usr/local/bin/disk_check.sh" in paused
-    assert any("tidying of its recordings carries on" in step for step in steps)
+    assert any("will keep removing its oldest recordings" in step for step in steps)
     assert "WRENNIE_ALSO_PORT=80" in pc.host.drop_in.read_text(encoding="utf-8")
     noted = json.loads(pc.host.state.read_text(encoding="utf-8"))
     assert noted["switched"] is True
@@ -260,7 +260,7 @@ def test_switching_over_and_back_leaves_birdnet_pi_as_it_was(tmp_path):
     assert pc.host.crontab.read_text(encoding="utf-8") == CRONTAB  # every job as it was written
     assert not pc.host.drop_in.exists() and not pc.host.state.exists()
     assert pc.sources() == [("http://127.0.0.1:8000/stream", True), (MIC, False)]
-    assert steps[-1] == "BirdNET-Pi's services are as they were, and it listens again."
+    assert steps[-1] == "BirdNET-Pi is running again and listening."
     # Wrennie let go of the microphone and port 80 before BirdNET-Pi took them back, and started last.
     going_back = pc.commands[mark:]
     recording = going_back.index(["systemctl", "start", "birdnet_recording.service"])
@@ -273,7 +273,9 @@ def test_switching_over_and_back_leaves_birdnet_pi_as_it_was(tmp_path):
 def test_a_microphone_that_gives_no_sound_changes_nothing(tmp_path):
     pc = Computer(tmp_path, sound=False)
     before, sources = pc.standing(), pc.sources()
-    with pytest.raises(switch.Refused, match="no sound at all.*BirdNET-Pi was put back as it was"):
+    with pytest.raises(
+        switch.Refused, match="There was no sound from the microphone.*BirdNET-Pi was put back as it was"
+    ):
         switch.over(pc.host, MIC)
     assert pc.standing() == before and pc.sources() == sources
     assert pc.host.crontab.read_text(encoding="utf-8") == CRONTAB
@@ -286,7 +288,7 @@ def test_a_microphone_still_held_is_waited_for(tmp_path):
     pc = Computer(tmp_path)
     pc.busy = 2
     steps = switch.over(pc.host, MIC)
-    assert "The microphone was tried, and it hears." in steps and pc.sources()[-1] == (MIC, True)
+    assert "The microphone was tested, and it works." in steps and pc.sources()[-1] == (MIC, True)
     # Held for good (another program records from it), it is given up on, and nothing has changed.
     pc = Computer(tmp_path / "held")
     pc.busy = 10_000
@@ -500,7 +502,7 @@ def test_a_service_that_wont_start_is_named(tmp_path):
     _breaks(pc, lambda c: c == ["systemctl", "start", "birdnet_analysis.service"])
     done = switch.back(pc.host)
     assert any(s.startswith("birdnet_analysis.service didn't start.") for s in done)
-    assert not any("it listens again" in s for s in done)
+    assert not any("is running again and listening" in s for s in done)
 
 
 def test_a_fault_nobody_foresaw_is_said_too(tmp_path, monkeypatch):
@@ -563,7 +565,7 @@ def test_a_card_that_only_records_in_stereo_is_tried_in_stereo(tmp_path):
 def test_without_a_microphone_wrennie_keeps_to_its_own_streams(tmp_path):
     pc = Computer(tmp_path)
     before = pc.standing()
-    with pytest.raises(switch.Refused, match="Choose a microphone or a stream"):
+    with pytest.raises(switch.Refused, match="choose a microphone or stream"):
         switch.over(pc.host, None)  # nothing else to listen to: nothing is stopped at all
     assert pc.standing() == before and not any(c[1:2] == ["stop"] for c in pc.commands)
     settings = pc.data.load()
@@ -577,13 +579,13 @@ def test_port_80_taken_by_something_else_is_left_to_it(tmp_path):
     pc = Computer(tmp_path)
     pc.host.port_free = lambda port: False
     steps = switch.over(pc.host, MIC)
-    assert "stays on its own port only" in steps[-1] and not pc.host.drop_in.exists()
+    assert "only available on its own port" in steps[-1] and not pc.host.drop_in.exists()
 
 
 def test_no_birdnet_pi_here(tmp_path):
     pc = Computer(tmp_path)
     del pc.units["birdnet_analysis.service"]
-    with pytest.raises(switch.Refused, match="no BirdNET-Pi on this computer"):
+    with pytest.raises(switch.Refused, match="BirdNET-Pi isn't on this computer"):
         switch.over(pc.host, MIC)
     assert not any(c[1:2] == ["stop"] for c in pc.commands)
 
@@ -629,7 +631,10 @@ def test_its_tidying_carries_on_and_wrennie_fills_the_disk_as_birdnet_pi_did(tmp
     assert switch.room_to_keep(pc.host) == 1.6
     steps = switch.over(pc.host, MIC)
     assert pc.data.load().storage.min_free_gb == 1.6
-    assert "Wrennie keeps 1.6 GB of the disk free now (beside BirdNET-Pi it kept 3.7 GB free)." in steps
+    assert (
+        "Wrennie now keeps 1.6 GB of the disk free. It kept 3.7 GB free while running alongside BirdNET-Pi."
+        in steps
+    )
     assert json.loads(pc.host.state.read_text(encoding="utf-8"))["keep_free_gb"] == 3.7
     assert "\n*/5 * * * * pi /usr/local/bin/disk_check.sh" in pc.host.crontab.read_text(encoding="utf-8")
     switch.back(pc.host)
@@ -778,7 +783,7 @@ def test_enhanced_is_called_by_its_name_in_all_that_is_said(tmp_path):
     status = switch.last(pc.data.root)
     assert (
         status["ok"]
-        and status["message"] == "BirdNET-Pi Enhanced is back, and Wrennie listens beside it again."
+        and status["message"] == "BirdNET-Pi Enhanced is back, and Wrennie is listening alongside it."
     )
     said += [status["message"], *status["steps"]]
     assert not [line for line in said if re.search(r"(?<![/\w-])BirdNET-Pi(?! Enhanced|[/\w-])", line)]

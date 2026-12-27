@@ -263,7 +263,7 @@ def copy_live(source: Path, target: Path, *, tries: int = 12, pause: float = 0.5
         for _ in range(tries):
             head = _header(source)
             if not head.startswith(SQLITE_HEADER):
-                raise CopyFailed(f"{source.name} isn’t a database: choose BirdNET-Pi’s birds.db.")
+                raise CopyFailed(f"{source.name} isn’t a database. Choose BirdNET-Pi’s birds.db file.")
             if head[18] == 2:  # WAL
                 _backup(source, part)
             else:
@@ -280,8 +280,8 @@ def copy_live(source: Path, target: Path, *, tries: int = 12, pause: float = 0.5
             if spoiled >= 2:  # the same each time: it's the original
                 raise CopyFailed("BirdNET-Pi’s database is damaged, so its history can’t be read.")
         raise CopyFailed(
-            "BirdNET-Pi kept writing to its database while it was being copied. Try again in a quieter "
-            "hour (at night, say)."
+            "BirdNET-Pi was too busy using its database for it to be copied. Try again at a quieter "
+            "time, such as at night."
         )
     finally:
         part.unlink(missing_ok=True)
@@ -561,12 +561,12 @@ def catch_up(
 def caught_up_in_words(report: ImportReport) -> str:
     """What ``catch_up`` brought, for someone watching the installer."""
     if not report.came_since:
-        return "Nothing BirdNET-Pi heard while the station moved was missing."
+        return "Nothing was missed while the station moved."
     of = f" of {_some(report.kinds, 'bird', 'birds')}" if report.kinds else ""
     one = report.came_since == 1
     return (
-        f"{_some(report.came_since, 'detection', 'detections')}{of} that BirdNET-Pi made while the station "
-        f"moved {'has' if one else 'have'} come over too."
+        f"{_some(report.came_since, 'detection', 'detections')}{of} from while the station was moving "
+        f"{'has' if one else 'have'} come over too."
     )
 
 
@@ -804,9 +804,8 @@ class _Run:
         self._read_clock(src)
         if self.old.perch:
             self.report.remarks.append(
-                f"BirdNET-Pi was set to listen with {self.old.model}, whose scores its sensitivity never "
-                "bent, so they were kept as they were. Anything heard before it moved to Perch may count "
-                "differently here."
+                f"BirdNET-Pi was set to listen with {self.old.model}, which doesn’t use the sensitivity setting, so its scores weren’t changed. Birds heard "
+                "before it switched to Perch may count differently here."
             )
         self.fresh = not (
             self.con.execute("SELECT 1 FROM legacy_detections LIMIT 1").fetchone()
@@ -876,8 +875,8 @@ class _Run:
         if away:
             self.report.warnings.append(
                 f"{sum(n for n, _ in away):,} of BirdNET-Pi’s detections were made somewhere else, up to "
-                f"{max(km for _, km in away):,.0f} km from where the rest were: the station must have "
-                "moved. They are kept as if heard here."
+                f"{max(km for _, km in away):,.0f} km from the others, so the station has probably moved. They’re kept as if they were heard "
+                "here."
             )
 
     def _read_clock(self, src: sqlite3.Connection) -> None:
@@ -1754,9 +1753,7 @@ class _Run:
         A row that can't be read is passed over, and counted."""
         columns = {r[1] for r in src.execute("PRAGMA table_info(weather)")}
         if not {"Date", "Hour", "Temp"} <= columns:
-            self.report.warnings.append(
-                "BirdNET-Pi’s weather table isn’t as expected, so its weather was left out."
-            )
+            self.report.warnings.append("BirdNET-Pi’s weather history couldn’t be read, so it was left out.")
             return
         pick = [
             c if c in columns else f"NULL AS {c}"
@@ -1776,8 +1773,7 @@ class _Run:
             ).rowcount
         if self.report.weather_skipped:
             self.report.warnings.append(
-                f"{self.report.weather_skipped:,} hours of BirdNET-Pi’s weather couldn’t be read, and were "
-                "left out."
+                f"{self.report.weather_skipped:,} hours of BirdNET-Pi’s weather couldn’t be read and were left out."
             )
 
     def import_own_weather(self, src: sqlite3.Connection) -> None:
@@ -1921,51 +1917,47 @@ class _Run:
                 report.remarks.append(
                     f"BirdNET-Pi counted {heard[0]:,} visits of {heard[1]:,} kinds of birds. By Wrennie’s rule "
                     f"(heard clearly twice, or once very clearly) {counts[0]:,} of them count, of {counts[1]:,} "
-                    "kinds. The rest are kept, waiting for a yes."
+                    "kinds. The rest are saved and waiting for your approval."
                 )
         elif counts[0]:
             held = heard[0] - counts[0] - aside - waits
             said = (
-                f"What BirdNET-Pi counted counts here: {_some(counts[0], 'visit', 'visits')} of "
+                f"Birds that BirdNET-Pi counted also count here: {_some(counts[0], 'visit', 'visits')} of "
                 f"{_some(counts[1], 'kind of bird', 'kinds of birds')}."
             )
             if held:
                 said += f" Not counted: {_some(held, 'visit', 'visits')} of birds you’ve said are never here."
             if waits:
                 said += (
-                    f" {_some(waiting, 'bird', 'birds')} less usual at your place "
-                    f"{'waits' if waiting == 1 else 'wait'} in Review for your yes."
+                    f" {_some(waiting, 'bird', 'birds')} that {'is' if waiting == 1 else 'are'} less usual near you "
+                    f"{'waits' if waiting == 1 else 'wait'} in Review for your approval."
                 )
             if aside:
-                said += (
-                    f" Set aside: {_some(aside, 'visit', 'visits')} of birds that were unlikely at your place "
-                    "when they were heard."
-                )
+                said += f" Set aside: {_some(aside, 'visit', 'visits')} of birds that were unlikely near you when they were heard."
             if on_word:  # (some of it wouldn't have counted by the station's own rule)
                 said += (
-                    " What Wrennie hears from now on counts by its own rule: heard clearly twice, or once "
-                    "very clearly."
+                    " From now on, Wrennie counts a bird when it’s heard clearly twice, or once very clearly."
                 )
             report.remarks.append(said)
             if faint:
                 report.remarks.append(
                     f"{_some(faint, 'bird was', 'birds were')} only ever heard faintly or once. "
-                    f"{'It counts' if faint == 1 else 'They count'} here as on BirdNET-Pi; if you know "
-                    f"{'it' if faint == 1 else 'one'} isn’t around, its own page can leave it out."
+                    f"{'It counts' if faint == 1 else 'They count'} here because BirdNET-Pi counted {'it' if faint == 1 else 'them'}. If you know "
+                    f"{'it' if faint == 1 else 'one'} isn’t around, you can leave it out on its page."
                 )
         if self.hidden:
             report.remarks.append(
-                f"{self.hidden:,} recordings hidden from the statistics on BirdNET-Pi came over as “not a "
-                "wild bird”: out of every count, with nothing said against the bird."
+                f"{self.hidden:,} recordings you hid from BirdNET-Pi’s statistics came over as “not a wild bird”. They "
+                "aren’t counted, and they don’t affect the bird’s other detections."
             )
         if self.index is not None:
             report.recordings_left = self.index.left()
             if report.recordings_left:
                 one = report.recordings_left == 1
                 report.remarks.append(
-                    f"{_some(report.recordings_left, 'recording stays', 'recordings stay')} behind in "
-                    f"BirdNET-Pi’s folder: {'it has' if one else 'they have'} no detection to go with, or "
-                    f"{'is' if one else 'are'} in a form the app can’t play."
+                    f"{_some(report.recordings_left, 'recording was', 'recordings were')} left in "
+                    f"BirdNET-Pi’s folder, because {'it has' if one else 'they have'} no matching "
+                    f"detection or the app can’t play {'it' if one else 'them'}."
                 )
         report.unknown_names = sorted(self.unknown)
         if report.unknown_names:
@@ -1973,35 +1965,35 @@ class _Run:
                 " and others" if len(report.unknown_names) > 8 else ""
             )
             report.warnings.append(
-                f"{len(report.unknown_names)} of BirdNET-Pi’s birds have names BirdNET doesn’t use now "
-                f"({shown}): they are kept under those names, apart from the same birds heard from now on."
+                f"{len(report.unknown_names)} of BirdNET-Pi’s birds have names BirdNET no longer uses ({shown}). They keep their old "
+                "names, so new detections of the same birds will be listed separately."
             )
         if report.renamed:
             report.remarks.append(
-                f"{report.renamed:,} detections were of birds BirdNET names otherwise now: they are under "
-                "the names it uses."
+                f"{report.renamed:,} detections are of birds BirdNET has renamed. They’re listed under the new names."
             )
         if report.own_scores:
             listed = ", ".join(f"{s['common_name']} {s['here']:.2f}" for s in report.own_scores[:8])
             report.warnings.append(
-                f"{len(report.own_scores)} birds had a score of their own on BirdNET-Pi, which it never used. "
-                f"They weren’t set here: set them on each bird’s page if you want them ({listed}, on this "
+                f"{len(report.own_scores)} birds had their own score in BirdNET-Pi, but it never used them, so they weren’t "
+                f"brought over. If you want them, set them on each bird’s page ({listed}, on this "
                 "station’s scale)."
             )
         if report.orphans:
             report.remarks.append(
-                f"{report.orphans:,} answers, notes and preferences were about detections or birds no "
-                "longer in BirdNET-Pi’s history, and were passed over (a note keeps its words)."
+                f"{report.orphans:,} answers, notes and preferences were left out because their detections or birds are no "
+                "longer in BirdNET-Pi’s history. The text of any notes is kept."
             )
         shift = _dawn_shift(self.dawn, len(self.dawn_days))
         report.dawn_shift_hours = shift
         if shift is not None and abs(shift) >= SHIFTED_H:
             hours = round(abs(shift))
             report.warnings.append(
-                f"Read as {report.timezone} time, BirdNET-Pi’s birds start singing about {hours} hours "
-                f"{'before' if shift < 0 else 'after'} sunrise at its place, so its times look {hours} hours "
-                f"{'early' if shift < 0 else 'late'}: its computer was probably set to another time zone. If "
-                "so, start over and bring the history in again with that zone."
+                f"BirdNET-Pi’s times look about {hours} hours {'early' if shift < 0 else 'late'}. In "
+                f"{report.timezone} time, its birds would start singing {hours} hours "
+                f"{'before' if shift < 0 else 'after'} sunrise. Its computer was probably set to a "
+                "different time zone. If so, start over and bring the history over again with that time "
+                "zone."
             )
 
 
@@ -2059,24 +2051,21 @@ def in_words(report: ImportReport) -> list[str]:
     ]
     if report.already_imported:
         lines.append(
-            f"{_some(report.already_imported, 'visit was', 'visits were')} here already, from the time "
-            "before: nothing is there twice."
+            f"{_some(report.already_imported, 'visit was', 'visits were')} already here, so nothing was added twice."
         )
     if report.clips_linked or report.clips_missing:
         said = []
         if report.clips_linked:
             said.append(
-                f"{_some(report.clips_linked, 'of its recordings plays', 'of its recordings play')} in "
-                "Wrennie, from where "
-                f"{'it is' if report.clips_linked == 1 else 'they are'}."
+                f"{_some(report.clips_linked, 'recording plays', 'recordings play')} in Wrennie, straight "
+                "from BirdNET-Pi’s folder."
             )
         if report.clips_missing:
             rest = "the other " if report.clips_linked else ""
             said.append(
                 f"BirdNET-Pi no longer has the {'recording' if report.clips_missing == 1 else 'recordings'} "
-                f"of {rest}{_some(report.clips_missing, 'detection', 'detections')}: "
-                f"{'it is' if report.clips_missing == 1 else 'they are'} here without "
-                f"{'its' if report.clips_missing == 1 else 'their'} sound."
+                f"of {rest}{_some(report.clips_missing, 'detection', 'detections')}, so "
+                f"{'it' if report.clips_missing == 1 else 'they'} came over without sound."
             )
         lines.append(" ".join(said))
     return [*lines, *report.remarks, *report.warnings]

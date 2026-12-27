@@ -125,11 +125,11 @@ test('the library: the player’s menu, a filter, a selection, and deleting with
 	await expect(ask.getByRole('radio', { name: /The detection and its recording/ })).toBeChecked();
 	await ask.getByRole('button', { name: 'Delete the detection' }).click();
 	const notice = page.locator('.notice');
-	await expect(notice).toContainText('1 detection deleted. 30 days to change your mind');
+	await expect(notice).toContainText('1 detection deleted. You can restore it for 30 days');
 	await expect(notice).toBeInViewport();
 	await expect(rows).toHaveCount(count - 1);
 	await notice.getByRole('button', { name: 'Undo' }).click();
-	await expect(notice).toContainText('Put back');
+	await expect(notice).toContainText('Restored');
 	await expect(rows).toHaveCount(count);
 
 	// Only the recording: the detection stays and still counts, and Undo brings the recording back.
@@ -137,10 +137,10 @@ test('the library: the player’s menu, a filter, a selection, and deleting with
 	await rows.first().getByRole('button', { name: /^Delete the/ }).click();
 	await ask.getByRole('radio', { name: /Only the recording/ }).check();
 	await ask.getByRole('button', { name: 'Delete the recording' }).click();
-	await expect(notice).toContainText('1 recording deleted. 30 days to change your mind');
+	await expect(notice).toContainText('1 recording deleted. You can restore it for 30 days');
 	await expect(rows).toHaveCount(count - 1);
 	await notice.getByRole('button', { name: 'Undo' }).click();
-	await expect(notice).toContainText('Put back');
+	await expect(notice).toContainText('Restored');
 	await expect(rows).toHaveCount(count);
 });
 
@@ -278,7 +278,7 @@ test('a detection moved to a bird heard at that very moment isn’t counted besi
 	await dialog.getByRole('combobox').fill(own.common_name);
 	await dialog.getByRole('option', { name: own.common_name }).first().click();
 	const card = page.locator('section.ask');
-	await expect(card).toContainText('That bird has its own detection at that moment, so it counts once.');
+	await expect(card).toContainText('That bird already has a detection at the same moment, so it’s only counted once.');
 	await expect(card.getByRole('link', { name: 'Open the one that counts' })).toHaveAttribute('href', `/detections/${own.id}`);
 	const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 	expect(wide, 'nothing runs off the side').toBeLessThanOrEqual(1);

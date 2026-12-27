@@ -11,12 +11,14 @@ import json
 import os
 import shutil
 import tarfile
+import time
 from collections import namedtuple
+from pathlib import Path
 
 import pytest
 
 from tests.conftest import signed_in
-from wrennie import backup, fullbackup
+from wrennie import backup, cli, fullbackup
 from wrennie.api import create_app
 from wrennie.demo import seed_demo
 from wrennie.runtime import open_store
@@ -85,7 +87,11 @@ def test_a_full_backup_is_an_ordinary_tar_with_everything_in_it(station):
         assert set(listed["files"]) == set(held) == set(names[3:-1]) and listed["count"] == len(held)
         for name, body in held.items():
             assert tar.extractfile(name).read() == body
-    assert count(station, "clips") == sum(n.startswith("clips/") for n in held)
+    birds = {n for n in held if n.startswith("clips/") and not n.startswith("clips/sounds/")}
+    assert count(station, "clips") == len(birds)
+    # Recordings of other sounds go with it: found in their folder here, not by what the backup says.
+    sounds = {p.relative_to(station.root).as_posix() for p in (station.clips / "sounds").rglob("*.*")}
+    assert sounds and sounds == {n for n in held if n.startswith("clips/sounds/")}
     # A file lying in the folder that the database knows nothing of is not the station's recording.
     (station.clips / "stray.opus").write_bytes(b"left behind by something else")
     assert "clips/stray.opus" not in everything(station)
@@ -128,7 +134,43 @@ def test_a_full_backup_put_into_another_station_brings_everything(station, tmp_p
     assert [b["reason"] for b in backup.listing(there)].count("restore") == 1
 
 
+def test_settings_saved_while_a_full_backup_downloads_leave_it_whole(station, tmp_path):
+    out = fullbackup.Outgoing(station, secrets=True, now_ms=NOW)
+    settings = station.load()
+    settings.station_name = "Renamed meanwhile"
+    station.save(settings)
+    (station.root / "secrets.json").write_text("{}")
+    there = other(tmp_path)
+    fullbackup.read_all(there, io.BytesIO(b"".join(out.pieces())))
+    fullbackup.apply(there)
+    assert there.load().station_name == "Maple Lane"
+    assert json.loads((there.root / "secrets.json").read_text())["sources"]["Roof"]["password"] == "hunter2"
+    assert not list(station.backups.glob(".full-*"))
+
+
+def test_the_page_counts_what_a_full_backup_holds_and_what_it_leaves_out(station):
+    held = sum(n.startswith("clips/") for n in everything(station))
+    size = sum(len(body) for n, body in everything(station).items() if n.startswith("clips/"))
+    con = connect(station.db_path)
+    try:
+        assert fullbackup.recordings(con) == {
+            "recordings": held, "bytes": size, "linked": 0, "linked_bytes": 0,
+        }  # fmt: skip
+        # Two of them only play from the folder of the BirdNET-Pi they came from.
+        con.execute("UPDATE clips SET external = 1, bytes = 1000 WHERE id IN (SELECT id FROM clips LIMIT 2)")
+        now = fullbackup.recordings(con)
+        assert (now["recordings"], now["linked"], now["linked_bytes"]) == (held - 2, 2, 2000)
+    finally:
+        con.close()
+    assert sum(n.startswith("clips/") for n in everything(station)) == held - 2
+    full = signed_in(create_app(station, clock=lambda: NOW, run_jobs=False), station).get("/api/v2/backups")
+    assert (full.json()["full"]["recordings"], full.json()["full"]["linked"]) == (held - 2, 2)
+
+
 # -- a restore that can't be done, or is cut short -----------------------------------------------------
+
+
+KINDS = ["ordinary", "full", "ordinary, without passwords", "full, without passwords"]
 
 
 class PowerCut(BaseException):
@@ -177,17 +219,21 @@ def waiting(tmp_path_factory):
     seed_demo(now, days=1, now_ms=NOW - 40 * 86_400_000, with_clips=False)
     (now.clips / "old").mkdir(parents=True)
     (now.clips / "old" / "theirs.opus").write_bytes(b"a recording of the station being replaced")
-    (now.root / "secrets.json").write_text('{"sources": {}}')
+    (now.root / "secrets.json").write_text(
+        json.dumps(
+            {"sources": {"Roof": {"password": "its own"}}, "targets": {"1": {"url": "http://its.own"}}}
+        )
+    )
     (now.trash / "x").mkdir(parents=True)
     (now.trash / "x" / "gone.opus").write_bytes(b"deleted")
     kinds = {}
-    ordinary = backup.make(old, "manual", secrets=True, now_ms=NOW)
-    for kind in ("ordinary", "full"):
+    for kind in KINDS:
         data = DataDir(top / kind)
         shutil.copytree(now.root, data.root)
-        if kind == "full":
+        has = not kind.endswith("without passwords")
+        if kind.startswith("full"):
             incoming = fullbackup.Incoming(data)
-            incoming.feed(whole(old, secrets=True))
+            incoming.feed(whole(old, secrets=has))
             incoming.finish()
             backup.mark(data, backup.FULL)
             held = files(old)  # (what a full backup carries of it)
@@ -197,12 +243,15 @@ def waiting(tmp_path_factory):
             }
         else:
             data.backups.mkdir(parents=True, exist_ok=True)
-            shutil.copy(ordinary, data.backups / ordinary.name)
+            ordinary = backup.make(old, "manual", secrets=has, now_ms=NOW)
+            shutil.move(ordinary, data.backups / ordinary.name)
             backup.stage(data, ordinary.name)
             after = {
                 **files(data),
                 **{k: files(old)[k] for k in ("wrennie.db", "wrennie.json", "secrets.json")},
             }
+        if not has:  # (none of what this station has belongs to anything in that one's backup)
+            after["secrets.json"] = f"{{}}{os.linesep}".encode()
         kinds[kind] = (data, files(data), without_revision(after))
     copies = iter(range(1000))
 
@@ -227,6 +276,14 @@ def tidy(data: DataDir) -> bool:
 def breaking(monkeypatch, nth: int, how: BaseException) -> list:
     """The ``nth`` file moved by a restore can't be moved. Returns the moves made, as they are made."""
     real, moves = os.rename, []
+    real_over = backup._Swap.over
+
+    def over(self, new, at):  # (the passwords that still fit, put in place of the ones there are)
+        if len(moves) == nth:
+            moves.append(None)
+            raise how
+        moves.append((new, at))
+        return real_over(self, new, at)
 
     def rename(a, b):
         if len(moves) == nth:
@@ -236,10 +293,11 @@ def breaking(monkeypatch, nth: int, how: BaseException) -> list:
         return real(a, b)
 
     monkeypatch.setattr(backup.os, "rename", rename)
+    monkeypatch.setattr(backup._Swap, "over", over)
     return moves
 
 
-@pytest.mark.parametrize("kind", ["ordinary", "full"])
+@pytest.mark.parametrize("kind", KINDS)
 def test_a_restore_that_fails_at_any_step_leaves_the_station_as_it_was(waiting, monkeypatch, kind):
     for nth in range(40):
         data, before, after = waiting(kind)
@@ -256,10 +314,10 @@ def test_a_restore_that_fails_at_any_step_leaves_the_station_as_it_was(waiting, 
         assert backup.problem(data) is None and start(data)
         assert without_revision(files(data)) == after and tidy(data), f"step {nth}, tried again"
         assert backup.pending(data) is None and not (data.root / fullbackup.STAGING).exists()
-    assert nth >= (6 if kind == "ordinary" else 9)
+    assert nth >= (4 if kind.startswith("ordinary") else 7)
 
 
-@pytest.mark.parametrize("kind", ["ordinary", "full"])
+@pytest.mark.parametrize("kind", KINDS)
 def test_a_power_cut_at_any_step_is_finished_at_the_next_start(waiting, monkeypatch, kind):
     for nth in range(40):
         data, _before, after = waiting(kind)
@@ -272,12 +330,32 @@ def test_a_power_cut_at_any_step_is_finished_at_the_next_start(waiting, monkeypa
                 pass
         if len(moves) <= nth:
             break
+        time.sleep(0.02)  # (no computer is off and on again within one tick of Windows' clock)
         assert start(data), f"step {nth}"
         assert without_revision(files(data)) == after and tidy(data), f"step {nth}"
         assert backup.pending(data) is None and backup.problem(data) is None
         # What it replaced was kept once, before anything was moved: never a half-restored station.
         assert [b["reason"] for b in backup.listing(data)].count("restore") == 1
-    assert nth >= (6 if kind == "ordinary" else 9)
+    assert nth >= (4 if kind.startswith("ordinary") else 7)
+
+
+def test_a_power_cut_in_the_middle_of_putting_passwords_away(waiting, monkeypatch):
+    """Between copying the station's passwords aside and putting the ones that fit in their place."""
+    data, _before, after = waiting("full, without passwords")
+    real = os.replace
+
+    def cut(a, b):
+        if str(b).endswith("secrets.json") and "passwords" in str(a):
+            raise PowerCut
+        return real(a, b)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(backup.os, "replace", cut)
+        patch.setattr(backup._Swap, "undo", lambda self: None)
+        with pytest.raises(PowerCut):
+            start(data)
+    assert json.loads((data.root / "secrets.json").read_text())["targets"]  # (still there, whole)
+    assert start(data) and without_revision(files(data)) == after and tidy(data)
 
 
 def test_without_room_the_station_starts_and_what_was_sent_is_kept(waiting, monkeypatch):
@@ -295,7 +373,10 @@ def test_without_room_the_station_starts_and_what_was_sent_is_kept(waiting, monk
         assert said["restore_problem"]["name"] == "full" and said["restore_full"]["station"] == "Maple Lane"
         assert member.post("/api/v2/backups/restore/again").status_code == 403
         refused = admin.post("/api/v2/backups/restore/again")
-        assert refused.status_code == 422 and "isn’t room on the station" in refused.json()["detail"]
+        assert (
+            refused.status_code == 422
+            and "Not enough space to restore that backup" in refused.json()["detail"]
+        )
         assert backup.problem(data) and fullbackup.staged(data)
     # Room made: tried again, at the next start, and what the station is by then is what is kept.
     assert admin.post("/api/v2/backups/restore/again").json() == {"staged": "full"}
@@ -338,12 +419,127 @@ def test_the_room_a_restore_takes_is_asked_for_before_it_is_waited_for(waiting, 
     monkeypatch.setattr(
         backup.shutil, "disk_usage", lambda _p: usage(10**9, 0, int(size * 1.3) + backup.SPARE - 1)
     )
-    with pytest.raises(backup.BackupError, match="There isn’t room on the station to restore that"):
+    with pytest.raises(backup.BackupError, match="Not enough space to restore that backup"):
         backup.stage(data, name)
     assert backup.pending(data) is None
     # A full backup's room is asked about before it is sent, with what comes on top of its own size.
     with pytest.raises(backup.BackupError, match="Not enough space for that backup"):
         fullbackup.Incoming(data, 1000)
+
+
+# -- recordings a backup couldn't take -----------------------------------------------------------------
+
+
+def _missing(data: bytes) -> list[str]:
+    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+        return json.loads(tar.extractfile("recordings.json").read())["missing"]
+
+
+def test_a_recording_that_couldnt_go_in_is_listed_and_said_before_restoring(
+    station, tmp_path, monkeypatch, capsys
+):
+    birds = sorted(n for n in everything(station) if n.startswith("clips/"))
+    gone, short, bad, *rest = birds
+    held = everything(station)
+    assert _missing(whole(station)) == []
+    (station.root / gone).unlink()  # one is gone,
+    real_open = open
+
+    class Spoiled(io.BytesIO):
+        """A file that ends early, or whose second read fails, as one on a worn SD card does."""
+
+        def __init__(self, body: bytes, name: str) -> None:
+            super().__init__(body[: len(body) // 2] if name == short else body)
+            self.name_, self.reads = name, 0
+            self.file = real_open(station.root / name, "rb")
+
+        def fileno(self):
+            return self.file.fileno()
+
+        def read(self, n=-1):
+            self.reads += 1
+            if self.name_ == bad and self.reads > 1:
+                raise OSError(5, "Input/output error")
+            return super().read(min(n, 100))
+
+        def close(self):
+            self.file.close()
+            super().close()
+
+    def opening(path, mode="r", *args, **kwargs):
+        name = (
+            Path(path).relative_to(station.root).as_posix() if Path(path).is_relative_to(station.root) else ""
+        )
+        if name in (short, bad) and mode == "rb":  # one is shorter than it said, and one can't be read
+            return Spoiled(held[name], name)
+        return real_open(path, mode, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(fullbackup, "open", opening, raising=False)
+        data = whole(station)
+    assert sorted(_missing(data)) == sorted(
+        [gone, short, bad]
+    )  # the backup is made all the same, and says so
+
+    there = other(tmp_path)
+    incoming = fullbackup.Incoming(there)
+    incoming.feed(data)
+    summary = incoming.finish()
+    assert summary["missing"] == 3 and summary["recordings"] == len(rest) and summary["linked"] == 0
+    assert fullbackup.shortfall(summary)[0] == (
+        "3 recordings are missing from this backup. Their detections are in it."
+    )
+    # From the command line it is said before anything is replaced, and there is a way out.
+    file = tmp_path / "full.tar"
+    file.write_bytes(data)
+    heard = count(there)
+    monkeypatch.setattr("builtins.input", lambda _q: "n")
+    assert cli._restore_everything(there, file, False) == 1 and count(there) == heard
+    assert "3 recordings are missing from this backup." in capsys.readouterr().out
+    # Restored all the same, when that is wanted: every other recording, every detection, and no file
+    # of zeros in place of a recording that couldn't be read.
+    fullbackup.read_all(there, io.BytesIO(data))
+    fullbackup.apply(there)
+    assert count(there) == count(station) and count(there, "clips") == count(station, "clips")
+    assert all((there.root / n).read_bytes() == held[n] for n in rest)
+    assert not any((there.root / n).exists() for n in (gone, short, bad))
+
+
+def test_a_backup_that_says_nothing_of_missing_recordings_is_found_out(station, tmp_path):
+    """One made before backups listed them: its own database says what should be there. And recordings
+    only linked from a BirdNET-Pi are missing where that BirdNET-Pi isn't."""
+    birds = sorted(n for n in everything(station) if n.startswith("clips/") and "sounds" not in n)
+    here = tmp_path / "BirdSongs" / "kept.wav"
+    here.parent.mkdir()
+    here.write_bytes(b"a recording BirdNET-Pi keeps")
+    con = connect(station.db_path)
+    con.execute("UPDATE clips SET external = 1, path = ? WHERE path = ?", (str(here), birds[0][6:]))
+    con.execute("UPDATE clips SET external = 1, path = '/home/pi/x.wav' WHERE path = ?", (birds[1][6:],))
+    con.close()
+    (station.root / birds[2]).unlink()
+    out = io.BytesIO()
+    with (
+        tarfile.open(fileobj=io.BytesIO(whole(station))) as old,
+        tarfile.open(fileobj=out, mode="w", format=tarfile.GNU_FORMAT) as new,
+    ):
+        for member in old.getmembers():
+            body = old.extractfile(member).read()
+            if member.name == "recordings.json":
+                told = json.loads(body)
+                del told["missing"]
+                body = json.dumps(told).encode()
+                member.size = len(body)
+            new.addfile(member, io.BytesIO(body))
+    incoming = fullbackup.Incoming(other(tmp_path))
+    incoming.feed(out.getvalue())
+    summary = incoming.finish()
+    assert (summary["missing"], summary["linked"]) == (1, 1)
+    assert fullbackup.shortfall(summary) == [
+        "1 recording is missing from this backup. Its detection is in it.",
+        "1 recording was kept in BirdNET-Pi's own folder, which isn't on this station.",
+        "It has no passwords in it. The station keeps its own for cameras and alerts that are the same "
+        "in the backup. Any others have to be typed in again.",
+    ]
 
 
 def test_nothing_in_an_uploaded_file_is_trusted(station, tmp_path):
@@ -378,7 +574,7 @@ def test_nothing_in_an_uploaded_file_is_trusted(station, tmp_path):
     # Not a backup at all; a backup that doesn't begin with its manifest; one cut short.
     refused(b"just some bytes that are not a tar at all" * 40, "isn’t a full backup", "a")
     refused(tar_of([("wrennie.db", b"x")]), "doesn’t begin with its manifest", "b")
-    refused(good[: len(good) // 2], "whole file didn’t arrive", "c")
+    refused(good[: len(good) // 2], "upload stopped before the whole backup arrived", "c")
     # A file that would land outside the staging folder, by any spelling; a link; an unknown name.
     for n, name in enumerate(
         ("../escaped.txt", "clips/../../escaped.txt", "/escaped.txt", "clips\\..\\escaped", "notes.txt")
@@ -443,7 +639,10 @@ def test_the_app_downloads_a_full_backup_and_takes_one_back(station, tmp_path):
     admin2, member2 = signed_in(app2, there), signed_in(app2, there, "member")
     assert member2.post("/api/v2/backups/upload", content=sent.content).status_code == 403
     refused = admin2.post("/api/v2/backups/upload", content=sent.content[:5000])
-    assert refused.status_code == 422 and "whole file didn’t arrive" in refused.json()["detail"]
+    assert (
+        refused.status_code == 422
+        and "upload stopped before the whole backup arrived" in refused.json()["detail"]
+    )
     assert admin2.get("/api/v2/backups").json()["restore_pending"] is None
     taken = admin2.post("/api/v2/backups/upload", content=sent.content).json()
     assert taken["staged"]["kind"] == "full" and "will be replaced" in taken["message"]
@@ -463,7 +662,7 @@ def test_the_app_downloads_a_full_backup_and_takes_one_back(station, tmp_path):
     ordinary = backup.make(station, "manual", now_ms=NOW)
     taken = admin2.post("/api/v2/backups/upload", content=ordinary.read_bytes()).json()
     assert taken["staged"]["kind"] == "backup" and backup.NAME.match(taken["staged"]["name"])
-    assert "wrennie-upload-" in taken["staged"]["name"] and "kept as a backup of its own" in taken["message"]
+    assert "wrennie-upload-" in taken["staged"]["name"] and "saved in a new backup first" in taken["message"]
     assert admin2.get("/api/v2/backups").json()["restore_pending"] == taken["staged"]["name"]
     assert admin2.post("/api/v2/backups/upload", content=b"\x1f\x8b not really gzip").status_code == 422
     assert not list(there.backups.glob(".upload*"))

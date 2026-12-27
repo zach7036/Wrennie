@@ -83,7 +83,7 @@ def set_clock(utc_ms: object, run: Run) -> str:
     if not isinstance(utc_ms, int) or isinstance(utc_ms, bool) or not EARLIEST_MS <= utc_ms <= LATEST_MS:
         raise Refused("That isn't a time the clock can be set to.")
     if _synced(run):
-        raise Refused("The clock is already kept right over the network, so it was left alone.")
+        raise Refused("The clock is already set automatically from the internet, so it wasn't changed.")
     done = run(["date", "-u", "-s", f"@{utc_ms // 1000}"], capture_output=True, text=True)
     if done.returncode != 0:
         raise Refused(f"The clock couldn't be set: {(done.stderr or done.stdout or '').strip()[-200:]}")

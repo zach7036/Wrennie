@@ -9,7 +9,6 @@
 	import { onMount } from 'svelte';
 	import Icon from '$components/Icon.svelte';
 	import BirdArt from '$components/BirdArt.svelte';
-	import EbirdDialog from '$components/EbirdDialog.svelte';
 	import LineChart, { type LineSeries, type Tone } from '$components/insights/LineChart.svelte';
 	import MoveNote from '$components/insights/MoveNote.svelte';
 	import { movedAt } from '$lib/moved';
@@ -193,10 +192,10 @@
 		const pts = result.series[0].points;
 		const last = pts[pts.length - 1];
 		if (!last || result.to !== today) return '';
-		const sofar = `(${plural(last.n, 'listening day')} so far), so it can swing.`;
-		if (by === 'day') return 'Today is still under way, so its values can swing.';
-		if (by === 'week' && String(last.x) > shiftDate(today, -7)) return `This week is still under way ${sofar}`;
-		if (by === 'month' && String(last.x) === today.slice(0, 7)) return `This month is still under way ${sofar}`;
+		const sofar = `(${plural(last.n, 'listening day')} so far), so its numbers may still change.`;
+		if (by === 'day') return 'Today isn’t over yet, so its numbers may still change.';
+		if (by === 'week' && String(last.x) > shiftDate(today, -7)) return `This week isn’t over yet ${sofar}`;
+		if (by === 'month' && String(last.x) === today.slice(0, 7)) return `This month isn’t over yet ${sofar}`;
 		return '';
 	});
 	const tableRows = $derived.by(() => {
@@ -205,28 +204,24 @@
 	});
 	const csvUrl = $derived(result ? insights.exploreCsvUrl({ species: chosen, from: result.from, to: result.to, measure, by }) : '#');
 	const rawUrl = $derived(result ? insights.detectionsCsvUrl({ species: chosen, from: result.from, to: result.to }) : '#');
-	// eBird takes birds a person identified, so only ones confirmed in Review go into its checklists.
-	let ebirdOpen = $state(false);
 	const measures: { key: Measure; label: string; hint: string }[] = [
-		{ key: 'days', label: 'Days heard', hint: 'Share of listening days a bird was heard (all birds: species per day)' },
-		{ key: 'visits', label: 'Visits', hint: 'Visits per listening day; calls with only a short gap between them are one visit' },
-		{ key: 'detections', label: 'Detections', hint: 'Detections per listening day' },
-		{ key: 'rate', label: 'Per hour', hint: 'Detections per listening hour' }
+		{ key: 'days', label: 'Days heard', hint: 'The percentage of listening days a bird was heard. For all birds, the number of species a day.' },
+		{ key: 'visits', label: 'Visits', hint: 'Average visits a day. Calls close together count as one visit.' },
+		{ key: 'detections', label: 'Detections', hint: 'Average detections a day.' },
+		{ key: 'rate', label: 'Per hour', hint: 'Average detections an hour.' }
 	];
 </script>
 
 <svelte:head><title>Explore the data · Insights · Wrennie</title></svelte:head>
 
-{#if result}<EbirdDialog bind:open={ebirdOpen} from={result.from} to={result.to} />{/if}
-
 <ResearchTrail title="Explore the data" />
-<TopicHeader title="Explore the data" description="Any bird, any period, any measure. Every number is divided by listening time, so gaps compare fairly." />
+<TopicHeader title="Explore the data" description="Chart any bird over any dates. Numbers are adjusted for listening time, so days with gaps still compare fairly." />
 
 <div class="flow">
 	<div class="presets" role="group" aria-label="Start from">
 		<button class="preset" type="button" onclick={() => preset('compare')}><Icon name="birds" size={18} /><span><strong>Compare birds</strong><small>Two or more, week by week</small></span></button>
 		<button class="preset" type="button" onclick={() => preset('hours')}><Icon name="clock" size={18} /><span><strong>Hour by hour</strong><small>When a bird is heard</small></span></button>
-		<button class="preset" type="button" onclick={() => preset('years')}><Icon name="calendar" size={18} /><span><strong>This year against last</strong><small>Week by week</small></span></button>
+		<button class="preset" type="button" onclick={() => preset('years')}><Icon name="calendar" size={18} /><span><strong>This year and last</strong><small>Week by week</small></span></button>
 		<button class="preset" type="button" onclick={() => preset('all')}><Icon name="insights" size={18} /><span><strong>All birds by month</strong><small>Species per day</small></span></button>
 	</div>
 
@@ -312,26 +307,14 @@
 	<section class="panel chart-panel" aria-live="polite">
 		<div class="panel-head">
 			<div>
-				<h2>{yearOverYear ? `${today.slice(0, 4)} against ${Number(today.slice(0, 4)) - 1}` : (result?.unit ?? (error ? 'Nothing to show yet' : 'Loading…'))}</h2>
+				<h2>{yearOverYear ? `${today.slice(0, 4)} compared with ${Number(today.slice(0, 4)) - 1}` : (result?.unit ?? (error ? 'Nothing to show yet' : 'Loading…'))}</h2>
 				{#if result && !yearOverYear}<span class="panel-note">{shortDate(result.from)}, {result.from.slice(0, 4)} to {shortDate(result.to)}, {result.to.slice(0, 4)}</span>{/if}
 				{#if yearOverYear && result}<span class="panel-note">{result.unit}, week by week</span>{/if}
 			</div>
 			{#if auth.can('viewer')}
 				<div class="downloads no-print">
 					<a class="btn btn-line sm" href={csvUrl} download><Icon name="download" size={15} />Download CSV</a>
-					<a class="btn btn-line sm" href={rawUrl} download title="Each detection in this period on its own line, for a spreadsheet">Every detection (CSV)</a>
-					{#if auth.can('member')}
-						<button
-							class="btn btn-line sm"
-							type="button"
-							id="ebird"
-							disabled={!result}
-							onclick={() => (ebirdOpen = true)}
-							title="Hourly checklists of the birds you’ve confirmed in Review, in eBird’s import format"
-						>
-							eBird checklists…
-						</button>
-					{/if}
+					<a class="btn btn-line sm" href={rawUrl} download title="A spreadsheet with one row for each detection in this period">Every detection (CSV)</a>
 				</div>
 			{/if}
 		</div>
@@ -340,7 +323,7 @@
 		{:else if !result || (loading && !series.length)}
 			<div class="skeleton" style="height: 280px; border-radius: 12px"></div>
 		{:else if !series.length || series.every((s) => s.points.every((p) => p.y === null))}
-			<p class="panel-note">The station wasn’t listening in this period, so there is nothing to draw. Choose a longer or a later one.</p>
+			<p class="panel-note">The station wasn’t listening during this period, so there’s nothing to show. Try a longer or more recent one.</p>
 		{:else}
 			<div class:dim={loading}>
 				<LineChart {series} {mark} height={300} format={fmt} xLabel={xFmt} label={yearOverYear ? `${result.unit}, this year against last` : result.unit} />

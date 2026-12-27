@@ -125,7 +125,7 @@
 <SettingGroup
 	title="A note on the Today page"
 	titleId="note"
-	lead="A few words for whoever opens the app: who looks after the station, when the feeder is filled, where your bird list lives."
+	lead="A short note for anyone who opens the app, such as who looks after the station or when the feeder gets filled."
 >
 	<div class="block stack">
 		<label class="field">
@@ -133,8 +133,8 @@
 			<textarea bind:value={front.note} rows="4" maxlength="1000" placeholder="Leave it empty for no note."></textarea>
 			{#if error('front_page.note')}<span class="form-error">{error('front_page.note')}</span>{/if}
 			<span class="hint">
-				Plain text. A blank line starts a new paragraph, and “- ” a list; **bold**, *italic*, and links as a web address or
-				[words](https://example.org).
+				Leave a blank line to start a new paragraph, or start a line with “- ” to make a list. You can also use **bold**, *italic* and links,
+				either as a web address or as [words](https://example.org).
 			</span>
 		</label>
 		{#if front.note.trim()}
@@ -149,7 +149,7 @@
 <SettingGroup
 	title="A picture on the Today page"
 	titleId="picture"
-	lead="A photo of the place, or a still from a camera pointed at the feeder, fetched by the station each minute."
+	lead="A photo of your yard, or a picture from a camera that updates every minute."
 >
 	<div class="block stack">
 		<div class="seg" role="group" aria-label="What picture to show">
@@ -172,7 +172,7 @@
 				{#if saved?.picture === 'upload'}
 					<button class="btn btn-quiet sm" type="button" onclick={removePhoto} disabled={busy}><Icon name="trash" size={14} />Remove it</button>
 				{/if}
-				<span class="hint">A JPEG, PNG or WebP of up to 8 MB. It is kept on the station as soon as you choose it.</span>
+				<span class="hint">A JPEG, PNG or WebP picture, up to 8 MB. It’s saved to the station as soon as you choose it.</span>
 			</div>
 		{:else if front.picture === 'camera'}
 			<label class="field">
@@ -180,8 +180,8 @@
 				<input bind:value={front.cameraUrl} type="url" inputmode="url" spellcheck="false" autocomplete="off" placeholder="http://camera.local/snapshot.jpg" maxlength="300" />
 				{#if error('front_page.camera_url') || error('front_page')}<span class="form-error">{error('front_page.camera_url') ?? error('front_page')}</span>{/if}
 				<span class="hint">
-					Most cameras have one (often called a snapshot); the camera’s manual gives it. The station fetches it over your own network, so it
-					needn’t be reachable from anywhere else.
+					Most cameras have one, often called a snapshot address. Your camera’s manual should list it. The station gets the picture over
+					your home network, so the camera doesn’t need to be reachable from the internet.
 				</span>
 			</label>
 			<div class="field-row">
@@ -207,7 +207,7 @@
 				{#if passwordSet && !front.forgetPassword}
 					<button class="btn btn-quiet sm" type="button" onclick={() => ((front.forgetPassword = true), (front.cameraPassword = ''))}>Forget the saved password</button>
 				{:else if front.forgetPassword}
-					<span class="hint">The password will be forgotten when you save.</span>
+					<span class="hint">The password will be removed when you save.</span>
 				{/if}
 			</div>
 		{/if}

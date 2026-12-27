@@ -172,9 +172,9 @@ def weather(ctx: Ctx) -> dict:
     if len(rows) < 24 * 14:
         return {
             "available": False,
-            "reason": "Comparing needs two weeks of hourly weather. With the weather record on and the station’s "
-            "place set (Settings → Station), the station fetches it every hour, and the first time it fills in "
-            "the last 92 days.",
+            "reason": "This page needs at least two weeks of hourly weather. Turn on the weather record and set "
+            "the station’s location in Settings → Station. The station then collects the weather every "
+            "hour, and the first time it also fills in the last 92 days.",
             "sources": sources,
             "findings": [],
             "teaser": "Needs weather history",
@@ -225,7 +225,7 @@ def weather(ctx: Ctx) -> dict:
         {
             "key": "rain",
             "title": "Rain and snow",
-            "note": "Rain also masks birdsong for the microphone.",
+            "note": "Rain is also noisy, which makes birds harder for the microphone to hear.",
             "bins": [
                 _summarize(k, sky_labels[k], by_sky.get(k, []))
                 for k in ("clear", "cloudy", "fog", "rain", "snow")
@@ -235,7 +235,7 @@ def weather(ctx: Ctx) -> dict:
         {
             "key": "wind",
             "title": "Wind",
-            "note": "Wind noise hides birds from the microphone, so part of this is the station hearing less.",
+            "note": "Wind noise makes birds harder for the microphone to hear, which explains part of this.",
             "bins": [
                 _summarize(k, label, by_wind.get(k, [])) for k, label, _, _ in WIND_BANDS if by_wind.get(k)
             ],
@@ -244,7 +244,7 @@ def weather(ctx: Ctx) -> dict:
         {
             "key": "temperature",
             "title": "Warmer or colder than usual",
-            "note": "Compared with the usual temperature for that hour at this time of year.",
+            "note": "Compared with the usual temperature for that time of day and year.",
             "bins": [
                 _summarize(k, label, by_temp.get(k, [])) for k, label, _, _ in TEMP_BANDS if by_temp.get(k)
             ],
@@ -335,7 +335,7 @@ def _findings(r: dict) -> list[dict]:
             f"day and year ({fmt.count(b['hours'])} hours compared)."
         )
         if b["key"] in MASKED and quieter:
-            body += " Some of that is the microphone hearing less."
+            body += " Part of that is because the microphone hears less in this weather."
         out.append(
             finding(
                 f"weather.{factor['key']}",
@@ -357,10 +357,10 @@ def _how(subject: str, hours: int) -> str:
     "against what the same hours of the day brought within a week either side, so time of day and
     season cancel out. The range holds 90% of resampled results", which nobody could follow.)"""
     return (
-        f"Wrennie took the {fmt.count(hours)} {subject} it listened through in daylight. Each one was set beside "
-        "the same hour of the clock on the days within a week of it: a 9 AM beside that week’s other 9 AMs. "
-        "So neither the time of day nor the time of year can be what made the difference, only the weather. "
-        "It is shown as a finding because the difference is too large to be put down to chance."
+        f"Wrennie looked at the {fmt.count(hours)} {subject} it listened through in daylight, and "
+        "compared each one with the same time of day on other days within a week of it. For example, a 9 "
+        "AM hour is compared with that week’s other 9 AM hours. That way, the time of day and the season "
+        "don’t affect the result. The difference is too large to be chance."
     )
 
 

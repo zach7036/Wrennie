@@ -79,7 +79,7 @@ test('Settings that can’t be loaded are never shown as others, nor saved over'
 	answers = true;
 	await page.getByRole('button', { name: 'Try again' }).click();
 	await expect(page.getByLabel(/Heard in at least/)).toHaveValue('3');
-	await expect(page.getByRole('region', { name: 'In force now' })).toContainText('0.61');
+	await expect(page.getByRole('region', { name: 'Current settings' })).toContainText('0.61');
 	await expect(save).toBeHidden();
 	expect(saved, 'nothing was saved in all this').toEqual([]);
 });
@@ -300,7 +300,7 @@ test('A recording that couldn’t be fetched is fetched again at the next press'
 	// (On a phone it is further down the page, and is fetched once it is looked at.)
 	await page.getByRole('region', { name: 'The recording', exact: true }).scrollIntoViewIfNeeded();
 	const again = page.getByRole('button', { name: 'Try again' });
-	await expect(page.getByText('This recording could not be loaded')).toBeVisible();
+	await expect(page.getByText('This recording couldn’t be loaded')).toBeVisible();
 	await fitsAndReads(page, 'with a recording that couldn’t be loaded');
 	await again.click();
 	await expect(page.getByRole('button', { name: /^(Play|Pause) / }).first()).toBeVisible({ timeout: 15_000 });

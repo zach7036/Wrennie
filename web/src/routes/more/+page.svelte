@@ -10,7 +10,7 @@
 
 	const places = $derived(
 		[
-			{ href: '/insights', icon: 'insights', title: 'Insights', text: 'What your recordings add up to: seasons, daily rhythm, records and trends', show: true, count: 0 },
+			{ href: '/insights', icon: 'insights', title: 'Insights', text: 'Seasons, daily rhythm, records and trends', show: true, count: 0 },
 			{
 				href: '/review',
 				icon: 'review',
@@ -20,7 +20,7 @@
 				count: station.waiting
 			},
 			{ href: '/recordings', icon: 'headphones', title: 'Recordings', text: 'Every recording the station has kept', show: auth.can('viewer'), count: 0 },
-			{ href: '/station', icon: 'station', title: 'Station', text: 'Its health, its tools and all of its settings', show: auth.can('viewer'), count: 0 }
+			{ href: '/station', icon: 'station', title: 'Station', text: 'How the station is doing, its tools and all of its settings', show: auth.can('viewer'), count: 0 }
 		].filter((p) => p.show) as { href: string; icon: IconName; title: string; text: string; count: number }[]
 	);
 </script>

@@ -20,7 +20,8 @@ interface Target {
 let csrf = '';
 let settingsBefore: Record<string, unknown> = {};
 
-const get = async (page: Page, path: string) => (await page.request.get(path)).json();
+// (The station closes a connection left idle for five seconds, sometimes just as it is used again.)
+const get = async (page: Page, path: string) => (await page.request.get(path, { maxRetries: 2 })).json();
 const post = async (page: Page, path: string, data: unknown) => (await page.request.post(path, { data, headers: { 'X-CSRF-Token': csrf } })).json();
 const targets = async (page: Page): Promise<Target[]> => (await get(page, '/api/v2/notify/targets')).items;
 
@@ -101,7 +102,7 @@ test('Settings → Notifications: a place alerts go, in its own words', async ({
 	await message.fill('It is ');
 	await editor.getByRole('button', { name: /^\{reason\}/ }).click();
 	await expect(message).toHaveValue('It is {reason}');
-	await expect(editor.locator('.places')).toContainText('Why you’re hearing about it');
+	await expect(editor.locator('.places')).toContainText('Why you’re getting this alert');
 	await expect(first).toContainText(/It is \S/);
 	await expect(editor.getByRole('button', { name: /^\{confidence_percent\}/ })).toHaveCount(0); // the rarer ones wait
 	await editor.getByRole('button', { name: /^\d+ more$/ }).click();
@@ -109,15 +110,15 @@ test('Settings → Notifications: a place alerts go, in its own words', async ({
 
 	// A name that isn't one is said so, under the wording and on saving.
 	await message.fill('It is {reason} {comname}');
-	await expect(editor.locator('.reads')).toContainText('{comname} isn’t something a message can say');
+	await expect(editor.locator('.reads')).toContainText(/\{comname\}\s+isn’t a detail you can add/);
 	await editor.getByRole('button', { name: 'Save' }).click();
-	await expect(editor.getByRole('alert')).toContainText('{comname} isn’t something a message can say');
+	await expect(editor.getByRole('alert')).toContainText('{comname} isn’t one of the available placeholders');
 	await message.fill('It is {reason}. {link}');
-	await expect(editor.locator('.reads')).toContainText('Links stay empty until the station knows its web address');
+	await expect(editor.locator('.reads')).toContainText('Links stay empty until you set the station’s web address');
 	await message.fill('It is {reason}.');
 
 	// Several birds at once, in other words: a second alert on the phone.
-	await editor.getByLabel('Word it differently when several birds come at once').check();
+	await editor.getByLabel('Use different wording when several birds are heard at once').check();
 	await editor.getByLabel('Title for several').fill('{count} birds at {station}');
 	await expect(phone.locator('.bubble').nth(1).locator('strong')).toHaveText(/^3 birds at \S/);
 	await fitsAndReads(page, 'with the wording open');
@@ -128,9 +129,9 @@ test('Settings → Notifications: a place alerts go, in its own words', async ({
 	await expect(first.locator('strong')).toHaveText(`Heard: ${example}`);
 
 	// How often, and new birds that wait for a yes: each a choice of its own on the page, saved as it is made.
-	const gap = page.getByLabel(/The same bird again, at most every/);
+	const gap = page.getByLabel(/Time between alerts about the same bird/);
 	await gap.selectOption('60');
-	const possible = page.getByLabel(/A new bird waiting for your yes/);
+	const possible = page.getByLabel(/A new bird waiting for your approval/);
 	await possible.check();
 	const config = async () => (await targets(page)).find((t) => t.id === made.target.id)!.config;
 	await expect.poll(config).toMatchObject({
@@ -151,7 +152,7 @@ test('Settings → Notifications: a place alerts go, in its own words', async ({
 	// Emptied, it is Wrennie's own wording again.
 	await editor.getByLabel('Title', { exact: true }).fill('');
 	await editor.getByLabel('Message', { exact: true }).fill('');
-	await editor.getByLabel('Word it differently when several birds come at once').uncheck();
+	await editor.getByLabel('Use different wording when several birds are heard at once').uncheck();
 	await editor.getByRole('button', { name: 'Save' }).click();
 	await expect(says.locator('.more')).toContainText('Wrennie’s own wording');
 	const after = (await targets(page)).find((t) => t.id === made.target.id)!;
@@ -183,14 +184,14 @@ test('Settings → Notifications: only the reports, and a message for each bird'
 	const says = page.getByRole('region', { name: /^What an alert says/ });
 	await says.getByRole('button', { name: 'Change the wording' }).click();
 	const editor = says.locator('.editor');
-	const several = editor.getByLabel('Word it differently when several birds come at once');
+	const several = editor.getByLabel('Use different wording when several birds are heard at once');
 	await expect(several).toBeVisible();
-	await editor.getByLabel('A message for each bird, even when several come at once').check();
+	await editor.getByLabel('Send a separate message for each bird, even when several are heard at once').check();
 	await expect(several).toHaveCount(0); // nothing to word for several when each bird has its own
 	await expect(page.getByRole('group', { name: 'How an alert will look' }).locator('.bubble')).toHaveCount(1);
 	await fitsAndReads(page, 'with a message for each bird');
 	await editor.getByRole('button', { name: 'Save' }).click();
-	await expect(says.locator('.more')).toContainText('A message for each bird');
+	await expect(says.locator('.more')).toContainText('Each bird gets its own message');
 	expect((await targets(page)).find((t) => t.id === made.target.id)!.config.one_per_bird).toBe(true);
 });
 
@@ -201,35 +202,35 @@ test('Settings → Notifications: the birds anyone hears about', async ({ page }
 	const every = card.getByRole('radio', { name: /Every bird/ });
 	const some = card.getByRole('radio', { name: /Only the birds on a list/ });
 	await expect(every).toBeChecked();
-	const never = card.getByRole('list', { name: 'Never tell anyone about' });
-	const listed = card.getByRole('list', { name: 'The birds you hear about' });
+	const never = card.getByRole('list', { name: 'Never send alerts about' });
+	const listed = card.getByRole('list', { name: 'Birds you get alerts for' });
 
 	// A bird no one is told about: here, and on its own page.
 	await card.getByRole('button', { name: 'Add a bird' }).click();
 	await chooseJay(page);
 	await expect(never.getByRole('link', { name: 'Blue Jay' })).toBeVisible();
-	await expect(card.getByRole('status')).toContainText('No one will be told about the Blue Jay.');
+	await expect(card.getByRole('status')).toContainText('No more alerts about the Blue Jay.');
 	const jay = (await get(page, '/api/v2/notify/birds')).never.find((b: { sci_name: string }) => b.sci_name === JAY);
 	expect((await get(page, `/api/v2/species/${jay.species_id}`)).prefs.alerts).toBe('never');
 
 	// Only the birds on a list: said at once, and the station goes by it.
 	await some.check();
-	await expect(card.getByRole('status')).toContainText('alerts are only about the birds on the list');
+	await expect(card.getByRole('status')).toContainText('You’ll only get alerts about the birds on this list.');
 	expect((await get(page, '/api/v2/settings')).alerts.birds).toBe('listed');
-	await expect(card).toContainText('No bird is on the list yet, so no alerts about birds are sent.');
+	await expect(card).toContainText('This list is empty, so no bird alerts are being sent.');
 	await card.getByRole('button', { name: 'Add a bird' }).first().click();
 	await chooseJay(page);
 	await expect(listed.getByRole('link', { name: 'Blue Jay' })).toBeVisible();
 	await fitsAndReads(page, 'with a bird on each list');
 
 	// Taken off both, and back to every bird.
-	await card.getByRole('button', { name: 'Take the Blue Jay off “The birds you hear about”' }).click();
+	await card.getByRole('button', { name: 'Remove the Blue Jay from “Birds you get alerts for”' }).click();
 	await expect(listed).toHaveCount(0);
-	await card.getByRole('button', { name: 'Take the Blue Jay off “Never tell anyone about”' }).click();
-	await expect(card.getByRole('status')).toContainText('The Blue Jay is told about again');
+	await card.getByRole('button', { name: 'Remove the Blue Jay from “Never send alerts about”' }).click();
+	await expect(card.getByRole('status')).toContainText('Alerts about the Blue Jay are back on');
 	await every.check();
-	await expect(card.getByRole('status')).toContainText('alerts are about every bird again');
-	await expect(card).toContainText('No bird is left out.');
+	await expect(card.getByRole('status')).toContainText('You’ll get alerts about all birds again.');
+	await expect(card).toContainText('No birds on this list.');
 	expect((await get(page, '/api/v2/settings')).alerts.birds).toBe('all');
 	expect((await get(page, `/api/v2/species/${jay.species_id}`)).prefs.alerts).toBe('unusual');
 });
@@ -240,7 +241,7 @@ async function choices(page: Page) {
 	await settled(page);
 	const another = page.getByRole('button', { name: 'Add another' });
 	if (await another.count()) await another.click();
-	return page.getByRole('region', { name: /^(Where should alerts go|Add another|Alerts|Something else|Where alerts go)/ });
+	return page.getByRole('region', { name: /^(Where should alerts go|Add another|Alerts|Something else|Where alerts go|Your phone is connected)/ });
 }
 
 /**
@@ -298,6 +299,8 @@ test('Settings → Notifications: a phone, with a code to point its camera at', 
 
 	const card = await choices(page);
 	const setUp = card.getByRole('button', { name: /^Set up: (My|This) phone/ });
+	const another = page.getByRole('button', { name: /^Add another: (My phone|Phones)/ });
+	const title = card.getByRole('heading', { level: 2 });
 	await expect(card.getByRole('heading', { level: 2 })).toHaveText('Where should alerts go?');
 	await expect(card.getByRole('heading', { level: 3 })).toHaveText([...(isMobile ? ['This phone'] : ['This computer', 'My phone']), 'Email', 'Something else']);
 	await fitsAndReads(page, 'with nothing set up');
@@ -326,21 +329,38 @@ test('Settings → Notifications: a phone, with a code to point its camera at', 
 	await expect(card.getByRole('status')).toContainText('when your phone is connected');
 	expect(codes).toHaveLength(2);
 
-	// It is a place now, with choices of its own under it; a second phone gets a code of its own.
+	// Once it is connected the card says so and stays, with another test at hand, until it is put away.
 	connected('My iPhone');
 	const row = card.locator('li.target');
-	await expect(card.getByRole('heading', { level: 2 })).toHaveText('Where alerts go');
+	await expect(title).toHaveText('Your phone is connected');
+	await expect(title).toBeFocused();
+	await expect(card).toContainText('Alerts now come to My iPhone.');
+	await expect(card.getByRole('img', { name: /camera/ })).toHaveCount(0);
+	await fitsAndReads(page, 'with a phone just connected');
+	await card.getByRole('button', { name: 'Send another test' }).click();
+	await expect(card.getByRole('status')).toHaveText('Sent.');
+	await card.getByRole('button', { name: 'Done' }).click();
+
+	// It is a place now, with choices of its own under it; the choice says which phone there is.
+	await expect(title).toHaveText('Where alerts go');
 	await expect(row).toContainText('My iPhone');
-	await expect(card.getByRole('status')).toContainText('A test alert should show on your phone within a few seconds.');
 	await expect(page.getByRole('radiogroup', { name: 'How much to tell My iPhone' })).toBeVisible();
 	await expect(page.getByLabel(/photo along/)).toHaveCount(0); // (a phone's alert is words)
 	await fitsAndReads(page, 'with a phone set up');
 	await card.getByRole('button', { name: 'Add another' }).click();
-	await setUp.click();
+	await expect(setUp).toHaveCount(0);
+	await expect(card.locator('.tile', { has: another })).toContainText('My iPhone');
+	await fitsAndReads(page, 'with a phone among the choices');
+	await another.click();
 	await expect(card.getByRole('status')).toContainText('when your phone is connected');
 	expect(codes).toHaveLength(3);
+	// Whoever goes back while the phone is busy finds it there all the same.
+	await card.getByRole('button', { name: 'All choices' }).click();
 	connected('My iPhone 2');
+	await expect(card.locator('.tile', { has: another })).toContainText('2 phones', { timeout: 12_000 });
+	await card.getByRole('button', { name: 'Where alerts go' }).click();
 	await expect(row).toHaveCount(2);
+	await expect(row.last().getByRole('status')).toContainText('A test alert should show on your phone within a few seconds.');
 	await row.first().getByRole('button', { name: 'Remove' }).click();
 	await row.first().getByRole('button', { name: 'Remove' }).click();
 	await expect(row).toHaveCount(1);
@@ -374,7 +394,7 @@ test('A phone’s last step: the station’s own page takes its answer, with nob
 	await page.unroute('**/api/v2/notify/phone/*');
 	await page.goto('about:blank');
 	await page.goto(at('abcdefghijkmnpq3', whole));
-	await expect(page.getByRole('alert')).toHaveText('This code can’t be used any more. Get a new one in Wrennie.');
+	await expect(page.getByRole('alert')).toHaveText('This code no longer works. Get a new one in Wrennie.');
 	await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
 	await page.goto('about:blank');
 	await page.goto(at('abcdefghijkmnpq3', whole.slice(0, 60)));
@@ -418,9 +438,10 @@ test('Settings → Notifications: email, from a Gmail account', async ({ page })
 		secret: { password: 'abcdefghijklmnop' }
 	});
 
-	// They can go to any address.
+	// They can go to any address. The choice says which there is already.
 	await card.getByRole('button', { name: 'Add another' }).click();
-	await card.getByRole('button', { name: 'Set up: Email' }).click();
+	await expect(card.locator('.tile', { hasText: 'Email' })).toContainText(station.items[0].name);
+	await card.getByRole('button', { name: 'Add another: Email' }).click();
 	await address.fill('ann@gmail.com');
 	await password.fill('abcd-efgh-ijkl-mnop');
 	await card.getByRole('button', { name: 'Send to a different address' }).click();
@@ -568,13 +589,13 @@ test('Settings → Notifications: an uptime monitor', async ({ page }) => {
 	const form = page.locator('form.add-form');
 	await form.getByLabel('Name', { exact: true }).fill('Test monitor');
 	await form.getByLabel(/The monitor’s address/).fill(`${NOWHERE}/push`);
-	await form.getByLabel(/Tell it every/).selectOption('10');
+	await form.getByLabel(/Contact it every/).selectOption('10');
 	await expect(form).not.toContainText('only what is news'); // a monitor hears that the station listens, not about birds
 	await form.getByRole('button', { name: 'Add' }).click();
 
 	const row = page.locator('li.target', { hasText: 'Test monitor' });
 	await expect(row).toContainText('Uptime monitor · Nothing sent yet');
-	const every = row.getByLabel(/Tell it the station is listening every/);
+	const every = row.getByLabel(/Contact the monitor every/);
 	await expect(every).toHaveValue('10');
 	await expect(page.getByRole('radiogroup', { name: 'How much to tell Test monitor' })).toHaveCount(0); // nor is it asked how much to hear
 	await expect(page.locator('body')).not.toContainText(`${NOWHERE}/push`); // its address is kept, not shown
@@ -662,7 +683,7 @@ test('The weather record is on as a station comes: chosen on the step after its 
 		now = { ...now, ...request.postDataJSON().settings, revision: now.revision + 1, applied_revision: now.revision + 1 };
 		return route.fulfill({ json: { settings: now, effects: [] } });
 	});
-	const waits = page.getByText('It starts by itself once the station has its place, above.');
+	const waits = page.getByText('This starts once you set the station’s location above.');
 
 	// Setting up: the place is given on one step, and what it is used for is chosen on the next. The
 	// step with the place has no switch of its own (it is asked once), only what a place is for.
@@ -673,9 +694,9 @@ test('The weather record is on as a station comes: chosen on the step after its 
 	const latitude = page.getByLabel('Latitude');
 	const where = await latitude.inputValue();
 	await latitude.fill('');
-	await expect(page.getByRole('main')).toContainText('You can leave the place for later');
+	await expect(page.getByRole('main')).toContainText('You can set the location later');
 	await latitude.fill(where);
-	await expect(page.getByRole('main')).not.toContainText('You can leave the place for later');
+	await expect(page.getByRole('main')).not.toContainText('You can set the location later');
 	await fitsAndReads(page, 'on the first step of setting up');
 	await page.getByRole('button', { name: 'Next' }).click();
 	await expect(page).toHaveURL(/[/]setup[/]choices$/);
@@ -684,7 +705,7 @@ test('The weather record is on as a station comes: chosen on the step after its 
 	// The switch is there, switched on, and says what is sent and why.
 	await settled(page);
 	await expect(weather).toBeChecked();
-	await expect(page.getByRole('main')).toContainText('Hourly, from Open-Meteo (told the place to about a kilometer, nothing else), for Insights.');
+	await expect(page.getByRole('main')).toContainText('Hourly, from Open-Meteo, for Insights. Only your approximate location is sent.');
 	// Left as it is, going on saves nothing more.
 	await page.getByRole('button', { name: 'Next' }).click();
 	await expect(page).toHaveURL(/[/]setup[/]listening$/);
@@ -703,7 +724,7 @@ test('The weather record is on as a station comes: chosen on the step after its 
 	await page.goto('/setup/choices');
 	await settled(page);
 	await expect(weather).toBeChecked();
-	await expect(page.getByRole('main')).toContainText('It starts by itself once the station has its place.');
+	await expect(page.getByRole('main')).toContainText('This starts once you set the station’s location.');
 	await expect(page.getByRole('main')).not.toContainText('Open-Meteo');
 	now = { ...now, location: placed };
 	// The step with BirdNET no longer asks about photos, or the weather, a second time.
@@ -720,7 +741,7 @@ test('The weather record is on as a station comes: chosen on the step after its 
 	const record = page.getByRole('checkbox', { name: /Keep a record of the weather here/ });
 	await expect(record).toBeChecked();
 	await expect(waits).toHaveCount(0);
-	await expect(page.getByRole('main')).toContainText('The exact spot stays on the station');
+	await expect(page.getByRole('main')).toContainText('Your exact location stays on the station');
 	await page.getByLabel('Latitude').fill('');
 	await expect(record).toBeEnabled();
 	await expect(waits).toBeVisible();

@@ -54,7 +54,7 @@
 			<header class="page-top top">
 				<div>
 					<h1 class="page-title">{current?.label ?? 'Settings'}</h1>
-					<p class="lede">{current?.lede ?? 'How the station is set up, a page for each part of it. Each line says what is set there now.'}</p>
+					<p class="lede">{current?.lede ?? 'Choose a section to see or change its settings. Each one shows how it’s set right now.'}</p>
 				</div>
 			</header>
 			<div class="body">

@@ -75,7 +75,7 @@ def checklist(ctx: App, con: Db) -> dict:
         item(
             "place",
             "Say where the station is",
-            "For sunrise, the right dates, the weather, and leaving out birds that don’t live here.",
+            "Used for sunrise times, the date, the weather and leaving out birds that don’t live here.",
             s.location.is_set,
             "/station/settings/station#where-title",
             needed=True,
@@ -86,7 +86,7 @@ def checklist(ctx: App, con: Db) -> dict:
             item(
                 "birdnet",
                 "Download BirdNET",
-                "The model that names the birds. The station can’t name any until it has it.",
+                "The model that identifies birds. The station needs it to recognize any.",
                 model_problem(s, ctx.data) is None,
                 "/station/settings/advanced#files-title",
                 needed=True,
@@ -96,7 +96,7 @@ def checklist(ctx: App, con: Db) -> dict:
         item(
             "first",
             "Hear a first bird",
-            "Once it has counted one, the microphone and BirdNET are working together.",
+            "Shows that the microphone and BirdNET are working.",
             counts["events"] > 0,
             "/live",
             needed=True,
@@ -104,28 +104,28 @@ def checklist(ctx: App, con: Db) -> dict:
         item(
             "photos",
             "Show photos of your birds",
-            "Fetched once from Wikipedia, each with its credit.",
+            "Downloaded once from Wikipedia, with credit to the photographer.",
             s.photos,
             "/station/settings/recordings#photos-title",
         ),
         item(
             "weather",
             "Keep a record of the weather",
-            "So Insights can say what rain, wind and warmth do to the song.",
+            "Lets Insights show how rain, wind and temperature affect birdsong.",
             (s.weather and s.location.is_set) or s.home_assistant.is_set,  # (no place, nothing to ask about)
             "/station/settings/station#weather-title",
         ),
         item(
             "alerts",
-            "Hear about new birds",
-            "On your phone, in a chat, or wherever suits.",
+            "Get alerts about birds",
+            "On your phone, by email, in a chat app or wherever you like.",
             alerts > 0,
             "/station/settings/notifications#where-title",
         ),
         item(
             "people",
             "Let others in",
-            "An account for someone at home, or a link to share.",
+            "Add an account for your family, or make a link to share.",
             people > 1 or links > 0,
             "/station/settings/people#people-title",
         ),
@@ -140,8 +140,9 @@ def checklist(ctx: App, con: Db) -> dict:
                 "switch",
                 named("Switch over from BirdNET-Pi", ctx.beside.name),
                 named(
-                    "BirdNET-Pi is still running and has the microphone, with Wrennie beside it for you "
-                    "to try. When you’re ready, Wrennie runs the station by itself (you can go back).",
+                    "BirdNET-Pi is still in charge of the microphone, and Wrennie is running alongside "
+                    "it so you can try it out. When you’re ready, switch to Wrennie. You can always go "
+                    "back.",
                     ctx.beside.name,
                 ),
                 bool(last and last.get("switched")),
@@ -155,8 +156,8 @@ def checklist(ctx: App, con: Db) -> dict:
                 0,
                 item(
                     "moved",
-                    f"See what came over from {ctx.beside.name}",
-                    "What it heard, its recordings and how it was set up, and what didn’t come over.",
+                    f"See what was brought over from {ctx.beside.name}",
+                    "Check which history, recordings and settings were brought over, and what wasn’t.",
                     finished,
                     "/setup/moved",
                 ),

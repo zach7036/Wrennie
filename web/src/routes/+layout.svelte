@@ -85,7 +85,7 @@
 
 	onMount(() => {
 		connectivity.watch();
-		auth.load().catch(() => (unreachable = 'The station could not be reached'));
+		auth.load().catch(() => (unreachable = 'The station couldn’t be reached'));
 		return () => stopStation?.();
 	});
 
@@ -231,16 +231,16 @@
 				<span class="banner-text">
 					<strong>Can’t reach the station.</strong>
 					{#if connectivity.keptAt}
-						Where this device kept a copy, you’re seeing what the station said at {time(connectivity.keptAt, station.tz)}; the rest can’t load until it answers.
+						You may be seeing a saved copy from {time(connectivity.keptAt, station.tz)}. Everything else will load once the station answers.
 					{:else}
-						Check that it’s switched on and that this device is on the same network. Nothing new can load until it answers.
+						Check that it’s turned on and that this device is on the same network. Nothing new can load until it answers.
 					{/if}
 				</span>
 				<button class="btn btn-line small" type="button" onclick={tryAgain} disabled={trying}>{trying ? 'Trying…' : 'Try again'}</button>
 			</div>
 		{:else if connectivity.back && !connectivity.outdated}
 			<p class="banner update-note" role="status">
-				<span class="banner-text"><strong>The station is answering again.</strong> Load this page again to see it as it is now.</span>
+				<span class="banner-text"><strong>The station is back.</strong> Reload this page to see the latest.</span>
 				<button class="btn btn-ink small" type="button" onclick={() => location.reload()}>Reload</button>
 			</p>
 		{/if}

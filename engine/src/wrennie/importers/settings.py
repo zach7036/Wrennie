@@ -79,56 +79,55 @@ MOVING: dict[str, str] = {
     "SITE_NAME": "",
     "LATITUDE": "",
     "LONGITUDE": "",
-    "WEATHER_ENABLED": "The record is kept here whatever it was set to: off there doesn’t turn it off here "
-    "(Settings → Station does).",
+    "WEATHER_ENABLED": "Weather is on in Wrennie even if it was off there. You can turn it off in Settings → Station.",
     "HA_URL": "",
     "HA_TEMP_ENTITY": "",
     "HA_WEATHER_ENTITY": "",
-    "HA_TOKEN": "Not brought over (it is a password): paste it again in Settings → Station.",
-    "custom_info.html": "Brought over as text and links: a note here is never HTML.",
-    "CUSTOM_IMAGE": "A camera’s address comes over as the picture on Today, without its password (typed again in Settings → Station). A file on the BirdNET-Pi doesn’t: choose the photo there.",
-    "CUSTOM_IMAGE_TITLE": "Comes over with the camera’s picture, as its caption.",
-    "BIRDNETPI_URL": "Not brought over: it is BirdNET-Pi’s own address. Give Wrennie’s in Settings → Station.",
-    "SIDEBAR_SITE_NAME": "Nothing to bring: the station’s name is always shown.",
+    "HA_TOKEN": "Not brought over because it’s a password. Paste it again in Settings → Station.",
+    "custom_info.html": "Brought over as text and links, without HTML.",
+    "CUSTOM_IMAGE": "A camera’s address is brought over for the picture on Today, but its password isn’t. Type it again in Settings → Station. A photo file isn’t brought over, so choose it again there.",
+    "CUSTOM_IMAGE_TITLE": "Brought over as the caption for the camera’s picture.",
+    "BIRDNETPI_URL": "Not brought over because it’s BirdNET-Pi’s own address. Enter Wrennie’s in Settings → Station.",
+    "SIDEBAR_SITE_NAME": "Nothing to bring over. The station’s name is always shown.",
     "COLOR_SCHEME": "",
     "TEMPERATURE_UNIT": "",
     "WIND_SPEED_UNIT": "",
     "TIME_FORMAT": "",
     "NUMBER_FORMAT": "",
     "DATABASE_LANG": "",
-    "INFO_SITE": "Not brought over as a choice: every bird’s page links to All About Birds, Wikipedia and xeno-canto (eBird’s own pages aren’t linked yet).",
+    "INFO_SITE": "Not brought over. Every bird’s page links to All About Birds, Wikipedia and xeno-canto. There are no links to eBird’s pages yet.",
     "REC_CARD": "",
-    "RTSP_STREAM": "Brought over without its password, which is typed again in Settings → Listening.",
-    "CHANNELS": "Nothing to bring: Wrennie takes one channel from any sound card (a “hw:” card comes over as “plughw:”), mixing both sides of a stereo microphone. One side can be chosen in Settings → Listening.",
-    "RTSP_STREAM_TO_LIVESTREAM": "Nothing to bring: each listener chooses which microphone they hear, on Live.",
-    "RECORDING_LENGTH": "Nothing to bring: Wrennie listens without a break.",
-    "ICE_PWD": "Never brought over (it is a password), and there is no Icecast here: Live → Play in other apps makes an address with a key.",
-    "MODEL": "Not brought over: Wrennie listens with BirdNET too, in its newer version, BirdNET+ V3.0. Birds it names otherwise come over under its names.",
-    "CONFIDENCE": "Not brought over: the newer BirdNET model here (V3.0) scores the same call higher than the older model did, so the old number would count far more. Wrennie keeps its own (0.70 as it comes), to raise or lower in Settings → Detection.",
-    "SENSITIVITY": "Not brought over: it bent the old model’s scores. Wrennie’s own sensitivity stays as it is.",
+    "RTSP_STREAM": "Brought over without its password. Type it again in Settings → Listening.",
+    "CHANNELS": "Nothing to bring over. Wrennie mixes both sides of a stereo microphone into one channel (a “hw:” card comes over as “plughw:”). You can choose one side in Settings → Listening.",
+    "RTSP_STREAM_TO_LIVESTREAM": "Nothing to bring over. Everyone can choose which microphone they hear on the Live page.",
+    "RECORDING_LENGTH": "Nothing to bring over. Wrennie listens continuously.",
+    "ICE_PWD": "Never brought over because it’s a password. Wrennie doesn’t use Icecast. To get an address for other apps, go to Live → Play in other apps.",
+    "MODEL": "Not brought over. Wrennie also uses BirdNET, in a newer version (BirdNET+ V3.0). If it uses a different name for a bird, that bird’s history comes over under the new name.",
+    "CONFIDENCE": "Not brought over. The newer BirdNET model (V3.0) gives higher scores than the older one, so the old number would count far too many birds. Wrennie starts at 0.70, and you can change it in Settings → Detection.",
+    "SENSITIVITY": "Not brought over, because it only applies to the older model’s scores. Wrennie uses its own sensitivity.",
     "OVERLAP": "",
-    "PRIVACY_THRESHOLD": "BirdNET-Pi always left out recordings with voices, and Wrennie does too. A stricter setting there is a stricter one here.",
+    "PRIVACY_THRESHOLD": "Like BirdNET-Pi, Wrennie leaves out recordings with voices. If you made this stricter, it will be stricter here too.",
     "DATA_MODEL_VERSION": "",
     "SF_THRESH": "",
     "VISIT_GAP_MINUTES": "",
-    "RARE_SPECIES_THRESHOLD": "Offered unchecked, and only when it was changed: BirdNET-Pi saved it but never used it.",
+    "RARE_SPECIES_THRESHOLD": "Offered only if you changed it, and not selected for you, because BirdNET-Pi saved it but never used it.",
     "include_species_list.txt": "",
     "exclude_species_list.txt": "",
     "whitelist_species_list.txt": "",
     "confirmed_species_list.txt": "",
-    "AUDIOFMT": "FLAC and WAV are brought over. Anything else becomes Opus, and any recording still downloads as MP3.",
+    "AUDIOFMT": "FLAC and WAV are brought over. Anything else becomes Opus. You can still download any recording as MP3.",
     "EXTRACTION_LENGTH": "",
-    "FULL_DISK": "Brought over, except while BirdNET-Pi still runs on the same computer: there Wrennie stays out of the room BirdNET-Pi keeps free on the disk, so that nothing Wrennie keeps makes BirdNET-Pi delete recordings of its own.",
-    "PURGE_THRESHOLD": "Brought over with “Disk Management” above, as how much of the disk Wrennie always keeps free.",
+    "FULL_DISK": "Brought over, unless BirdNET-Pi is still running on the same computer. In that case, Wrennie leaves BirdNET-Pi’s free space alone, so BirdNET-Pi doesn’t have to delete its own recordings.",
+    "PURGE_THRESHOLD": "Brought over with “Disk Management” above, as the amount of space Wrennie always keeps free.",
     "MAX_FILES_SPECIES": "",
-    "PROTECTED_RECORDINGS_PER_SPECIES": "Nothing to bring: tidying always keeps the best few of each bird each month (Settings → Recordings & photos).",
+    "PROTECTED_RECORDINGS_PER_SPECIES": "Nothing to bring over. Wrennie always keeps the best few recordings of each bird for each month (Settings → Recordings & photos).",
     "disk_check_exclude.txt": "",
-    "IMAGE_PROVIDER": "Photos are shown here whatever it was set to: “None” there doesn’t turn them off here "
-    "(Settings → Recordings & photos does).",
-    "FLICKR_API_KEY": "Not brought over: photos here come from Wikipedia and Wikimedia Commons, which need no key.",
-    "FLICKR_FILTER_EMAIL": "Not brought over: photos here come from Wikipedia and Wikimedia Commons, which need no key.",
-    "blacklisted_images.txt": "Not brought over: it named Flickr photos. A wrong photo here is put right on the bird’s own page.",
-    "RAW_SPECTROGRAM": "Nothing to bring: spectrograms are drawn in the browser.",
+    "IMAGE_PROVIDER": "Photos are on in Wrennie even if this was set to “None”. You can turn them off in Settings → "
+    "Recordings & photos.",
+    "FLICKR_API_KEY": "Not brought over. Wrennie’s photos come from Wikipedia and Wikimedia Commons, so it doesn’t need a key.",
+    "FLICKR_FILTER_EMAIL": "Not brought over. Wrennie’s photos come from Wikipedia and Wikimedia Commons, so it doesn’t need a key.",
+    "blacklisted_images.txt": "Not brought over because it only lists Flickr photos. If Wrennie shows a wrong photo, you can change it on the bird’s page.",
+    "RAW_SPECTROGRAM": "Nothing to bring over. Spectrograms are drawn in your browser.",
     "apprise.txt": "",
     "body.txt": "",
     "APPRISE_NOTIFICATION_TITLE": "",
@@ -143,45 +142,45 @@ MOVING: dict[str, str] = {
     "APPRISE_MINIMUM_SECONDS_BETWEEN_NOTIFICATIONS_PER_SPECIES": "",
     "APPRISE_ONLY_NOTIFY_SPECIES_NAMES": "",
     "APPRISE_ONLY_NOTIFY_SPECIES_NAMES_2": "",
-    "APPRISE_VISIT_GROUPING": "Nothing to bring: an alert here is always about a visit, never about every three seconds of one.",
+    "APPRISE_VISIT_GROUPING": "Nothing to bring over. Wrennie always sends one alert per visit instead of one for every detection.",
     "BIRDWEATHER_ID": "",
     "HEARTBEAT_URL": "",
-    "CADDY_PWD": "Never brought over (it is a password): each person has an account of their own here.",
+    "CADDY_PWD": "Never brought over because it’s a password. In Wrennie, each person has their own account.",
     "AUTOMATIC_UPDATE": "",
-    "SILENCE_UPDATE_INDICATOR": "Nothing to bring: a newer version is only ever said quietly, on the Station page.",
+    "SILENCE_UPDATE_INDICATOR": "Nothing to bring over. Wrennie only mentions updates on the Station page.",
     "LogLevel_BirdnetRecordingService": "",
     "LogLevel_LiveAudioStreamService": "",
     "LogLevel_SpectrogramViewerService": "",
-    "FREQSHIFT_TOOL": "Nothing to bring: lowering the pitch is each person’s own choice here (Your account → Listening aids), and the station does it.",
-    "FREQSHIFT_HI": "Nothing to bring: lowering the pitch is each person’s own choice here (Your account → Listening aids), and the station does it.",
-    "FREQSHIFT_LO": "Nothing to bring: lowering the pitch is each person’s own choice here (Your account → Listening aids), and the station does it.",
-    "FREQSHIFT_PITCH": "Nothing to bring: lowering the pitch is each person’s own choice here (Your account → Listening aids), and the station does it.",
-    "FREQSHIFT_RECONNECT_DELAY": "Nothing to bring: lowering the pitch is each person’s own choice here (Your account → Listening aids), and the station does it.",
-    "ACTIVATE_FREQSHIFT_IN_LIVESTREAM": "Nothing to bring: lowering the pitch is each person’s own choice here (Your account → Listening aids), and the station does it.",
-    "BIRDNET_USER": "Nothing to bring: it says where BirdNET-Pi kept its own files.",
-    "RECS_DIR": "Nothing to bring: it says where BirdNET-Pi kept its own files.",
-    "PROCESSED": "Nothing to bring: it says where BirdNET-Pi kept its own files.",
-    "EXTRACTED": "Nothing to bring: it says where BirdNET-Pi kept its own files.",
-    "IDFILE": "Nothing to bring: it says where BirdNET-Pi kept its own files.",
-    "LAST_RUN": "Nothing to bring: it says where BirdNET-Pi kept its own files.",
-    "THIS_RUN": "Nothing to bring: it says where BirdNET-Pi kept its own files.",
-    "PRIVACY_MODE": "Nothing to bring: BirdNET-Pi itself stopped using it (older stations still have it).",
-    "NOTIFY_RUN_CHANNEL_ID": "Nothing to bring: BirdNET-Pi itself stopped using it (older stations still have it).",
-    "PUSHED_APP_KEY": "Nothing to bring: BirdNET-Pi itself stopped using it (older stations still have it).",
-    "PUSHED_APP_SECRET": "Nothing to bring: BirdNET-Pi itself stopped using it (older stations still have it).",
-    "BIRDNETLOG_URL": "Nothing to bring: BirdNET-Pi itself stopped using it (older stations still have it).",
-    "WEBTERMINAL_URL": "Nothing to bring: BirdNET-Pi itself stopped using it (older stations still have it).",
-    "DO_EXTRACTIONS": "Nothing to bring: BirdNET-Pi itself stopped using it (older stations still have it).",
-    "DO_RECORDING": "Nothing to bring: BirdNET-Pi itself stopped using it (older stations still have it).",
-    "VENV": "Nothing to bring: BirdNET-Pi itself stopped using it (older stations still have it).",
-    "DB_PWD": "Nothing to bring: BirdNET-Pi itself stopped using it (older stations still have it).",
-    "DB_ROOT_PWD": "Nothing to bring: BirdNET-Pi itself stopped using it (older stations still have it).",
-    "EXTRACTIONS_URL": "Nothing to bring: BirdNET-Pi itself stopped using it (older stations still have it).",
-    "EXTRACTIONLOG_URL": "Nothing to bring: BirdNET-Pi itself stopped using it (older stations still have it).",
-    "SYSTEMD_MOUNT": "Nothing to bring: BirdNET-Pi itself stopped using it (older stations still have it).",
-    "TIMESTAMP_FORMAT": "Nothing to bring: BirdNET-Pi itself stopped using it (older stations still have it).",
-    "ANALYZED": "Nothing to bring: BirdNET-Pi itself stopped using it (older stations still have it).",
-    "custom_threshold": "Listed when its history comes, to set by hand: BirdNET-Pi saved a bird’s own score but never used it.",
+    "FREQSHIFT_TOOL": "Nothing to bring over. In Wrennie, each person can choose to lower the pitch in Your account → Listening aids.",
+    "FREQSHIFT_HI": "Nothing to bring over. In Wrennie, each person can choose to lower the pitch in Your account → Listening aids.",
+    "FREQSHIFT_LO": "Nothing to bring over. In Wrennie, each person can choose to lower the pitch in Your account → Listening aids.",
+    "FREQSHIFT_PITCH": "Nothing to bring over. In Wrennie, each person can choose to lower the pitch in Your account → Listening aids.",
+    "FREQSHIFT_RECONNECT_DELAY": "Nothing to bring over. In Wrennie, each person can choose to lower the pitch in Your account → Listening aids.",
+    "ACTIVATE_FREQSHIFT_IN_LIVESTREAM": "Nothing to bring over. In Wrennie, each person can choose to lower the pitch in Your account → Listening aids.",
+    "BIRDNET_USER": "Nothing to bring over. This is only where BirdNET-Pi kept its own files.",
+    "RECS_DIR": "Nothing to bring over. This is only where BirdNET-Pi kept its own files.",
+    "PROCESSED": "Nothing to bring over. This is only where BirdNET-Pi kept its own files.",
+    "EXTRACTED": "Nothing to bring over. This is only where BirdNET-Pi kept its own files.",
+    "IDFILE": "Nothing to bring over. This is only where BirdNET-Pi kept its own files.",
+    "LAST_RUN": "Nothing to bring over. This is only where BirdNET-Pi kept its own files.",
+    "THIS_RUN": "Nothing to bring over. This is only where BirdNET-Pi kept its own files.",
+    "PRIVACY_MODE": "Nothing to bring over. BirdNET-Pi no longer uses this setting, though older stations may still have it.",
+    "NOTIFY_RUN_CHANNEL_ID": "Nothing to bring over. BirdNET-Pi no longer uses this setting, though older stations may still have it.",
+    "PUSHED_APP_KEY": "Nothing to bring over. BirdNET-Pi no longer uses this setting, though older stations may still have it.",
+    "PUSHED_APP_SECRET": "Nothing to bring over. BirdNET-Pi no longer uses this setting, though older stations may still have it.",
+    "BIRDNETLOG_URL": "Nothing to bring over. BirdNET-Pi no longer uses this setting, though older stations may still have it.",
+    "WEBTERMINAL_URL": "Nothing to bring over. BirdNET-Pi no longer uses this setting, though older stations may still have it.",
+    "DO_EXTRACTIONS": "Nothing to bring over. BirdNET-Pi no longer uses this setting, though older stations may still have it.",
+    "DO_RECORDING": "Nothing to bring over. BirdNET-Pi no longer uses this setting, though older stations may still have it.",
+    "VENV": "Nothing to bring over. BirdNET-Pi no longer uses this setting, though older stations may still have it.",
+    "DB_PWD": "Nothing to bring over. BirdNET-Pi no longer uses this setting, though older stations may still have it.",
+    "DB_ROOT_PWD": "Nothing to bring over. BirdNET-Pi no longer uses this setting, though older stations may still have it.",
+    "EXTRACTIONS_URL": "Nothing to bring over. BirdNET-Pi no longer uses this setting, though older stations may still have it.",
+    "EXTRACTIONLOG_URL": "Nothing to bring over. BirdNET-Pi no longer uses this setting, though older stations may still have it.",
+    "SYSTEMD_MOUNT": "Nothing to bring over. BirdNET-Pi no longer uses this setting, though older stations may still have it.",
+    "TIMESTAMP_FORMAT": "Nothing to bring over. BirdNET-Pi no longer uses this setting, though older stations may still have it.",
+    "ANALYZED": "Nothing to bring over. BirdNET-Pi no longer uses this setting, though older stations may still have it.",
+    "custom_threshold": "Not set for you, because BirdNET-Pi saved each bird’s score but never used it. They’re listed when its history comes over, so you can set them yourself.",
     "notify_mode": "",
     "crowned_clip": "",
 }
@@ -220,12 +219,12 @@ INSTALLED_BODIES = (
 LANGUAGE_CODES = {"zh": "zh_CN"}
 # Where alerts would come twice while the BirdNET-Pi on this computer still runs.
 BOTH_SEND = {
-    "alerts": "BirdNET-Pi still sends its own alerts: clear its Apprise addresses first (or when you switch over), or each comes twice.",
-    "birdweather": "BirdNET-Pi still uploads to BirdWeather: clear its BirdWeather ID first (or when you switch over), or every bird is sent twice.",
-    "monitor": "BirdNET-Pi still tells this monitor: clear HEARTBEAT_URL in its birdnet.conf first (or when you switch over), or the monitor can’t tell when Wrennie stops.",
+    "alerts": "BirdNET-Pi still sends its own alerts. To avoid getting everything twice, clear its Apprise addresses first, or wait until you switch over.",
+    "birdweather": "BirdNET-Pi still uploads to BirdWeather. To avoid sending every bird twice, clear its BirdWeather ID first, or wait until you switch over.",
+    "monitor": "BirdNET-Pi still uses this monitor, so the monitor couldn’t tell if Wrennie stopped. Clear HEARTBEAT_URL in its birdnet.conf first, or wait until you switch over.",
 }
 NO_NAMES = (
-    "BirdNET hasn’t been downloaded yet, so its birds can’t be told from other names: download BirdNET "
+    "BirdNET hasn’t been downloaded yet, so Wrennie can’t match these names to birds. Download BirdNET "
     "in Settings → Advanced, then look again."
 )
 # A web address's query can hold a password (a camera's ...&user=admin&password=...).
@@ -555,7 +554,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             same=now.location.latitude is not None
             and abs((now.location.latitude or 0) - lat) < 1e-4
             and abs((now.location.longitude or 0) - lon) < 1e-4,
-            note="BirdNET-Pi used the computer’s time zone, which isn’t in its settings: check the time zone beside the place.",
+            note="BirdNET-Pi’s settings don’t include a time zone, so check that the one next to the location is right.",
             href=f"{S}/station#where-title",
             settings=_merge("location", latitude=round(lat, 5), longitude=round(lon, 5)),
         )
@@ -568,9 +567,9 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             "Station",
             "Keep a record of the weather",
             "Off",
-            "Wrennie keeps an hourly record of the weather at the station’s place, from Open-Meteo (which is told "
-            "the place to about a kilometer, nothing else), so Insights can show how birds answer it. "
-            "To go without it, turn “Keep a record of the weather here” off in Settings → Station.",
+            "Wrennie gets the weather every hour from Open-Meteo, so Insights can show how it affects "
+            "your birds. Only your location is sent, to within about a kilometer. To stop this, turn off "
+            "“Keep a record of the weather here” in Settings → Station.",
             f"{S}/station#weather-title",
         )
     elif weather == "0":  # (and someone has turned it off here already)
@@ -579,7 +578,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             "Station",
             "Keep a record of the weather",
             "Off",
-            "Off: no weather is asked for",
+            "Off",
             same=True,
             href=f"{S}/station#weather-title",
         )
@@ -589,7 +588,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             "Station",
             "Keep a record of the weather",
             "On",
-            "On (from Open-Meteo, for the station’s place)",
+            "On (from Open-Meteo, for the station’s location)",
             same=now.weather,
             href=f"{S}/station#weather-title",
             settings=_put("weather", True),
@@ -614,8 +613,8 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 "Station",
                 "Your own sensors (Home Assistant)",
                 f"{ha_url}: {described}",
-                "Wrennie reads Home Assistant at its own address, like http://homeassistant.local:8123, with "
-                "nothing after it: give it in Settings → Station.",
+                "Wrennie needs Home Assistant’s main address, like http://homeassistant.local:8123, with "
+                "nothing after it. Enter it in Settings → Station.",
                 f"{S}/station#sensors",
             )
         else:
@@ -631,11 +630,12 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 ),
                 same=now.home_assistant.model_dump() == sensors,
                 note=_join(
-                    f"{_and(odd)} {'isn’t a name' if len(odd) == 1 else 'aren’t names'} Home Assistant gives "
-                    f"anything, and {'is' if len(odd) == 1 else 'are'} left out."
+                    f"{_and(odd)} "
+                    f"{'isn’t a valid Home Assistant name and was' if len(odd) == 1 else 'aren’t valid Home Assistant names and were'} "
+                    "left out."
                     if odd
                     else "",
-                    "Its access token isn’t brought over: paste it again in Settings → Station, or the sensors can’t be read."
+                    "Its access token wasn’t brought over. Paste it again in Settings → Station so Wrennie can read the sensors."
                     if conf.get("HA_TOKEN")
                     else "",
                 ),
@@ -653,9 +653,9 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             "The box on BirdNET-Pi’s front page",
             note if len(note) <= 140 else note[:137].rstrip() + "…",
             same=now.front_page.note == note,
-            note="Brought over as text and links (a note here is never HTML)"
+            note="Brought over as text and links, without HTML"
             + (", without its pictures" if re.search(r"<img\b", markup, re.I) else "")
-            + (", and cut to the 1,000 characters a note can hold" if len(text) > 1000 else "")
+            + (", and shortened to 1,000 characters" if len(text) > 1000 else "")
             + ".",
             href=f"{S}/station#note",
             settings=_merge("front_page", note=note),
@@ -678,7 +678,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 "Station",
                 "A picture on the Today page",
                 said,
-                "That was a file on the BirdNET-Pi. Choose the photo, or give a camera’s address, in Settings → Station.",
+                "This was a photo file on the old station. Choose a photo or enter a camera’s address in Settings → Station.",
                 f"{S}/station#picture",
             )
         else:
@@ -690,7 +690,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 f"From the camera at {camera.camera_url}"
                 + (f" (“{camera.caption}”)" if camera.caption else ""),
                 same=now.front_page.picture == "camera" and now.front_page.camera_url == camera.camera_url,
-                note="Its password isn’t brought over: type it again in Settings → Station, or the picture can’t be fetched."
+                note="Its password wasn’t brought over. Type it again in Settings → Station so Wrennie can get the picture."
                 if user or password or secret
                 else "",
                 href=f"{S}/station#picture",
@@ -765,7 +765,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             "Detection",
             "Bird names",
             written,
-            f"In {language} (birds heard before are renamed too)",
+            f"In {language} (also used for earlier detections)",
             same=now.detection.language == language,
             href=f"{S}/detection#names-title",
             settings=_merge("detection", language=language),
@@ -777,7 +777,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             "Detection",
             "Bird names",
             written,
-            "Wrennie has no bird names under that code: choose the language in Settings → Detection.",
+            "Wrennie doesn’t have bird names for that language code. Choose the language in Settings → Detection.",
             f"{S}/detection#names-title",
         )
     if conf.get("INFO_SITE", "").strip().upper() == "EBIRD":
@@ -786,7 +786,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             "Appearance & units",
             "Field guides",
             "eBird",
-            "Each bird’s page links to All About Birds, Wikipedia and xeno-canto. eBird’s own pages aren’t linked yet.",
+            "Each bird’s page links to All About Birds, Wikipedia and xeno-canto. There are no links to eBird’s pages yet.",
             f"{S}/appearance#guides-title",
         )
     elif conf.get("INFO_SITE", "").strip() and list(now.appearance.guides) != list(GUIDES):
@@ -819,8 +819,9 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 "Listening",
                 "Microphone",
                 card,
-                "While BirdNET-Pi records, Wrennie listens to BirdNET-Pi’s own live stream, so the two never share the "
-                "microphone. When BirdNET-Pi stops, add the microphone in Settings → Listening, or Wrennie hears nothing.",
+                "While BirdNET-Pi is using the microphone, Wrennie listens through its live stream. If "
+                "you stop BirdNET-Pi, add the microphone in Settings → Listening so Wrennie can keep "
+                "listening.",
                 f"{S}/listening#sources-title",
             )
         elif re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9:=,._-]*", device) and len(device) <= 100:
@@ -831,7 +832,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 card,
                 f"A microphone on “{device}”",
                 same=mic,
-                note=f"As “{device}”, so the sound card can give Wrennie one channel."
+                note=f"Saved as “{device}” so Wrennie gets the sound in one channel."
                 if device != card
                 else "",
                 href=f"{S}/listening#sources-title",
@@ -844,7 +845,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 "Listening",
                 "Microphone",
                 card,
-                "That isn’t a sound card name Wrennie can use: choose the microphone in Settings → Listening.",
+                "Wrennie can’t use that sound card name. Choose the microphone in Settings → Listening.",
                 f"{S}/listening#sources-title",
             )
     for n, raw in enumerate(streams, start=1):
@@ -856,8 +857,8 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 "Listening",
                 "A stream",
                 _hide(raw),
-                "While BirdNET-Pi records, Wrennie hears what BirdNET-Pi’s own live stream carries. When BirdNET-Pi "
-                "stops, add this stream in Settings → Listening.",
+                "While BirdNET-Pi is running, Wrennie listens through its live stream. If you stop "
+                "BirdNET-Pi, add this stream in Settings → Listening.",
                 f"{S}/listening#sources-title",
             )
             continue
@@ -871,7 +872,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 "Listening",
                 "A stream",
                 _hide(raw),
-                "That address isn’t one Wrennie can listen to.",
+                "Wrennie can’t listen to that address.",
             )
             continue
         offer(
@@ -881,7 +882,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             _hide(raw),
             clean,
             same=("stream", clean) in have,
-            note="Its password isn’t brought over: type it again in Settings → Listening, or the stream can’t be opened."
+            note="Its password wasn’t brought over. Type it again in Settings → Listening so Wrennie can open the stream."
             if password or user or secret
             else "",
             href=f"{S}/listening#sources-title",
@@ -905,12 +906,12 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
         left(
             "min_conf",
             "Detection",
-            "How sure before counting a bird",
+            "Minimum score to count a bird",
             theirs,
-            "Not brought over. Wrennie runs the newer BirdNET model (V3.0), which scores the same call higher "
-            f"than the older model did, so {confidence:g} here would count far more than it did before. "
-            f"Wrennie counts from {now.detection.min_conf:.2f}; raise or lower it in Settings → Detection once you "
-            "have seen a day or two.",
+            "Not brought over. Wrennie uses the newer BirdNET model (V3.0), which gives higher scores "
+            f"than the older one, so {confidence:g} would count far too many birds here. Wrennie counts "
+            f"from {now.detection.min_conf:.2f}. After a day or two, you can change it in Settings → "
+            "Detection.",
             href=f"{S}/detection#sure-title",
         )
     overlap = _number(conf.get("OVERLAP"))
@@ -920,7 +921,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             offer(
                 "hop_seconds",
                 "Detection",
-                "How often it listens afresh",
+                "How often it checks for birds",
                 f"Overlap {overlap:g} s",
                 _every(hop),
                 href=f"{S}/advanced#filters-title",
@@ -930,9 +931,9 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             offer(
                 "hop_seconds",
                 "Detection",
-                "How often it listens afresh",
+                "How often it checks for birds",
                 f"Overlap {overlap:g} s (every {hop:g} seconds)",
-                f"{_every(now.detection.hop_seconds)}: as often, or more often",
+                f"{_every(now.detection.hop_seconds)}, which is at least as often",
                 same=True,
             )
     version = conf.get("DATA_MODEL_VERSION", "").strip()
@@ -947,8 +948,8 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             "Detection",
             "The location filter",
             said,
-            "Wrennie uses BirdNET’s newest location model, which rates birds on a scale of its own. "
-            "Where a bird counts by itself, and where it is set aside, is in Settings → Detection.",
+            "Wrennie uses BirdNET’s newest location model, which has a different scale. You can choose "
+            "when birds count or are set aside in Settings → Detection.",
         )
     theirs = conf.get("MODEL", "").strip()
     if theirs:
@@ -957,8 +958,8 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             "Detection",
             "BirdNET’s model",
             theirs,
-            "Wrennie listens with BirdNET too: BirdNET+ V3.0, the newer version of this model, which "
-            "knows more birds. A bird it names otherwise comes over under its name.",
+            "Wrennie also uses BirdNET, in a newer version that knows more birds (BirdNET+ V3.0). If it "
+            "uses a different name for a bird, that bird’s history comes over under the new name.",
         )
     # BirdNET-Pi always left out what had a voice in it: it looked for one among BirdNET's likeliest
     # guesses for each moment, ten of them, or more of them the higher this was (a share of its
@@ -972,12 +973,10 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             "voices",
             "Detection",
             "Leave out recordings with voices",
+            "On" if looked == 10 else f"On, and stricter (checked its top {looked} guesses for a voice)",
             "On"
             if looked == 10
-            else f"On, and stricter (its {looked} likeliest guesses looked through for a voice)",
-            "On"
-            if looked == 10
-            else f"On, and stricter: a moment is left out when a voice scores {level:.2f} or more",
+            else f"On, and stricter (leaves out sound when a voice scores {level:.2f} or more)",
             same=0 < now.detection.privacy_threshold <= level,
             href=f"{S}/detection#filters-title",
             settings=_merge("detection", privacy_threshold=level),
@@ -994,7 +993,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             f"{gap:g}",
             f"{minutes}",
             same=now.counting.visit_gap_minutes == minutes,
-            note="Wrennie’s visits end after whole minutes, from 1 to 60." if minutes != gap else "",
+            note="Wrennie uses whole minutes, from 1 to 60." if minutes != gap else "",
             href=f"{S}/detection#counting",
             settings=_merge("counting", visit_gap_minutes=minutes),
             installed=minutes == gap == 5,
@@ -1009,7 +1008,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             f"{away:g}",
             f"{days}",
             same=now.counting.back_after_days == days,
-            note="BirdNET-Pi saved this but never used it, so it isn’t checked.",
+            note="BirdNET-Pi saved this but never used it, so it isn’t selected.",
             href=f"{S}/detection#counting",
             settings=_merge("counting", back_after_days=days),
             ticked=False,
@@ -1033,7 +1032,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             "whitelist_species_list.txt",
             "always",
             "Birds always allowed",
-            "Always allow, however unlikely here",
+            "Always allow, even if unlikely here",
         ),
         ("include_species_list.txt", "only", "Listen only for these birds", "Listen only for these"),
     ):
@@ -1055,7 +1054,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
         covered = [sci for sci in known if rule == "always" and sci in lists["only"][0] and sci not in beaten]
         birds = [sci for sci in known if sci not in beaten and sci not in covered]
         notes = (
-            f"Also never listened for, which wins, as in BirdNET-Pi: {_some(beaten, station.names)}."
+            f"These are also on the list of birds never listened for, so they’re left out, as they were in BirdNET-Pi: {_some(beaten, station.names)}."
             if beaten
             else "",
             _not_birds(others),
@@ -1065,10 +1064,10 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             if beaten:
                 why = ""  # (its note says)
             elif covered:
-                why = "Each of them is also among the only birds listened for, which count however unlikely they are here too."
+                why = "These birds are all on the “Listen only for these birds” list too, which already counts them even if they’re unlikely here."
             else:
-                why = "None of them is a bird BirdNET knows by that name" + (
-                    ", so Wrennie goes on listening for every bird." if rule == "only" else "."
+                why = "BirdNET doesn’t recognize any of these names" + (
+                    ", so Wrennie will keep listening for every bird." if rule == "only" else "."
                 )
             left(f"rules.{rule}", "Which birds", title, f"{len(listed)} listed", _join(why, *notes))
             continue
@@ -1081,10 +1080,10 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             same=all(station.rules.get(sci) == rule for sci in birds),
             note=_join(
                 *notes,
-                "Unlike BirdNET-Pi, Wrennie counts them however unlikely they are here."
+                "Unlike BirdNET-Pi, Wrennie counts these birds even if they’re unlikely here."
                 if rule == "only"
                 else "",
-                "BirdNET-Pi kept this list where its listening never read it, so it wasn’t in force there."
+                "BirdNET-Pi saved this list in the wrong place, so it never had any effect there."
                 if file in station.unread
                 else "",
             ),
@@ -1111,7 +1110,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 "Which birds",
                 "Birds you confirmed are here",
                 f"{len(confirmed)} confirmed",
-                f"Here: {_some(known, station.names)}. Each counts on one clear detection",
+                f"Here: {_some(known, station.names)}. Each one needs only one clear detection to count",
                 same=all(sci in station.here for sci in known),
                 note=_join(*notes),
                 href="/review",
@@ -1123,7 +1122,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 "Which birds",
                 "Birds you confirmed are here",
                 f"{len(confirmed)} confirmed",
-                _join("None of them is a bird BirdNET knows by that name.", *notes),
+                _join("BirdNET doesn’t recognize any of these names.", *notes),
             )
 
     # -- Recordings & photos -----------------------------------------------------------------------
@@ -1145,7 +1144,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             "Recordings & photos",
             "How recordings are kept",
             fmt,
-            "Wrennie keeps recordings as Opus (smaller at the same quality), FLAC or WAV, and any recording can be downloaded as MP3.",
+            "Wrennie saves recordings as Opus (smaller files with the same quality), FLAC or WAV. You can download any recording as MP3.",
             f"{S}/recordings#format-title",
         )
     length = _number(conf.get("EXTRACTION_LENGTH"))
@@ -1158,7 +1157,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             f"{length:g} s",
             f"{seconds:g} seconds",
             same=now.storage.clip_seconds == seconds,
-            note="Wrennie keeps recordings of 3 to 15 seconds." if not 3 <= length <= 15 else "",
+            note="Recordings in Wrennie can be 3 to 15 seconds long." if not 3 <= length <= 15 else "",
             href=f"{S}/recordings#format-title",
             settings=_merge("storage", clip_seconds=seconds),
         )
@@ -1182,17 +1181,17 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                     "Recordings & photos",
                     "When the disk is nearly full",
                     had,
-                    "As it was: no recording is deleted"
+                    "The same as before. No recordings are deleted"
                     if full == "keep"
-                    else "As it was: the oldest recordings make room for new ones",
+                    else "The same as before. The oldest recordings are removed to make space",
                     "same",
-                    "BirdNET-Pi’s own tidying carries on, by this setting of its own"
+                    "BirdNET-Pi still manages the disk with this setting"
                     + (
-                        ": no recording is deleted, and Wrennie stops keeping new ones when the disk is nearly full."
+                        ". No recordings are deleted, and Wrennie stops saving new ones when the disk is nearly full."
                         if full == "keep"
-                        else ": as the disk fills, its oldest recordings are deleted to make room for Wrennie’s new "
-                        "ones. Only the sound goes: every detection stays, and a recording you protected is never "
-                        "deleted."
+                        else ". As the disk fills up, its oldest recordings are deleted to make space for "
+                        "Wrennie’s new ones. Only the sound is removed. Every detection stays, and "
+                        "recordings you protected are never deleted."
                     ),
                     f"{S}/recordings#when-full",
                 )
@@ -1207,9 +1206,9 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 "Recordings & photos",
                 "When the disk is nearly full",
                 had,
-                "Left as it is while BirdNET-Pi runs on this computer. The two share the disk, and Wrennie "
-                "stays out of the room BirdNET-Pi keeps free, so that nothing Wrennie keeps makes BirdNET-Pi "
-                "delete recordings of its own.",
+                "Not changed while BirdNET-Pi is running on this computer. They share the disk, and "
+                "Wrennie leaves BirdNET-Pi’s free space alone, so BirdNET-Pi doesn’t have to delete its "
+                "own recordings.",
                 f"{S}/recordings#when-full",
             )
         else:
@@ -1218,7 +1217,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 "Recordings & photos",
                 "When the disk is nearly full",
                 had,
-                ("Thin old recordings" if when == "thin" else "Stop keeping new recordings")
+                ("Remove old recordings" if when == "thin" else "Stop keeping new recordings")
                 + (f" when less than {room:g} GB is free" if room is not None else ""),
                 same=all(getattr(now.storage, k) == v for k, v in changes.items()),
                 href=f"{S}/recordings#when-full",
@@ -1235,9 +1234,9 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 "Recordings & photos",
                 "At most this many recordings of any one bird",
                 "Left empty" if empty else f"{most:g}",
-                f"{limit:,} (its best are kept)",
+                f"{limit:,} (the best ones are kept)",
                 same=now.storage.max_per_bird == limit,
-                note="Left empty, BirdNET-Pi kept at most 1,000 of each bird." if empty else "",
+                note="When this was left empty, BirdNET-Pi kept up to 1,000 of each bird." if empty else "",
                 href=f"{S}/recordings#tidy-title",
                 settings=_merge("storage", max_per_bird=limit),
             )
@@ -1251,8 +1250,9 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 "Recordings & photos",
                 "Photos of your birds",
                 "None",
-                "Wrennie shows a photo of each bird, from Wikipedia and Wikimedia Commons, each with its credit. "
-                "To go without them, turn “Show a photo of each bird” off in Settings → Recordings & photos.",
+                "Wrennie shows a photo of each bird from Wikipedia and Wikimedia Commons, with credit. "
+                "If you don’t want photos, turn off “Show a photo of each bird” in Settings → Recordings "
+                "& photos.",
                 f"{S}/recordings#photos-title",
             )
         elif provider in ("", "NONE"):  # (and someone has turned them off here already)
@@ -1261,7 +1261,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 "Recordings & photos",
                 "Photos of your birds",
                 "None",
-                "Off: no photos are looked up",
+                "Off",
                 same=True,
                 href=f"{S}/recordings#photos-title",
             )
@@ -1271,9 +1271,9 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 "Recordings & photos",
                 "Photos of your birds",
                 provider.capitalize(),
-                "On: from Wikipedia and Wikimedia Commons, each with its credit",
+                "On (from Wikipedia and Wikimedia Commons, with credit)",
                 same=now.photos,
-                note="Flickr isn’t used: its photos’ licenses vary, and Wikimedia’s need no key."
+                note="Wrennie uses Wikimedia instead of Flickr, because its photos are freely licensed and don’t need a key."
                 if provider == "FLICKR"
                 else "",
                 href=f"{S}/recordings#photos-title",
@@ -1290,10 +1290,10 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 "Recordings & photos",
                 "Recordings you protected",
                 f"{len(locked)} locked",
-                "Pinned, so tidying never removes them",
+                "Pinned, so they’re never removed automatically",
                 same=all(pinned for _, pinned, *_ in found.values()),
-                note=f"{missing} of them {'has' if missing == 1 else 'have'} no recording here yet: bring BirdNET-Pi’s "
-                "history and recordings in first, then look again."
+                note=f"{missing} of them {'doesn’t' if missing == 1 else 'don’t'} have a recording here yet. "
+                "Bring over BirdNET-Pi’s history and recordings first, then look again."
                 if missing
                 else "",
                 href="/recordings",
@@ -1311,7 +1311,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 "Recordings & photos",
                 "Recordings you protected",
                 f"{len(locked)} locked",
-                "None of them is here yet: bring BirdNET-Pi’s history and recordings in first, then look again.",
+                "None of them are here yet. Bring over BirdNET-Pi’s history and recordings first, then look again.",
                 "/recordings",
             )
 
@@ -1338,14 +1338,14 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 "Notifications",
                 "Where alerts go",
                 said,
-                "Apprise couldn’t read its settings, so alerts would go nowhere: add where they should go in "
-                "Settings → Notifications."
+                "Apprise couldn’t read these settings, so alerts wouldn’t be sent. Choose where alerts "
+                "go in Settings → Notifications."
                 if yaml
-                else f"Apprise doesn’t know {_and(unknown)} (BirdNET-Pi’s own Apprise plugins don’t come over), so "
-                "alerts would go nowhere: add where they should go in Settings → Notifications."
+                else f"Apprise doesn’t recognize {_and(unknown)} (custom Apprise plugins don’t come over), so "
+                "alerts wouldn’t be sent. Choose where alerts go in Settings → Notifications."
                 if addresses
-                else "None of its lines is an address Apprise would send to: add where alerts should go in "
-                "Settings → Notifications.",
+                else "Apprise can’t send to any of these addresses. Choose where alerts go in Settings → "
+                "Notifications.",
                 f"{S}/notifications#where-title",
             )
         else:
@@ -1384,22 +1384,23 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 same=target_here,
                 note=_join(
                     BOTH_SEND["alerts"] if running else "",
-                    f"Apprise doesn’t know {_and(unknown)} (BirdNET-Pi’s own Apprise plugins don’t come over), so "
-                    "nothing goes there."
+                    f"Apprise doesn’t recognize {_and(unknown)} (custom Apprise plugins don’t come over), "
+                    "so alerts won’t be sent there."
                     if unknown
                     else "",
-                    f"{len(strays)} of its lines {'isn’t an address' if len(strays) == 1 else 'aren’t addresses'} "
-                    f"Apprise would send to, and {'is' if len(strays) == 1 else 'are'} left out: "
+                    f"{len(strays)} "
+                    f"{'line wasn’t an address' if len(strays) == 1 else 'lines weren’t addresses'} "
+                    f"Apprise can use and {'was' if len(strays) == 1 else 'were'} left out: "
                     + ", ".join(f"“{_peek(line)}”" for line in strays[:3])
                     + "."
                     if strays
                     else "",
                     wording,
-                    "The weekly report comes on Sunday evenings." if weekly else "",
-                    "What comes in quiet hours waits until they end (BirdNET-Pi dropped it)."
+                    "The weekly report is sent on Sunday evenings." if weekly else "",
+                    "Alerts during quiet hours are sent when quiet hours end. BirdNET-Pi didn’t send them at all."
                     if quiet[0]
                     else "",
-                    "Its links to a recording need Wrennie’s web address: give it in Settings → Station."
+                    "For its links to recordings to work, enter Wrennie’s web address in Settings → Station."
                     if links and not now.web_address and not station.address
                     else "",
                 ),
@@ -1426,11 +1427,11 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             "Notifications",
             "Uptime monitor",
             _hide(beat),
-            "Told every minute while the station hears sound",
+            "Checks in every minute while the station is listening",
             same=any(kind == "monitor" for kind, _ in station.targets),
             note=_join(
                 BOTH_SEND["monitor"] if running else "",
-                "Give the monitor a grace period of more than a minute, or it warns when nothing is wrong.",
+                "Set the monitor’s grace period to more than a minute, or you may get false alarms.",
             ),
             href=f"{S}/notifications#where-title",
             action=(
@@ -1447,7 +1448,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             "Notifications",
             "Uptime monitor",
             _hide(beat),
-            "That isn’t a web address a monitor can be told at: add the monitor in Settings → Notifications.",
+            "That isn’t a valid web address for a monitor. Add the monitor in Settings → Notifications.",
             f"{S}/notifications#where-title",
         )
     weather_id = conf.get("BIRDWEATHER_ID", "").strip()
@@ -1470,8 +1471,8 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             "Notifications",
             "BirdWeather",
             "A station token",
-            "That isn’t a BirdWeather station token: add BirdWeather in Settings → Notifications, with the one from "
-            "your BirdWeather account.",
+            "That isn’t a valid BirdWeather station token. Add BirdWeather in Settings → Notifications "
+            "with the token from your BirdWeather account.",
             f"{S}/notifications#where-title",
         )
     # BirdNET-Pi matched these names to its detections' own, in its own language, ignoring case and
@@ -1487,15 +1488,15 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
         (
             "APPRISE_ONLY_NOTIFY_SPECIES_NAMES",
             "alerts.never",
-            "Birds you’re never told about",
-            "Never told about",
+            "Birds you never get alerts for",
+            "Never alert for",
             ("alerts", "never"),
         ),
         (
             "APPRISE_ONLY_NOTIFY_SPECIES_NAMES_2",
             "alerts.listed",
-            "Told only about these birds",
-            "Told only about",
+            "Birds you get alerts for",
+            "Only alert for",
             ("alert_listed", True),
         ),
     ):
@@ -1508,8 +1509,8 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
         found = list(dict.fromkeys(by_name[_squashed(n)] for n in wanted if _squashed(n) in by_name))
         unknown = list(dict.fromkeys(n for n in wanted if _squashed(n) not in by_name))
         untold = (
-            f"BirdNET’s names in “{old_language}” aren’t on the station yet: choose that language for bird names, "
-            "download BirdNET in Settings → Advanced, then look again."
+            f"BirdNET’s names in “{old_language}” aren’t on the station yet. Choose that language for "
+            "bird names, download BirdNET in Settings → Advanced, then look again."
             if unknown and old_language != "en" and station.names_in and not theirs
             else ""
         )
@@ -1519,7 +1520,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 "Notifications",
                 title,
                 ", ".join(wanted[:4]),
-                _join("None of those names is a bird BirdNET knows.", untold),
+                _join("BirdNET doesn’t recognize any of these names.", untold),
             )
             continue
         offer(
@@ -1544,9 +1545,9 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             "web_address",
             "Station",
             "Its web address",
-            address or "Its own name on the network",
+            address or "Its name on the network",
             station.address,
-            note="Its alerts link to a recording: this is the address you opened Wrennie at.",
+            note="Used for links to recordings in alerts. This is the address you’re using for Wrennie now.",
             href=f"{S}/station#address-title",
             settings=_put("web_address", station.address),
         )
@@ -1556,8 +1557,8 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             "Station",
             "Its web address",
             address,
-            "That is BirdNET-Pi’s own address. If Wrennie is reached at one of its own, give it in Settings → Station, "
-            "and alerts can link straight to a recording.",
+            "That’s BirdNET-Pi’s own address. If Wrennie has a different one, enter it in Settings → "
+            "Station so alerts can link straight to recordings.",
             f"{S}/station#address-title",
         )
 
@@ -1568,7 +1569,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             "People & sharing",
             "The password for the web page",
             "Set",
-            "Not brought over. Here each person has an account of their own: add them in Settings → People & sharing.",
+            "Not brought over. In Wrennie, each person has their own account. Add people in Settings → People & sharing.",
             f"{S}/people#people-title",
         )
     if any(conf.get(key, "").strip().lower() == "debug" for key in LOG_LEVELS):
@@ -1577,7 +1578,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             "Advanced",
             "Detailed logs",
             "Debug",
-            "On: the station writes down more of what it does",
+            "On",
             same=now.detailed_logs,
             href="/station/logs#detailed",
             settings=_put("detailed_logs", True),
@@ -1592,9 +1593,9 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             "Advanced",
             "Install updates automatically",
             "Off",
-            "Wrennie installs a newer version by itself, at night: a backup first, and back to the old version "
-            "if the new one doesn’t start well. To install them yourself instead, turn “Install updates "
-            "automatically” off in Settings → Advanced.",
+            "Wrennie installs new versions overnight, after a backup. If one doesn’t start properly, it "
+            "goes back to the old version. To install them yourself instead, turn off “Install updates "
+            "automatically” in Settings → Advanced.",
             f"{S}/advanced#updates",
         )
     if _on(by_itself):
@@ -1603,7 +1604,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
             "Advanced",
             "Install updates automatically",
             "On",
-            "On: at night, with a backup first and back to the old version if the new one doesn’t start well",
+            "On (installed overnight, after a backup)",
             same=now.updates.automatic,
             href=f"{S}/advanced#updates",
             settings=_merge("updates", automatic=True),
@@ -1666,13 +1667,13 @@ def _wording(conf: dict[str, str], body: str | None) -> tuple[dict, bool, str]:
         config,
         links,
         _join(
-            "In your own words, as BirdNET-Pi sent them: a message for each bird"
+            "Uses your own wording and sends a message for each bird, as before"
             + (", with its photo." if photo else ".")
             if "title" in config or "body" in config
-            else "With each bird’s photo, as BirdNET-Pi sent it."
+            else "Includes each bird’s photo, as before."
             if photo
             else "",
-            "Its own wording couldn’t be brought over as it was written; Wrennie’s is used until you write it again."
+            "Your own wording couldn’t be brought over. Wrennie’s wording is used until you change it."
             if (title and "title" not in config) or (body and "body" not in config)
             else "",
         ),
@@ -1682,14 +1683,14 @@ def _wording(conf: dict[str, str], body: str | None) -> tuple[dict, bool, str]:
 def _tells(level: str, weekly: bool, gap_minutes: int) -> str:
     """What a place alerts go hears about, in a few words."""
     if level == "reports":
-        return "that gets the weekly report" if weekly else "that hears of nothing yet: every alert was off"
+        return "with the weekly report" if weekly else "with no alerts yet, because they were all turned off"
     tells = {
         "unusual": "new, rare and returning birds",
-        "firsts": "each bird’s first of the day, and what is new",
+        "firsts": "each bird’s first visit of the day, and new, rare and returning birds",
         "everything": "every visit"
-        + (f", the same bird at most every {gap_minutes} minutes" if gap_minutes else ""),
+        + (f", with at least {gap_minutes} minutes between alerts for the same bird" if gap_minutes else ""),
     }[level]
-    return f"that hears about {tells}" + (", and gets the weekly report" if weekly else "")
+    return f"with alerts for {tells}" + (", and the weekly report" if weekly else "")
 
 
 def _not_birds(others: list[str]) -> str:
@@ -1698,8 +1699,8 @@ def _not_birds(others: list[str]) -> str:
         return ""
     one = len(others) == 1
     return (
-        f"{_and(others)} {'isn’t a bird' if one else 'aren’t birds'}: Wrennie never counts "
-        f"{'it' if one else 'them'} as one."
+        f"{_and(others)} "
+        f"{'isn’t a bird, so Wrennie never counts it' if one else 'aren’t birds, so Wrennie never counts them'}."
     )
 
 
@@ -1707,7 +1708,7 @@ def _unknown(names: list[str], by: str) -> str:
     """The word on names in a list that are no bird's."""
     if not names:
         return ""
-    return f"Left out, as {by} knows no bird by {'that name' if len(names) == 1 else 'those names'}: {_few(names)}."
+    return f"{by} doesn’t recognize {'this name, so it was' if len(names) == 1 else 'these names, so they were'} left out: {_few(names)}."
 
 
 def _squashed(name: str) -> str:
@@ -1744,7 +1745,7 @@ def _now(now: Settings) -> dict[str, str]:
     def chosen(value: str | None, words: dict[str, str]) -> str:
         return words.get(value, "Automatic") if value else "Automatic"
 
-    when = "Thin old recordings" if store.when_full == "thin" else "Stop keeping new recordings"
+    when = "Remove old recordings" if store.when_full == "thin" else "Stop keeping new recordings"
     return {
         "station_name": now.station_name,
         "location": f"{now.location.latitude:.4f}, {now.location.longitude:.4f}"
@@ -1768,7 +1769,7 @@ def _now(now: Settings) -> dict[str, str]:
         if det.privacy_threshold <= 0
         else "On"
         if det.privacy_threshold == Detection().privacy_threshold
-        else f"On, from a voice scoring {det.privacy_threshold:.2f}",
+        else f"On, when a voice scores {det.privacy_threshold:.2f}",
         "detailed_logs": "On" if now.detailed_logs else "Off",
         "language": det.language,
         "min_conf": f"{det.min_conf:.2f}",

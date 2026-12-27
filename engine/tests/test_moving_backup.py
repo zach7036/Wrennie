@@ -182,19 +182,19 @@ def test_recordings_are_only_kept_when_wanted_and_when_there_is_room(tmp_path, m
 
     # A disk without room for the history: it is refused in words, and nothing is left behind.
     monkeypatch.setattr(shutil, "disk_usage", lambda _path: usage(10**12, 0, oldbackup.SPARE))
-    with pytest.raises(oldbackup.NotABackup, match="room"):
+    with pytest.raises(oldbackup.NotABackup, match="enough space"):
         fed(data, blob)
     assert left_in(data.root / "imports") == []
 
 
 def test_what_is_not_a_backup_leaves_nothing_behind(tmp_path):
     data = DataDir(tmp_path / "station")
-    with pytest.raises(oldbackup.NotABackup, match="isn’t a backup made by BirdNET-Pi"):
+    with pytest.raises(oldbackup.NotABackup, match="isn’t a BirdNET-Pi backup"):
         fed(data, b"hello, not a backup " * 4000)
-    with pytest.raises(oldbackup.NotABackup, match="isn’t a backup made by BirdNET-Pi"):
+    with pytest.raises(oldbackup.NotABackup, match="isn’t a BirdNET-Pi backup"):
         fed(data, b"")
     # BirdNET-Pi's backup is a plain .tar, and only that is read: nothing is ever decompressed.
-    with pytest.raises(oldbackup.NotABackup, match="isn’t a backup made by BirdNET-Pi"):
+    with pytest.raises(oldbackup.NotABackup, match="isn’t a BirdNET-Pi backup"):
         fed(data, backup(tmp_path, squeezed="gz"))
     assert left_in(data.root / "imports") == []
     # A tar of something else entirely.
@@ -203,7 +203,7 @@ def test_what_is_not_a_backup_leaves_nothing_behind(tmp_path):
         info = tarfile.TarInfo("holiday/notes.txt")
         info.size = 5
         tar.addfile(info, io.BytesIO(b"hello"))
-    with pytest.raises(oldbackup.NotABackup, match="holds none of what a BirdNET-Pi backup does"):
+    with pytest.raises(oldbackup.NotABackup, match="doesn’t have anything from a BirdNET-Pi backup in it"):
         fed(data, other.getvalue())
     # An upload cut off half way: what had arrived is removed, and nothing is left waiting on it.
     blob = backup(tmp_path)

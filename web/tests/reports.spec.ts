@@ -51,7 +51,7 @@ test('Reports: a week, a month and a year, each with its address', async ({ page
 	await expect(page).toHaveURL(new RegExp(`day=${week.previous}`));
 	const before = await get(page, `/api/v2/insights/reports?period=week&day=${week.previous}`);
 	await expect(page.locator('.kpi').first()).toContainText(String(before.now.species));
-	await expect(page.locator('header p')).toContainText('Set against the week before');
+	await expect(page.locator('header p')).toContainText('Compared with the week before');
 	await page.getByRole('button', { name: 'The week after' }).click();
 	await expect(page).toHaveURL(new RegExp(`day=${week.first}`));
 
@@ -197,7 +197,7 @@ test('a bird’s page says when in the year it is heard most', async ({ page }) 
 		await expect(peak).toContainText(details.peak.even ? 'all year round' : 'heard on');
 	} else {
 		// Too young a station to say: it says so, and how far along it is, rather than claim a peak.
-		await expect(peak).toContainText('Named once the station has listened through most of a year');
+		await expect(peak).toContainText('Its peak weeks will show here once the station has listened for most of a year');
 		await expect(peak).toContainText(`${details.peak.weeks} of ${details.peak.needed} weeks so far`);
 	}
 });

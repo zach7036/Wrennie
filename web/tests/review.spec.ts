@@ -156,8 +156,8 @@ test('To check: one question about a bird, with its recording, and its number sa
 	// One question: the bird, where it stands, and why it is asked about.
 	await expect(card(page)).toHaveCount(1);
 	await expect(question(page)).toHaveText(new RegExp(`Do you hear an? ${rx(first.common_name)}\\?`));
-	await expect(card(page).locator('.still')).toHaveText('Other birds or noises in it too? Still yes.');
-	await expect(card(page).locator('.chip')).toHaveText(first.kind === 'new' ? 'Counts already' : first.kind === 'again' ? 'Not counted' : 'Waits for your yes');
+	await expect(card(page).locator('.still')).toHaveText('Answer yes even if you also hear other birds or noises.');
+	await expect(card(page).locator('.chip')).toHaveText(first.kind === 'new' ? 'Counts already' : first.kind === 'again' ? 'Not counted' : 'Waits for your approval');
 	const why = card(page).locator('.why');
 	if (first.kind === 'waiting') {
 		await expect(why).toContainText('It isn’t counted until you say yes.');
@@ -184,7 +184,7 @@ test('To check: one question about a bird, with its recording, and its number sa
 	const another = !!first.recording && first.recording.n < first.recording.of;
 	await expect(yes(page)).toHaveAccessibleDescription(`${first.counts ? 'Confirms it' : first.heard_days > 1 ? `Adds it, with all ${first.heard_days} days` : 'Adds it to your list'}. Wrennie learns the sound`);
 	await expect(no(page)).toHaveAccessibleDescription(
-		another ? 'Drops this recording and plays the next' : first.counts ? 'Drops this recording, and takes the bird off your list for now' : 'Drops this recording, and sets the bird aside for now'
+		another ? 'Rules out this recording and plays the next' : first.counts ? 'Rules out this recording and takes the bird off your list for now' : 'Rules out this recording and sets the bird aside for now'
 	);
 	await expect(cantTell(page)).toHaveAccessibleDescription('Nothing changes, and it won’t be asked again');
 	await expect(no(page)).toHaveAttribute('aria-expanded', 'false');
@@ -261,7 +261,7 @@ test('To check: “No, another bird” drops that recording and plays the next; 
 		await expect(caption).toContainText(`recording ${n} of ${of}`);
 		await notIt(page);
 	}
-	await expect(done(page)).toContainText(`${bird.common_name} is set aside for now. Wrennie asks again only if a clearly better recording comes.`);
+	await expect(done(page)).toContainText(`${bird.common_name} is set aside for now. Wrennie will only ask again if it gets a clearly better recording.`);
 	await expect(card(page)).toHaveCount(0);
 	expect((await queueNow(page)).items.map((i) => i.species_id), 'the birds still asked about').not.toContain(bird.species_id);
 	await page.unroute('**/api/v2/review/queue*');
@@ -295,7 +295,7 @@ test('To check: “No, another bird” drops that recording and plays the next; 
 	await expect(its.locator('.verdict')).toHaveText(Array(of).fill('Another bird'));
 	// One of them taken back there does the same: the bird is asked about again.
 	await its.first().getByRole('button', { name: `Take back the answer about the ${bird.common_name}` }).click();
-	await expect(page.locator('.said')).toContainText(`Taken back: your answer about the ${bird.common_name}.`);
+	await expect(page.locator('.said')).toContainText(`Your answer about the ${bird.common_name} was taken back`);
 	await expect(its).toHaveCount(of - 1);
 	await expect.poll(async () => (await queueNow(page)).items.some((i) => i.species_id === bird.species_id), { message: 'the bird is asked about again' }).toBe(true);
 });
@@ -312,7 +312,7 @@ test('To check: a yes adds a bird that waited, with its days; “Can’t tell”
 		await page.goto('/review');
 		await settled(page);
 		await expect(count).toHaveText(String(queue.total));
-		await expect(card(page).locator('.chip')).toHaveText('Waits for your yes');
+		await expect(card(page).locator('.chip')).toHaveText('Waits for your approval');
 
 		// Yes: the bird is on the list, with the days it was heard; one bird fewer to check.
 		await yes(page).click();
@@ -328,7 +328,7 @@ test('To check: a yes adds a bird that waited, with its days; “Can’t tell”
 
 		// Can't tell: nothing changes for the bird, and it isn't asked about again.
 		await cantTell(page).click();
-		await expect(done(page)).toContainText(`That’s fine. ${waiting.common_name} isn’t counted, and can still be confirmed later.`);
+		await expect(done(page)).toContainText(`${waiting.common_name} isn’t counted. You can still confirm it later.`);
 		// (These questions are one bird's only, so none is left: the page says so.)
 		await expect(page.getByRole('heading', { name: 'All checked' })).toBeVisible();
 		expect((await queueNow(page)).items.map((i) => i.species_id), 'the birds still asked about').not.toContain(waiting.species_id);
@@ -440,7 +440,7 @@ test('To check: a bird with nothing left to play is added or left out by what it
 
 	// "Leave it out": it isn't counted, as before, and Review doesn't list it again. Undo.
 	await row.getByRole('button', { name: `Leave it out: ${bird.common_name}` }).click();
-	await expect(done(page)).toContainText(`${bird.common_name} stays out of your counts. Its own page can still add it.`);
+	await expect(done(page)).toContainText(`${bird.common_name} stays out of your counts. You can still add it from its own page.`);
 	await expect(row).toHaveCount(0);
 	await undo(page).click();
 	await expect(done(page)).toHaveCount(0);
@@ -456,16 +456,16 @@ test('Spot checks: kept apart from the birds to check, at an address of their ow
 	await settled(page);
 	const panel = page.locator('section.spots');
 	await expect(panel.getByRole('heading', { name: 'Spot checks' })).toBeVisible();
-	await expect(panel).toContainText(spot.waiting === 1 ? 'One detection Wrennie already counts' : `${spot.waiting} detections Wrennie already counts`);
+	await expect(panel).toContainText(spot.waiting === 1 ? 'One detection that already counts' : `${spot.waiting} detections that already count`);
 	await panel.getByRole('button', { name: spot.waiting === 1 ? 'Listen to it' : 'Listen to a few' }).click();
 	await expect(page).toHaveURL(/\/review\?show=spot$/);
 
 	// A detection that counts already: an answer is about that one recording.
 	await expect(card(page).locator('.chip')).toHaveText('Spot check');
 	await expect(question(page)).toContainText(first.common_name);
-	await expect(card(page).locator('.why')).toContainText('It counts already: this only shows how often Wrennie is right.');
+	await expect(card(page).locator('.why')).toContainText('It already counts. Your answer just helps show how often Wrennie is right.');
 	await expect(yes(page)).toHaveAccessibleDescription('Keeps it, confirmed by you. Wrennie learns the sound');
-	await expect(no(page)).toHaveAccessibleDescription('Takes this recording out of your counts');
+	await expect(no(page)).toHaveAccessibleDescription('Removes this recording from your counts');
 	await expect(cantTell(page)).toHaveAccessibleDescription('Nothing changes');
 	await expect(panel).toHaveCount(0);
 	await fitsAndReads(page, 'with a spot check');
@@ -542,13 +542,13 @@ test('Your answers: bird by bird; a bird opened to its recordings, an answer cha
 	await fitsAndReads(page, 'on Your answers with an answer being changed');
 	await mine.getByRole('button', { name: /^No, another bird/ }).click();
 	await mine.getByRole('button', { name: /^I don’t know which/ }).click();
-	await expect(page.locator('.said')).toContainText(/Changed\. That recording (is|stays) out of your counts\./);
+	await expect(page.locator('.said')).toContainText(/Changed\. That recording (is no longer|still isn’t) counted\./);
 	await expect(mine.locator('.verdict')).toHaveText('Another bird');
 	await expect(its).toHaveCount(all.length);
 
 	// Taken back: nothing is said of that recording any more.
 	await mine.getByRole('button', { name: `Take back the answer about the ${item.common_name}` }).click();
-	await expect(page.locator('.said')).toContainText(`Taken back: your answer about the ${item.common_name}.`);
+	await expect(page.locator('.said')).toContainText(`Your answer about the ${item.common_name} was taken back`);
 	await expect(mine).toHaveCount(0);
 	await expect(its).toHaveCount(all.length - 1);
 
@@ -577,7 +577,7 @@ test('Set aside: what the station set aside as unlikely, said in words; “It wa
 	// When it was heard, and what its number meant then: in words, the number after them.
 	await expect(row.locator('small')).toHaveText(new RegExp(`Heard (once|twice|\\d+ times), .+, when people near you ${REPORTED} \\(${bird.likely_then} on a scale of 0 to 100\\)`));
 	if (bird.play) await expect(row.getByRole('button', { name: `Play the clearest recording of the ${bird.common_name}` })).toBeVisible();
-	await expect(page.locator('main .foot')).toContainText(`If you did see one of these, “It was here” counts it, now and for the next ${aside.season_days} days.`);
+	await expect(page.locator('main .foot')).toContainText(`If you did see one of these, press “It was here” and it will count, now and for the next ${aside.season_days} days.`);
 	// Where the line is drawn is a setting, for whoever may change it.
 	const setting = page.locator('main .foot a');
 	if (await setting.count()) await expect(setting).toHaveAttribute('href', '/station/settings/detection#which-birds-count');
@@ -653,7 +653,7 @@ test('To check: a whole question shows in an ordinary laptop’s window, and the
 	// Nothing left to ask: the page says so, and the number beside Review is gone.
 	if (queue.total === queue.items.length) {
 		await expect(page.getByRole('heading', { name: 'All checked' })).toBeVisible();
-		await expect(page.getByText('Nothing needs you. A question comes when a bird is new here, or is heard at a time of year when it’s less usual.')).toBeVisible();
+		await expect(page.getByText('You’re all caught up. Wrennie will ask when it hears a bird that’s new here or less usual for the time of year.')).toBeVisible();
 		await expect(tabs(page).locator('.n')).toHaveCount(0);
 		await fitsAndReads(page, 'with every bird checked');
 	}

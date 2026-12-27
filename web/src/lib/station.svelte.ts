@@ -58,7 +58,7 @@ class StationState {
 			this.info = await api.station();
 			this.error = null;
 		} catch (e) {
-			this.error = e instanceof Error ? e.message : 'The station could not be reached';
+			this.error = e instanceof Error ? e.message : 'The station couldn’t be reached';
 		}
 	}
 

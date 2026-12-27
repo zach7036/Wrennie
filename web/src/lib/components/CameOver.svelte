@@ -74,7 +74,7 @@
 			h.favorites ? plural(h.favorites, 'favorite') : '',
 			h.notes ? plural(h.notes, 'note') : '',
 			h.pinned ? plural(h.pinned, 'recording you protected', 'recordings you protected') : '',
-			h.weather_hours ? `the weather of ${plural(h.weather_hours, 'hour')}` : ''
+			h.weather_hours ? `${plural(h.weather_hours, 'hour')} of weather records` : ''
 		].filter(Boolean);
 		return parts.length ? `, with ${list(parts)}` : '';
 	});
@@ -106,22 +106,22 @@
 					<span class="what">
 						<strong>Everything it heard</strong>
 						<span>
-							{plural(h.detections, 'detection')} of {plural(h.birds, 'bird')}, from {day(h.first)} to {day(h.last)}{withThem}. Your Insights start
-							with all of it.
+							{plural(h.detections, 'detection')} of {plural(h.birds, 'bird')}, from {day(h.first)} to {day(h.last)}{withThem}. Insights
+							already includes all of it.
 						</span>
 					</span>
 				</li>
 			{:else if came.bringing}
 				<li class="wait">
 					<span class="tick" aria-hidden="true"></span>
-					<span class="what"><strong>What it heard is coming in</strong><span>It takes a few minutes for years of birds. Nothing waits on it.</span></span>
+					<span class="what"><strong>Its history is still coming over</strong><span>Years of birds can take a few minutes. You can use Wrennie in the meantime.</span></span>
 				</li>
 			{:else}
 				<li class="wait">
 					<span class="tick" aria-hidden="true"></span>
 					<span class="what">
-						<strong>What it heard hasn’t come in</strong>
-						<span>Bring it in from <a href="/station/settings/advanced#moving-title">Settings → Advanced</a>, under Coming from {old}.</span>
+						<strong>Its history hasn’t come over yet</strong>
+						<span>You can bring it over in <a href="/station/settings/advanced#moving-title">Settings → Advanced</a>, under Coming from {old}.</span>
 					</span>
 				</li>
 			{/if}
@@ -131,8 +131,8 @@
 					<span class="what">
 						<strong>Its recordings</strong>
 						<span>
-							{plural(came.recordings.count, 'recording plays', 'recordings play')} here ({bytes(came.recordings.bytes)}), from {old}’s own folder: nothing
-							was copied, so they take no room twice.
+							{plural(came.recordings.count, 'recording plays', 'recordings play')} here ({bytes(came.recordings.bytes)}), straight from
+							{old}’s folder. Nothing was copied, so they don’t take up any extra space.
 						</span>
 					</span>
 				</li>
@@ -142,7 +142,7 @@
 					<span class="tick" aria-hidden="true"><Icon name="check" size={14} weight={2.6} /></span>
 					<span class="what">
 						<strong>Listening</strong>
-						<span>Wrennie listens to {list(came.listening)} itself now. {old} is stopped, so nothing is heard twice.</span>
+						<span>Wrennie now listens to {list(came.listening)} itself. {old} is stopped, so nothing is recorded twice.</span>
 					</span>
 				</li>
 			{/if}
@@ -153,8 +153,9 @@
 						<strong>BirdNET, the model that names your birds</strong>
 						{#if came.model === 'birdnet-3.0'}
 							<span>
-								Still BirdNET, in its newer version: BirdNET+ V3.0 knows nearly 10,000 birds, where the one {old} uses knows about 6,500.
-								{#if !came.model_ready}It hasn’t been downloaded yet: <a href="/station/settings/advanced#files-title">download it</a>, and listening starts.{/if}
+								It’s still BirdNET, in a newer version. BirdNET+ V3.0 knows nearly 10,000 birds, compared with about 6,500 in the
+								version {old} uses. {#if !came.model_ready}It hasn’t been downloaded yet.
+								<a href="/station/settings/advanced#files-title">Download it</a> to start listening.{/if}
 							</span>
 						{:else}
 							<span>Still BirdNET, the model {old} uses.</span>
@@ -165,7 +166,7 @@
 			{#if came.port_80}
 				<li>
 					<span class="tick" aria-hidden="true"><Icon name="check" size={14} weight={2.6} /></span>
-					<span class="what"><strong>The address you know</strong><span>It opens Wrennie now, where {old}’s pages were.</span></span>
+					<span class="what"><strong>The address you know</strong><span>It now opens Wrennie instead of {old}.</span></span>
 				</li>
 			{/if}
 			{#if settled}
@@ -173,7 +174,7 @@
 					<span class="tick" aria-hidden="true"><Icon name="check" size={14} weight={2.6} /></span>
 					<span class="what">
 						<strong>How it was set up</strong>
-						<span>{settled.brought.length === 1 ? 'One setting is as you had it' : `${number(settled.brought.length)} settings are as you had them`}.</span>
+						<span>{settled.brought.length === 1 ? 'One setting is just as you had it' : `${number(settled.brought.length)} settings are just as you had them`}.</span>
 						{#if groups.length}
 							<details class="all">
 								<summary>See {settled.brought.length === 1 ? 'it' : 'them'}</summary>
@@ -195,8 +196,8 @@
 		{#if !settled}
 			<div class="offer">
 				<p class="say">
-					<strong>{old}’s settings haven’t come over yet.</strong> Wrennie can bring them over now: every one you had chosen yourself, each put where it
-					belongs here. Nothing of {old}’s is changed.
+					<strong>{old}’s settings haven’t come over yet.</strong> Wrennie can bring over every setting you had changed yourself. Nothing in
+					{old} is changed.
 				</p>
 				<button class="btn btn-ink" type="button" onclick={settle} disabled={busy}>{busy ? 'Bringing them over…' : 'Bring its settings over'}</button>
 				{#if error}<p class="form-error" role="alert">{error}</p>{/if}
@@ -206,14 +207,14 @@
 		{#if missed.length}
 			<section class="part" aria-labelledby="came-missed">
 				<svelte:element this={heading} id="came-missed" class="part-title">What didn’t come over</svelte:element>
-				<p class="hint">Each says why, and where to set it in Wrennie if you want it.</p>
+				<p class="hint">Each one says why, and where to set it in Wrennie if you want it.</p>
 				<ul class="more">
 					{#each missed as p (p.key)}
 						<li>
 							<span class="t">{p.title}</span>
 							<span class="was">{old} had: {p.old}</span>
 							<span class="why">{p.why}</span>
-							{#if p.href}<a class="where" href={p.href}>Where it is here<Icon name="arrowRight" size={13} /></a>{/if}
+							{#if p.href}<a class="where" href={p.href}>Open this setting<Icon name="arrowRight" size={13} /></a>{/if}
 						</li>
 					{/each}
 				</ul>
@@ -228,7 +229,7 @@
 						<li>
 							<span class="t">{p.title}</span>
 							<span class="why">{p.note}</span>
-							{#if p.href}<a class="where" href={p.href}>Where it is here<Icon name="arrowRight" size={13} /></a>{/if}
+							{#if p.href}<a class="where" href={p.href}>Open this setting<Icon name="arrowRight" size={13} /></a>{/if}
 						</li>
 					{/each}
 				</ul>
@@ -237,13 +238,13 @@
 
 		{#if yours}
 			<p class="hint foot">
-				{yours === 1 ? `One of ${old}’s settings was` : `${number(yours)} of ${old}’s settings were`} only what its installer chose, so Wrennie keeps its own
-				for {yours === 1 ? 'it' : 'them'}.
+				{yours === 1 ? `One of ${old}’s settings was` : `${number(yours)} of ${old}’s settings were`} still what its installer chose, so
+				Wrennie uses its own instead.
 				<a href="/station/settings/advanced#its-settings">Look through {yours === 1 ? 'it' : 'them'}</a>
 			</p>
 		{/if}
 		<p class="hint foot">
-			{old} is stopped, not removed: its recordings, its history and its settings stay where they are. Going back to it is in
+			{old} is stopped, not removed. Its recordings, history and settings are still there. You can go back to it in
 			<a href="/station/settings/advanced#taking-over">Settings → Advanced</a>.
 		</p>
 	</div>

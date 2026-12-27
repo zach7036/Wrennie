@@ -42,7 +42,7 @@
 	async function restartWrennie() {
 		try {
 			await api.power('restart');
-			note = 'Wrennie is restarting. This page comes back by itself in about half a minute.';
+			note = 'Wrennie is restarting. This page will come back in about half a minute.';
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
@@ -167,12 +167,20 @@
 
 <svelte:head><title>Backups · Settings · Wrennie</title></svelte:head>
 
+{#snippet passwords(inside: boolean)}
+	<span>
+		{inside
+			? 'This backup contains passwords for cameras and alerts. They’ll replace the ones on the station.'
+			: 'This backup doesn’t contain passwords. The station keeps its own for cameras and alerts that are the same in the backup. You’ll need to enter the others again.'}
+	</span>
+{/snippet}
+
 {#if error}<p class="form-error" role="alert">{error}</p>{/if}
 
 <SettingGroup
 	title="Kept on the station"
 	titleId="backups-title"
-	lead={`The station backs itself up every night at ${clockTime(3 * 60 + 15)}: its detections, reviews, notes and settings, in one file. It keeps the last three nights, two weeks, and copies made before upgrades. Download one now and then to keep it somewhere else too.`}
+	lead={`The station backs itself up every night at ${clockTime(3 * 60 + 15)}. Each backup is one file with its detections, reviews, notes and settings. It keeps three daily backups, two weekly ones, and the ones made before updates. Download one from time to time and keep it somewhere else too.`}
 >
 	<div class="block stack">
 	{#if b?.restore_problem}
@@ -182,7 +190,7 @@
 			<span>
 				<strong>The {b.restore_problem.name === 'full' ? 'full backup' : 'backup'}{made ? ` made ${when(made)}` : ''} wasn’t restored.</strong>
 				{b.restore_problem.message ?? 'There was no room left on the station.'}
-				{b.restore_pending ? 'It is tried again when Wrennie next starts.' : 'The station is as it was, and the backup is still here.'}
+				{b.restore_pending ? 'Wrennie will try again the next time it starts.' : 'Nothing on the station has changed, and the backup is still here.'}
 			</span>
 			{#if !b.restore_pending}
 				<span class="pending-actions">
@@ -197,13 +205,26 @@
 			<Icon name="refresh" size={16} />
 			{#if b.restore_full}
 				{@const made = stamped(b.restore_full.created)}
-				<span>
-					Restart Wrennie to finish restoring the full backup{b.restore_full.station ? ` of ${b.restore_full.station}` : ''}{made ? `, made ${when(made)}` : ''}:
-					{plural(b.restore_full.recordings ?? 0, 'recording')}. The recordings the station has now will be replaced by the backup’s; its
-					detections and settings are kept as a backup of their own.
+				<span class="told">
+					<span>
+					Restart Wrennie to finish restoring the full backup{b.restore_full.station ? ` of ${b.restore_full.station}` : ''}{made ? `, made ${when(made)}` : ''},
+					with {plural(b.restore_full.recordings ?? 0, 'recording')}. The station’s current recordings will be replaced by the ones in the
+					backup. Its current detections and settings will be saved in a new backup first.
+					</span>
+					{#if b.restore_full.missing}
+						<strong>{plural(b.restore_full.missing, 'recording')} {b.restore_full.missing === 1 ? 'is' : 'are'} missing from this backup. {b.restore_full.missing === 1 ? 'Its detection is' : 'Their detections are'} in it.</strong>
+					{/if}
+					{#if b.restore_full.linked}
+						<strong>{plural(b.restore_full.linked, 'recording')} {b.restore_full.linked === 1 ? 'was' : 'were'} kept in {old}’s own folder, which isn’t on this station.</strong>
+					{/if}
+					{@render passwords(!!b.restore_full.secrets)}
 				</span>
 			{:else}
-				<span>Restart Wrennie to finish restoring {b.restore_pending}. What it replaces will be kept as a backup of its own.</span>
+				{@const waiting = b.items.find((i) => i.name === b?.restore_pending)}
+				<span class="told">
+					<span>Restart Wrennie to finish restoring {b.restore_pending}. The station’s current data will be saved in a new backup first.</span>
+					{#if waiting?.passwords != null}{@render passwords(waiting.passwords)}{/if}
+				</span>
 			{/if}
 			<span class="pending-actions">
 				{#if helper}<button class="btn btn-ink sm" type="button" onclick={restartWrennie}>Restart Wrennie now</button>{/if}
@@ -230,11 +251,11 @@
 				<li>
 					<span class="who">
 						<span class="name">{when(item.created_utc_ms)}</span>
-						<span class="sub">{REASONS[item.reason] ?? item.reason} · {bytes(item.bytes)}</span>
+						<span class="sub">{REASONS[item.reason] ?? item.reason} · {bytes(item.bytes)}{item.passwords ? ' · Contains passwords' : ''}</span>
 					</span>
 					<span class="actions">
 						{#if confirming === item.name}
-							<span class="ask">Put the station back as it was then?</span>
+							<span class="ask">Restore this backup?</span>
 							<button class="btn btn-quiet sm" type="button" onclick={() => (confirming = null)}>Keep things as they are</button>
 							<button class="btn btn-ink sm" type="button" onclick={() => restore(item.name)} disabled={busy}>
 								{busy ? 'Checking…' : 'Restore'}
@@ -244,13 +265,13 @@
 								<a class="btn btn-quiet sm" href="/api/v2/backups/{encodeURIComponent(item.name)}" download><Icon name="download" size={14} />Download</a>
 								<button class="btn btn-quiet sm" type="button" onclick={() => (confirming = item.name)}>Restore…</button>
 							{:else}
-								<span class="sub">Kept for an upgrade’s sake</span>
+								<span class="sub">Made before an upgrade</span>
 							{/if}
 						{/if}
 					</span>
 				</li>
 			{:else}
-				<li class="none">No backups yet: the first one is made tonight, or now with the button above.</li>
+				<li class="none">No backups yet. The first one will be made tonight, or you can make one now with the button above.</li>
 			{/each}
 		</ul>
 	{/if}
@@ -259,18 +280,28 @@
 <SettingGroup
 	title="Everything, with recordings"
 	titleId="full-backup"
-	lead="The backups above hold what the station has heard and how it is set up, not the recordings themselves. A full backup holds those too. It is made as it downloads, so it takes no room on the station, and it is an ordinary .tar that any computer can open."
+	lead="The backups above include the station’s detections and settings, but not its recordings. A full backup includes the recordings too. It’s created while it downloads, so it takes up almost no space on the station. It’s a standard .tar file that any computer can open."
 >
 	<div class="block row-actions">
 		<a class="btn btn-ink" href="/api/v2/backups/full.tar" download><Icon name="download" size={16} />Download a full backup</a>
-		{#if b}<span class="hint">About {bytes(b.full.bytes)}, with {plural(b.full.recordings, 'recording')}</span>{/if}
+		{#if b}<span class="hint">About {bytes(b.full.bytes)}, with {plural(b.full.recordings, 'recording')}{b.secrets ? '. Contains passwords' : ''}</span>{/if}
 	</div>
+	{#if b?.full.linked}
+		<div class="block">
+			<p class="left-out">
+				<strong>{plural(b.full.linked, 'recording')} from {old} {b.full.linked === 1 ? 'isn’t' : 'aren’t'} in it</strong>
+				({bytes(b.full.linked_bytes)}). {b.full.linked === 1 ? 'It still plays' : 'They still play'} from its own folder. To add
+				{b.full.linked === 1 ? 'it' : 'them'}, first press “Keep copies here” in
+				<a href="/station/settings/advanced#moving-title">Settings → Advanced</a>.
+			</p>
+		</div>
+	{/if}
 </SettingGroup>
 
 <SettingGroup title="Restore from a file" titleId="restore-file">
 	{#snippet intro()}
-		A backup you downloaded from here, or a full backup: from this station or another. It is checked as it arrives, and takes the station’s
-		place when Wrennie next starts; until then nothing changes. (A backup made by {old} is brought in another way: see
+		Use a backup or full backup you downloaded, from this station or another one. The station checks the file, then restores it the next time
+		Wrennie starts. Nothing changes until then. (For a backup made by {old}, see
 		<a href="/station/settings/advanced#moving-title">Coming from {old}</a>.)
 	{/snippet}
 	<div class="block">
@@ -302,7 +333,7 @@
 		label
 		control="switch"
 		title="Include stream passwords and alert tokens"
-		hint="Handy when a backup is how you’d move to a new station. Left off, backups hold no passwords, and you’d type them again after restoring. Accounts’ passwords are never readable either way."
+		hint="Useful if you’re moving to a new station with a backup. If this is off, restoring a backup keeps only the passwords of cameras and alerts that are the same in the backup, and you’ll need to enter the others again. Account passwords can never be read from a backup, either way."
 	>
 		<input
 			class="switch"
@@ -317,13 +348,13 @@
 <SettingGroup
 	title="Start over"
 	titleId="start-over"
-	lead="Remove every detection and recording, and begin a new history. The station keeps its settings, the people who can sign in, where alerts go, each bird’s photo and rules, the weather record and your notes."
+	lead="This removes every detection and recording so you can start fresh. The station keeps its settings, accounts, alerts, weather history and your notes, along with each bird’s photo and rules."
 >
 	<div class="block stack">
 	{#if removed}
 		<p class="done" role="status">
-			Done: {plural(removed.detections, 'detection')} and {plural(removed.recordings, 'recording')} were removed, and {bytes(removed.bytes)} given back.
-			The station carries on listening, and what it hears now starts the new history.
+			Done. {plural(removed.detections, 'detection')} and {plural(removed.recordings, 'recording')} were removed, freeing
+			{bytes(removed.bytes)}. The station is still listening and has started a new history.
 		</p>
 	{/if}
 	{#if !over}
@@ -335,10 +366,10 @@
 			<p>
 				<strong>This can’t be undone.</strong>
 				{#if over.detections || over.recordings}
-					It removes {plural(over.detections, 'detection')} from {plural(over.days, 'day')}, {plural(over.recordings, 'recording')} and
-					{over.answers === 1 ? 'the one answer' : `the ${number(over.answers)} answers`} given in Review, and gives back about {bytes(over.bytes)}.
+					This removes {plural(over.detections, 'detection')} from {plural(over.days, 'day')}, {plural(over.recordings, 'recording')} and
+					{over.answers === 1 ? 'the one answer' : `the ${number(over.answers)} answers`} given in Review, and frees about {bytes(over.bytes)}.
 				{:else}
-					There is nothing to remove yet: the station hasn’t counted a bird.
+					There’s nothing to remove yet.
 				{/if}
 			</p>
 			<p>
@@ -347,7 +378,7 @@
 				{:else}
 					There is no backup yet.
 				{/if}
-				A backup made now could put the detections, answers and notes back later; a full backup could put the recordings back too.
+				If you make a backup now, you could restore the detections, answers and notes later. A full backup would also let you restore the recordings.
 			</p>
 			<div class="row-actions">
 				<button class="btn btn-line" type="button" onclick={backUp} disabled={!b || b.task.running}>
@@ -424,6 +455,19 @@
 		font-size: 13px;
 		color: var(--ink-3);
 	}
+	.left-out {
+		margin: 0;
+		font-size: 14px;
+		color: var(--ink-2);
+	}
+	.left-out a {
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+	.left-out strong {
+		font-weight: 650;
+		color: var(--ink);
+	}
 	.actions {
 		display: flex;
 		gap: 6px;
@@ -457,8 +501,12 @@
 		flex: 1 1 320px;
 		min-width: 0;
 	}
-	.pending.wrong strong {
+	.pending strong {
 		font-weight: 650;
+	}
+	.told {
+		display: grid;
+		gap: 6px;
 	}
 	.pending-actions {
 		display: flex;

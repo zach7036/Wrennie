@@ -33,7 +33,7 @@ test('a station that stops answering is said so plainly, and so is its return', 
 	await page.goto('/');
 	await settled(page);
 	const away = page.getByRole('status').filter({ hasText: 'Can’t reach the station.' });
-	const back = page.getByRole('status').filter({ hasText: 'The station is answering again.' });
+	const back = page.getByRole('status').filter({ hasText: 'The station is back.' });
 	await expect(away).toHaveCount(0);
 
 	await context.route('**/api/**', cut);
@@ -45,7 +45,7 @@ test('a station that stops answering is said so plainly, and so is its return', 
 		await open(page, isMobile, place);
 		await expect(page).toHaveURL(new RegExp(`${path}$`));
 		await expect(away, `on ${path}`).toBeVisible();
-		await expect(away).toContainText('switched on');
+		await expect(away).toContainText('turned on');
 		await expect(page.locator('main'), `on ${path}`).toContainText('The station isn’t answering right now');
 		await expect(page.locator('main'), `on ${path}`).not.toContainText(/Failed to fetch|NetworkError|Load failed/);
 	}

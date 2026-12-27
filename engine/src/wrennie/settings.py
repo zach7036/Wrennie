@@ -101,7 +101,9 @@ class Detection(BaseModel):
     @model_validator(mode="after")
     def _in_order(self) -> Detection:
         if self.aside_under > self.counts_from:
-            raise ValueError("A bird can’t be set aside at a number where a new one counts by itself.")
+            raise ValueError(
+                "The number for setting birds aside can’t be higher than the number where new birds count automatically."
+            )
         return self
 
     @property
@@ -200,7 +202,8 @@ class Updates(BaseModel):
     # number and sends nothing about the station.
     check: bool = True
     # Install a newer version in the small hours, by the same careful steps as an update asked
-    # for by hand: a backup first, and back to the old version if the new one doesn't start well.
+    # for by hand: a backup first, and back to the old version if the new one doesn't start well
+    # or gets no sound from a microphone that worked.
     # On as a station comes, like the others.
     automatic: bool = True
 
@@ -291,9 +294,7 @@ class FrontPage(BaseModel):
     @model_validator(mode="after")
     def _a_camera_needs_its_address(self) -> FrontPage:
         if self.picture == "camera" and not self.camera_url:
-            raise ValueError(
-                "Give the address of the camera's still picture, or choose another kind of picture."
-            )
+            raise ValueError("Enter the camera's snapshot address, or choose another type of picture.")
         return self
 
 
@@ -408,7 +409,7 @@ class Settings(BaseModel):
     def _one_name_per_source(self) -> Settings:
         names = [s.name.lower() for s in self.sources]
         if len(names) != len(set(names)):
-            raise ValueError("Each microphone and stream needs a name of its own.")
+            raise ValueError("Each microphone and stream needs a different name.")
         return self
 
 

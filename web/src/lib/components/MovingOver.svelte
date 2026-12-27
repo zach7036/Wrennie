@@ -182,23 +182,23 @@
 
 {#snippet steps()}
 	<ol class="steps">
-		<li>In {old}, open <strong>{oldTools()} → File Manager</strong> and your user’s <strong>BirdNET-Pi</strong> folder.</li>
+		<li>In {old}, open <strong>{oldTools()} → File Manager</strong> and go to your user’s <strong>BirdNET-Pi</strong> folder.</li>
 		<li>
-			Download <span class="code">birdnet.conf</span>, and any of these it has: <span class="code">apprise.txt</span>,
+			Download <span class="code">birdnet.conf</span>, plus any of these you find there: <span class="code">apprise.txt</span>,
 			<span class="code">body.txt</span>, its <span class="code">…_species_list.txt</span> files (an older BirdNET-Pi keeps its whitelist and
 			confirmed birds in <span class="code">scripts</span>), <span class="code">custom_info.html</span>, and
 			<span class="code">scripts/disk_check_exclude.txt</span>.
 		</li>
-		<li>Choose them here, all at once. They are only read: you look through what each would become before anything changes.</li>
+		<li>Choose all of them here at once. You’ll see what would change before anything does.</li>
 	</ol>
 {/snippet}
 
 <div class="moving" aria-live="polite">
 	{#if !started}
 		{#if tucked}
-			<p class="hint">Nothing has been looked through yet.</p>
+			<p class="hint">Nothing has been checked yet.</p>
 			<details class="only">
-				<summary>Only how it was set up: its settings files</summary>
+				<summary>Bring over only its settings</summary>
 				<div class="inside">
 					{@render steps()}
 					{@render chooser('Choose its settings files')}
@@ -218,21 +218,21 @@
 			{/each}
 		</ul>
 		{#if proposals && !read.includes('birdnet.conf')}
-			<p class="hint">Most of {old}’s settings are in <span class="code">birdnet.conf</span>: add it for the rest.</p>
+			<p class="hint">Most of {old}’s settings are in <span class="code">birdnet.conf</span>. Add that file to bring over the rest.</p>
 		{:else if proposals && missing.length && Object.keys(files).length}
 			{#if unbacked.length}
 				<p class="hint">
-					{old}’s backup never holds {unbacked.map((f) => f.what).join(' or ')}. If it has {unbacked.length === 1 ? 'it' : 'them'}, download
+					{old}’s backup doesn’t include {unbacked.map((f) => f.what).join(' or ')}. If you use {unbacked.length === 1 ? 'it' : 'them'}, download
 					{unbacked.map((f) => f.name).join(' and ')} from its BirdNET-Pi folder with {oldTools()} → File Manager, and add {unbacked.length === 1 ? 'it' : 'them'} below.
 				</p>
 			{/if}
 			{#if otherwise.length}
-				<p class="hint">Not among them: {otherwise.join(', ')}. If your {old} has {otherwise.length === 1 ? 'it' : 'any of them'}, add {otherwise.length === 1 ? 'it' : 'them'} below.</p>
+				<p class="hint">These weren’t included: {otherwise.join(', ')}. If your {old} has {otherwise.length === 1 ? 'it' : 'any of them'}, add {otherwise.length === 1 ? 'it' : 'them'} below.</p>
 			{/if}
 		{/if}
 	{/if}
 	{#if passed.length}
-		<p class="hint">Not read: {passed.join(', ')}. Only {old}’s own settings files are, under the names it gives them.</p>
+		<p class="hint">Skipped: {passed.join(', ')}. Wrennie only reads {old}’s own settings files, with their original names.</p>
 	{/if}
 
 	{#if started || !tucked}
@@ -245,8 +245,8 @@
 	{#if error}<p class="form-error" role="alert">{error}</p>{/if}
 	{#if brought}
 		<p class="done" role="status">
-			<Icon name="check" size={16} weight={2.4} />{brought === 1 ? 'One thing was' : `${brought} things were`} brought over. What still needs you (a password to type
-			again, say) is noted below.
+			<Icon name="check" size={16} weight={2.4} />{brought === 1 ? 'One thing was' : `${brought} things were`} brought over. Anything you still
+			need to do, such as typing a password again, is noted below.
 		</p>
 	{/if}
 	{#if failed.length}
@@ -261,7 +261,7 @@
 	{/if}
 
 	{#if proposals && !proposals.length}
-		<p class="hint">Nothing in {read.length === 1 ? 'that file' : 'those files'} is a setting Wrennie has a place for.</p>
+		<p class="hint">{read.length === 1 ? 'That file doesn’t' : 'Those files don’t'} have any settings Wrennie can use.</p>
 	{:else if proposals}
 		<div class="review" role="group" aria-label="What would be brought over">
 			{#each groups as g (g.name)}
@@ -290,7 +290,7 @@
 										{#if p.here}<span class="was">Here now: {p.here}</span>{/if}
 									{/if}
 									{#if p.note}<span class="note">{p.note}</span>{/if}
-									{#if p.href && p.kind !== 'change'}<a class="where" href={p.href}>Where it is here</a>{/if}
+									{#if p.href && p.kind !== 'change'}<a class="where" href={p.href}>Open this setting</a>{/if}
 								</div>
 							</li>
 						{/each}
@@ -302,7 +302,7 @@
 			<div class="row end">
 				<span class="hint">
 					{taking} of {plural(changes.length, 'change')} checked. {changes.some((p) => !p.ticked)
-						? 'Some start unchecked, each saying why. Check or uncheck anything.'
+						? 'Some start unchecked, and each one says why. You can check or uncheck any of them.'
 						: 'Uncheck anything you’d rather leave as it is here.'}
 				</span>
 				<button class="btn btn-ink" type="button" onclick={bring} disabled={busy || !taking}>
@@ -310,7 +310,7 @@
 				</button>
 			</div>
 		{:else}
-			<p class="hint">Everything {old} had that Wrennie has a place for is already here.</p>
+			<p class="hint">Every setting Wrennie can use from {old} is already here.</p>
 		{/if}
 	{:else if busy}
 		<div class="skeleton" style="height: 120px; border-radius: 12px" aria-hidden="true"></div>

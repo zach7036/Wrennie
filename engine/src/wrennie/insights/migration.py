@@ -296,8 +296,8 @@ def _back(ctx: Ctx, arrivals: list[dict]) -> dict:
         f"{plural(len(arrivals), 'bird')} are back",
         f"{listed}, after {'a month or more' if away >= 28 else 'three weeks or more'} away.",
         strength="clear" if any(a["reliable"] for a in arrivals) else "early",
-        how="The first day each was heard after at least 21 listening days without it. Days the station was "
-        "off don't count as absence.",
+        how="The first day each bird was heard after at least 21 days without it. Days the station was off "
+        "aren't counted.",
         score=0.86,
         birds=[_species(a) | {"date": a["date"]} for a in arrivals],
         link="/insights/seasons",
@@ -334,9 +334,9 @@ def _findings(ctx: Ctx, r: dict) -> list[dict]:
         else:
             body += "."
         if not a["reliable"]:
-            body += " The station was off for part of the two weeks before, so it may have arrived sooner."
+            body += " The station was off for part of the two weeks before, so it may have arrived earlier."
         if not sure:
-            body += " Heard on that one day so far, and nobody has listened to it yet."
+            body += " It has been heard on only one day so far, and nobody has checked the recording yet."
         # (Named again within weeks of the move, after a silence the older model kept.)
         gone_from = iso(parse(a["date"]) - dt.timedelta(days=a["away_days"] or 0))
         models = ctx.moved_between(gone_from, a["date"]) and ctx.moved_between(
@@ -354,12 +354,12 @@ def _findings(ctx: Ctx, r: dict) -> list[dict]:
                 f"{a['common_name']} is back" if sure else f"{a['common_name']} may be back",
                 body,
                 strength="clear" if clear else "early",
-                how="The first day heard after at least 21 listening days without it, paired with the nearest "
-                "arrival a year earlier. Days the station was off don't count as absence."
+                how="The first day the bird was heard after at least 21 days without it, compared with its "
+                "closest arrival a year earlier. Days the station was off aren't counted."
                 + (
                     ""
                     if sure
-                    else " One day's naming by BirdNET is a hint: a second day, or your ear, makes it a return."
+                    else " One day isn't enough to be sure. It counts as a return once it's heard on a second day or you confirm it."
                 ),
                 score=0.9 - 0.03 * age,
                 species=_species(a),
@@ -372,9 +372,9 @@ def _findings(ctx: Ctx, r: dict) -> list[dict]:
                 f"migration.leaving.{b['sci_name']}",
                 "migration",
                 f"{b['common_name']} may leave soon",
-                f"Last year it was last heard on {long_date(b['last_year_last_day'])}.",
+                f"Last year, it was heard for the last time on {long_date(b['last_year_last_day'])}.",
                 strength="early",
-                how="When last year's stay ended, a year on. One year is a hint, not a rule.",
+                how="Based on when its stay ended last year. One year of history is only a rough guide.",
                 score=0.5,
                 species=_species(b),
                 link=f"/birds/{b['species_id']}",
@@ -389,10 +389,10 @@ def _findings(ctx: Ctx, r: dict) -> list[dict]:
                 f"migration.departed.{b['sci_name']}",
                 "migration",
                 f"{b['common_name']} {verb}",
-                f"Last heard {long_date(b['last_heard'])}, and not on the {plural(b['silent_days'], 'listening day')} since.",
+                f"It was last heard on {long_date(b['last_heard'])}. The station has listened for {plural(b['silent_days'], 'day')} since then without hearing it.",
                 strength="clear" if b["departed"] else "early",
-                how="A bird heard on at least 5 days of its stay, then missed on so many listening days since "
-                "that chance alone would explain it less than 1 time in 20. After 21 or more, we call it gone.",
+                how="Shown for a bird heard on at least 5 days that has now been silent for longer than "
+                "chance would explain. After 21 days or more of silence, it counts as gone.",
                 score=0.55,
                 species=_species(b),
                 link=f"/birds/{b['species_id']}",
@@ -402,10 +402,12 @@ def _findings(ctx: Ctx, r: dict) -> list[dict]:
     if coming:
         first = coming[0]
         most = (
-            f", most of all in {first['peak']}" if first["peak"] and first["peak"] != first["begins"] else ""
+            f", and most often in {first['peak']}"
+            if first["peak"] and first["peak"] != first["begins"]
+            else ""
         )
         heard = (
-            f"You last heard it on {long_date(first['last_heard'])}."
+            f"It was last heard here on {long_date(first['last_heard'])}."
             if first["last_heard"]
             else "It would be new for your list."
         )
@@ -414,9 +416,9 @@ def _findings(ctx: Ctx, r: dict) -> list[dict]:
                 "migration.next",
                 "migration",
                 f"Listen for {first['common_name']}",
-                f"People near you usually start to report it in {first['begins']}{most}. {heard}",
+                f"People near you usually start reporting it in {first['begins']}{most}. {heard}",
                 strength="early",
-                how="BirdNET's location model says how often each bird is reported near a place, week by week.",
+                how="Based on BirdNET's location model, which estimates how often each bird is reported near a location in each week of the year.",
                 score=0.3,
                 species=_species(first) if first["species_id"] is not None else None,
                 link="/insights/seasons",
@@ -431,7 +433,7 @@ def _teaser(ctx: Ctx, r: dict) -> str:
         return f"{plural(len(fresh), 'arrival')} in the last two weeks"
     if r["leaving"]:
         return f"{r['leaving'][0]['common_name']} may leave soon"
-    return "Seasons appear as history builds"
+    return "Needs more history"
 
 
 def presence_share(

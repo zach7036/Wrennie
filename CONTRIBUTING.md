@@ -3,7 +3,7 @@
 Thank you. The most useful things are often not code:
 
 - **Tell me what goes wrong,** with the diagnostics file (Station → Check-up).
-- **Say how it does on your computer,** above all on a Raspberry Pi 4.
+- **Tell me how it runs on your computer,** especially on a Raspberry Pi 4.
 - **Answer someone** in [Discussions](https://github.com/zach7036/Wrennie/discussions).
 
 ## Changing the code

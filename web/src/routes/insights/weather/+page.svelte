@@ -91,7 +91,7 @@
 <svelte:head><title>Weather · Insights · Wrennie</title></svelte:head>
 
 <ResearchTrail title="Weather and song" />
-<TopicHeader title="Weather and song" description="What rain, wind and warmth do to the song. Each hour is set against what the same hour usually brings." />
+<TopicHeader title="Weather and song" description="How rain, wind and temperature affect how much birds sing." />
 
 {#snippet effect(factor: Factor)}
 	<section class="panel" aria-labelledby="f-{factor.key}">
@@ -133,19 +133,19 @@
 				<div class="panel-head">
 					<div>
 						<h2 id="temperatures">How warm it was when each bird was heard</h2>
-						<span class="panel-note">The middle half of the hours each bird was heard in over the last year, the coolest first. The mark is the middle hour.</span>
+						<span class="panel-note">Each bar shows the temperatures a bird was usually heard in over the last year, with a line at the midpoint. Birds are listed from coolest to warmest.</span>
 					</div>
 				</div>
 				<div class="temps">
 					{#if t.all_hours}
-						<div class="temp all" role="img" aria-label="Every hour of the year: mostly {range(t.all_hours)}, {degrees(t.all_hours.middle)}{tempUnit()} in the middle">
+						<div class="temp all" role="img" aria-label="Every hour of the year: usually {range(t.all_hours)}, with a midpoint of {degrees(t.all_hours.middle)}{tempUnit()}">
 							<span class="name">Every hour of the year</span>
 							<span class="track"><span class="span" style:left={at(t.all_hours.low)} style:width={across(t.all_hours)}></span><span class="mid" style:left={at(t.all_hours.middle)}></span></span>
 							<span class="vals">{range(t.all_hours)}</span>
 						</div>
 					{/if}
 					{#each capped(t.birds, 10, opened.value.birds) as b (b.species_id)}
-						<a class="temp" href="/birds/{b.species_id}" aria-label="{b.common_name}: mostly {range(b)}, {degrees(b.middle)}{tempUnit()} in the middle">
+						<a class="temp" href="/birds/{b.species_id}" aria-label="{b.common_name}: usually {range(b)}, with a midpoint of {degrees(b.middle)}{tempUnit()}">
 							<span class="name bird-name">{b.common_name}</span>
 							<span class="track" aria-hidden="true"><span class="span" style:left={at(b.low)} style:width={across(b)}></span><span class="mid" style:left={at(b.middle)}></span></span>
 							<span class="vals" aria-hidden="true">{range(b)}</span>
@@ -154,17 +154,18 @@
 				</div>
 				<ShowMore total={t.birds.length} limit={10} bind:open={() => opened.value.birds, (v) => opened.set({ birds: v })} what="birds" />
 				<p class="panel-note fair">
-					This is when each bird was here and singing, not what it likes: a summer visitor is heard in the warm because it is here in summer. An
-					hour counts once however much the bird sang in it, and a bird is listed from {t.min_hours} hours on.
+					This shows the temperature when each bird was heard, not the temperature it prefers. Summer birds rank warmer because summer is
+					when they’re here. Birds heard in fewer than {t.min_hours} hours aren’t listed.
 				</p>
 			</section>
 		{/if}
 
 		<section class="compare page-section" aria-label="How the comparison is made">
 			<p>
-				Each daylight hour is set beside the same hour of the clock on the days within a week of it, so neither the time of day nor the time
-				of year can be what made the difference{data.hours_compared ? ` (${number(data.hours_compared)} hours in the last year)` : ''}. The thin
-				line through a bar is where the real figure most likely lies.
+				To keep the comparison fair, each daylight hour is compared with the same time of day on other days within a week of it. That way, the
+				time of day and the season don’t affect the
+				results.{data.hours_compared ? ` Based on ${number(data.hours_compared)} hours from the last year.` : ''} The thin line on each bar
+				shows the range the true value most likely falls in.
 			</p>
 			{#if data.sources?.some((s) => s === 'open-meteo' || s === 'birdnet-pi')}
 				<p class="credit">
@@ -172,14 +173,13 @@
 					(<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>){!data.sources.includes('birdnet-pi')
 						? ''
 						: data.sources.includes('open-meteo')
-							? `, some of it brought in with your ${old} history`
-							: `, brought in with your ${old} history`}.
+							? `, including some imported with your ${old} history` : `, imported with your ${old} history`}.
 				</p>
 			{:else if data.sources?.includes('demo')}
 				<p class="credit">The demo’s weather is made up, like its birds.</p>
 			{/if}
 			{#if data.sources?.includes('home-assistant')}
-				<p class="credit">Where the station’s own sensors gave a reading (through Home Assistant), that is used in place of an estimate.</p>
+				<p class="credit">When the station’s own sensors have a reading (through Home Assistant), it’s used instead of the estimate.</p>
 			{/if}
 		</section>
 	</div>

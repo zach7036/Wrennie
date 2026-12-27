@@ -278,12 +278,12 @@ def model_problem(settings: Settings, data: DataDir) -> tuple[str, str] | None:
     if all(install.file_state(data.model_dir(settings), f) == "missing" for f in bad):
         return (
             "model",
-            "BirdNET hasn't been downloaded yet, so no birds can be named. An admin can download it in "
-            "Settings → Advanced.",
+            "BirdNET hasn't been downloaded yet, so birds can't be identified. An admin can download it "
+            "in Settings → Advanced.",
         )
     return (
         "model",
-        "Some of BirdNET's files aren't the right ones. An admin can download them again in Settings → Advanced.",
+        "Some of BirdNET's files are damaged or out of date. An admin can download them again in Settings → Advanced.",
     )
 
 

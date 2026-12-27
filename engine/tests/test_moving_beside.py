@@ -175,7 +175,7 @@ def test_a_birdnet_pi_on_the_same_computer(tmp_path, monkeypatch):
     for given, said in (({}, True), ({"whitelist_species_list.txt": "Cyanocitta cristata\n"}, False)):
         looked = admin.post("/api/v2/import/birdnetpi/settings", json={"beside": True, "files": given}).json()
         always = {p["key"]: p for p in looked["proposals"]}["rules.always"]
-        assert ("wasn’t in force there" in always["note"]) is said
+        assert ("never had any effect there" in always["note"]) is said
     whitelist.unlink()
 
     # Its history comes from a copy made while it carries on, and its recordings play where they lie.
@@ -525,7 +525,7 @@ def test_taking_birdnet_pis_place_is_asked_of_the_helper(tmp_path, monkeypatch):
     todo = left_to_do()
     assert list(todo).index("switch") == list(todo).index("first") + 1
     assert todo["switch"]["done"] is False and todo["switch"]["needed"] is False
-    assert "BirdNET-Pi is still running and has the microphone" in todo["switch"]["text"]
+    assert "BirdNET-Pi is still in charge of the microphone" in todo["switch"]["text"]
     assert todo["switch"]["href"] == "/station/settings/advanced#taking-over"
     refused = admin.post("/api/v2/switch", json={"action": "over", "microphone": mic["device"]})
     assert refused.status_code == 409 and "installer" in refused.json()["detail"]
@@ -533,7 +533,7 @@ def test_taking_birdnet_pis_place_is_asked_of_the_helper(tmp_path, monkeypatch):
 
     # With no microphone named, it must have something of its own to listen to.
     nothing = admin.post("/api/v2/switch", json={"action": "over"})
-    assert nothing.status_code == 422 and "Choose a microphone" in nothing.json()["detail"]
+    assert nothing.status_code == 422 and "choose a microphone" in nothing.json()["detail"]
     odd = admin.post("/api/v2/switch", json={"action": "over", "microphone": "hw:0; rm -rf /"})
     assert odd.status_code == 422 and not request.exists()
     assert admin.post("/api/v2/switch", json={"action": "back"}).status_code == 409  # nothing to go back from
@@ -691,9 +691,11 @@ def test_a_station_that_has_moved_says_what_came_over(tmp_path, monkeypatch):
     assert by_key["microphone"]["kind"] == "same"
     # What happens when the disk fills is as it was (BirdNET-Pi's own tidying carries on): nothing
     # to do, and said with what it means, that only the sound of a recording ever goes.
-    assert by_key["when_full"]["kind"] == "same" and by_key["when_full"]["new"].startswith("As it was: ")
-    assert "tidying carries on" in by_key["when_full"]["note"]
-    assert "Only the sound goes: every detection stays" in by_key["when_full"]["note"]
+    assert by_key["when_full"]["kind"] == "same" and by_key["when_full"]["new"].startswith(
+        "The same as before"
+    )
+    assert "still manages the disk" in by_key["when_full"]["note"]
+    assert "Only the sound is removed. Every detection stays" in by_key["when_full"]["note"]
 
     moved = admin.post("/api/v2/import/birdnetpi/moved")
     assert moved.status_code == 200, moved.text
@@ -797,8 +799,8 @@ def test_the_app_a_station_moved_from_is_called_by_the_name_its_owner_knows(tmp_
 
     # Only the name in a sentence is set: not a folder, a longer name, or one already whole.
     assert (
-        named("BirdNET-Pi’s own tidying carries on", ENHANCED)
-        == "BirdNET-Pi Enhanced’s own tidying carries on"
+        named("BirdNET-Pi still manages the disk with this setting", ENHANCED)
+        == "BirdNET-Pi Enhanced still manages the disk with this setting"
     )
     assert named("A place called “From BirdNET-Pi”", ENHANCED) == "A place called “From BirdNET-Pi Enhanced”"
     for as_it_is in (
@@ -843,7 +845,7 @@ def test_the_app_a_station_moved_from_is_called_by_the_name_its_owner_knows(tmp_
     first = visitor.get("/api/v2/setup/checklist").json()["items"][0]
     assert (first["key"], first["title"], first["done"], first["href"]) == (
         "moved",
-        "See what came over from BirdNET-Pi Enhanced",
+        "See what was brought over from BirdNET-Pi Enhanced",
         False,
         "/setup/moved",
     )
@@ -880,7 +882,7 @@ def test_the_app_a_station_moved_from_is_called_by_the_name_its_owner_knows(tmp_
     # (in the words root's helper left), why something was refused, and what its old addresses say.
     items = {i["key"]: i for i in visitor.get("/api/v2/setup/checklist").json()["items"]}
     assert items["switch"]["title"] == "Switch over from BirdNET-Pi Enhanced"
-    assert items["switch"]["text"].startswith("BirdNET-Pi Enhanced is still running")
+    assert items["switch"]["text"].startswith("BirdNET-Pi Enhanced is still in charge of the microphone")
     (s.data.root / switch.STATUS).write_text(
         json.dumps(
             {

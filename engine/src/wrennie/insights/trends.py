@@ -256,10 +256,10 @@ def _findings(ctx: Ctx, r: dict) -> list[dict]:
             title = "More birds are moving through" if change > 0 else "The yard is getting quieter"
         else:
             title = "A steady week in the yard"
-        body = f"An average of {_num(now)} species a day over the last week, {'up from' if now > prev else 'down from' if now < prev else 'the same as'} {_num(prev)} the week before"
-        body += f", against {_num(then)} at this time last year." if then is not None else "."
+        body = f"The station heard an average of {_num(now)} species a day over the last week, {'up from' if now > prev else 'down from' if now < prev else 'the same as'} {_num(prev)} the week before."
+        body += f" At this time last year it was {_num(then)}." if then is not None else ""
         if then is not None and ctx.moved_between(iso(year_before(ctx.today)), iso(ctx.today)):
-            body += ctx.new_model("part of the difference from last year may be the model’s")
+            body += ctx.new_model("the new model may explain part of the difference from last year")
         out.append(
             finding(
                 "trends.week",
@@ -267,8 +267,8 @@ def _findings(ctx: Ctx, r: dict) -> list[dict]:
                 title,
                 body,
                 strength="clear" if abs(change) >= 0.12 else "early",
-                how="Species heard on each listening day, averaged over the last 7 days and the 7 before (today, still "
-                "under way, is left out).",
+                how="The average number of species heard each day over the last 7 days, compared with the 7 "
+                "days before. Today isn’t included because it isn’t over yet.",
                 score=0.6 if abs(change) >= 0.12 else 0.4,
                 spark=[d["species"] for d in r["species_per_day"][-28:]],
                 link="/insights/year",
@@ -285,17 +285,17 @@ def _findings(ctx: Ctx, r: dict) -> list[dict]:
                     f"trends.{kind}.{row['date']}",
                     "trends",
                     "Yesterday was a busy day" if kind == "busy" else "Yesterday was a quiet day",
-                    f"{long_date(row['date'])} brought {row['detections']} detections of {row['species']} kinds of "
-                    f"birds, where about {row['usual']} is usual for the time of year"
+                    f"The station made {row['detections']} detections of {row['species']} kinds of birds on "
+                    f"{long_date(row['date'])}. About {row['usual']} detections is usual for this time of year"
                     + (
-                        f" ({times:.1f} times as many)."
+                        f", so that’s {times:.1f} times as many."
                         if kind == "busy"
-                        else ". The station was listening: the weather is the usual reason."
+                        else ". The station was listening. Weather is the most common reason for a quiet day."
                     ),
                     strength="clear",
-                    how="The day is set beside the days near it: the two weeks before and the two weeks after. What a "
-                    "typical one of those days brought is “usual”. A busy day had at least one and a half times the "
-                    "usual; a quiet day had half the usual or less.",
+                    how="Each day is compared with a typical day from the two weeks before and the two weeks "
+                    "after it. A busy day has at least 1.5 times as many detections as usual. A quiet "
+                    "day has half as many or fewer.",
                     score=0.5,
                     link=f"/journal/{row['date']}",
                 )
@@ -309,12 +309,13 @@ def _findings(ctx: Ctx, r: dict) -> list[dict]:
                 f"trends.change.{row['sci_name']}",
                 "trends",
                 f"{row['common_name']} is {'heard more' if up else 'heard less'} than last year",
-                f"Heard on {round(row['now'] * 100)}% of listening days this past month, against {round(row['then'] * 100)}% "
-                f"in the same weeks last year."
-                + (ctx.new_model("this may be the model’s doing") if models else ""),
+                f"It was heard on {round(row['now'] * 100)}% of days this past month, compared with "
+                f"{round(row['then'] * 100)}% in the same weeks last year."
+                + (ctx.new_model("the new model may explain this change") if models else ""),
                 strength="early" if models else "clear",
-                how="The share of listening days the bird was heard in the last 30 days and the same 30 days a year "
-                "earlier. Shown only when chance would explain the gap less than 1 time in 20.",
+                how="The percentage of days the bird was heard in the last 30 days, compared with the same "
+                "30 days a year earlier. Only days the station was listening are included. This is shown "
+                "only when the change is too large to be likely by chance.",
                 score=0.65,
                 species={k: row[k] for k in ("species_id", "sci_name", "common_name")},
                 link=f"/birds/{row['species_id']}",

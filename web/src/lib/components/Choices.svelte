@@ -33,13 +33,13 @@
 
 	const ROWS: { key: Choice; title: string; recommended: boolean; hint: string }[] = [
 		{ key: 'photos', recommended: true, title: 'Show a photo of each bird', hint: 'One per bird, from Wikipedia and Wikimedia Commons, with the photographer’s credit.' },
-		{ key: 'weather', recommended: true, title: 'Keep a record of the weather here', hint: 'Hourly, from Open-Meteo (told the place to about a kilometer, nothing else), for Insights.' },
-		{ key: 'expected', recommended: true, title: 'Set aside birds that are unlikely here', hint: 'A bird hardly anyone reports near here at that time of year isn’t counted, however sure the sound was. It is kept, in Review. A bird from another part of the world isn’t listened for.' },
-		{ key: 'voices', recommended: true, title: 'Leave out recordings with voices', hint: 'When someone is talking, detections around it are dropped and no recording is kept.' },
-		{ key: 'check', recommended: true, title: 'Look for a newer version every night', hint: 'Asks GitHub for the newest version’s number. Nothing about your station is sent.' },
-		{ key: 'live', recommended: false, title: 'Let people hear the microphone', hint: 'The Live page plays the yard as it sounds now, to people signed in.' },
-		{ key: 'sounds', recommended: false, title: 'Note other sounds', hint: 'Dogs, engines, sirens and the like, in a list of their own. Never counted as birds.' },
-		{ key: 'automatic', recommended: false, title: 'Install updates automatically', hint: 'That night, with a backup first, and undone by itself if it doesn’t start well.' }
+		{ key: 'weather', recommended: true, title: 'Keep a record of the weather here', hint: 'Hourly, from Open-Meteo, for Insights. Only your approximate location is sent.' },
+		{ key: 'expected', recommended: true, title: 'Set aside birds that are unlikely here', hint: 'Birds rarely reported near you at that time of year are kept in Review, not counted. Birds from other parts of the world are ignored.' },
+		{ key: 'voices', recommended: true, title: 'Leave out recordings with voices', hint: 'Birds heard while someone is talking aren’t counted or recorded. It can miss a faint voice.' },
+		{ key: 'check', recommended: true, title: 'Look for a newer version every night', hint: 'Checks GitHub for a newer version. Nothing about your station is sent.' },
+		{ key: 'live', recommended: false, title: 'Let people hear the microphone', hint: 'Anyone who’s signed in can hear your yard live on the Live page.' },
+		{ key: 'sounds', recommended: false, title: 'Note other sounds', hint: 'Lists dogs, engines, sirens and similar sounds separately. They’re never counted as birds.' },
+		{ key: 'automatic', recommended: false, title: 'Install updates automatically', hint: 'Updates overnight, with a backup first. If the new version doesn’t start, the old one comes back.' }
 	];
 
 	/** How the station has each of them. */
@@ -88,7 +88,7 @@
 	const placed = $derived(settingsEditor.current?.location.latitude != null && settingsEditor.current?.location.longitude != null);
 	// Updates can't be installed without being looked for.
 	const shown = (key: Choice) => !!on && (key === 'automatic' ? on.check && on.automatic : on[key]);
-	const hint = (r: (typeof ROWS)[number]) => (r.key === 'weather' && !placed ? 'It starts by itself once the station has its place.' : r.hint);
+	const hint = (r: (typeof ROWS)[number]) => (r.key === 'weather' && !placed ? 'This starts once you set the station’s location.' : r.hint);
 
 	/** Save what was changed here. True when the station has it (or nothing was changed). */
 	export async function save(): Promise<boolean> {

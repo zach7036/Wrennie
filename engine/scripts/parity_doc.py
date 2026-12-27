@@ -74,7 +74,6 @@ Most of what you set comes over as it was. These work differently in Wrennie, on
 - **The uptime monitor** is told every few minutes while the station hears sound (BirdNET-Pi told
   it after each recording, every 15 seconds or so): give the monitor a grace period longer than
   that.
-- **The eBird checklist** holds only the birds a person confirmed.
 - **While both run** on one computer, BirdNET-Pi goes on sending its own alerts, BirdWeather
   uploads and heartbeat: turn them off there (or leave them off here) so nothing comes twice.
 
@@ -98,7 +97,6 @@ apps makes an address for VLC, Home Assistant or a speaker.
 | `analytics/…` | `insights`, `insights/{topic}`, `explore` (and `explore.csv`) |
 | `reviews/…` | `review/queue`, `review/waiting`, `reviews` |
 | `station/doctor` | `checkup` |
-| `exports/ebird/preview` | `export/ebird` |
 | `image/{sci_name}` | `photos`, `species/{id}/photo` |
 | `notes` | in `species/{id}`; `species/{id}/notes` to add one |
 | `system/updates` | `update` |

@@ -103,7 +103,7 @@
 <header class="page-top">
 	<div>
 		<h1 class="page-title" id="logs-title">Logs</h1>
-		<p class="lede">What the station wrote down as it worked, newest first. Passwords in stream addresses are never written.</p>
+		<p class="lede">A record of what the station has been doing, newest first. Passwords in stream addresses are never included.</p>
 	</div>
 	{#if auth.can('admin')}
 		<div class="page-tools">
@@ -147,7 +147,7 @@
 			<div class="skeleton" style="height: 320px; border-radius: 14px" aria-hidden="true"></div>
 		{:else if !lines.length}
 			<p class="none">
-				{q.trim() ? `No line has “${q.trim()}” in it.` : show === 'all' ? 'Nothing has been written since Wrennie started.' : 'None since Wrennie started: nothing has gone wrong.'}
+				{q.trim() ? `No line has “${q.trim()}” in it.` : show === 'all' ? 'Nothing has been written since Wrennie started.' : show === 'error' ? 'No errors since Wrennie started.' : 'No warnings or errors since Wrennie started.'}
 			</p>
 		{:else}
 			<table class="lines">
@@ -177,10 +177,9 @@
 		<h2 id="detailed">Detailed logs</h2>
 		<label class="switch-row">
 			<span class="text">
-				<span class="title">Write down how the station does things, too</span>
+				<span class="title">Record more detail in the logs</span>
 				<span class="hint">
-					For chasing a problem: every step of listening, fetching and sending is written. It makes for a lot of lines, so turn it off again
-					afterwards.
+					This helps track down a problem. It adds a lot of lines to the logs, so turn it off when you’re done.
 				</span>
 			</span>
 			<input

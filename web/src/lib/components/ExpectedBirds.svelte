@@ -48,13 +48,13 @@
 {#if failed}
 	<p class="preview">This week’s birds couldn’t be loaded.</p>
 {:else if data && !data.available}
-	<p class="preview">This week’s birds appear here once the station has a place and BirdNET’s location model has run for it.</p>
+	<p class="preview">This week’s birds will show here once the station’s location is set and BirdNET has worked out which birds live there.</p>
 {:else if data}
 	<div class="preview" id="expected-birds">
 		<p class="says">
-			<strong>This week {plural(likely.length, 'bird')} {likely.length === 1 ? 'is' : 'are'} likely here{change}</strong>{#if possible.length}, and {number(possible.length)}
+			<strong>This week, {plural(likely.length, 'bird')} {likely.length === 1 ? 'is' : 'are'} likely here{change}</strong>{#if possible.length}, and {number(possible.length)}
 				more {possible.length === 1 ? 'is' : 'are'} possible{/if}.
-			{asideUnder > 0 ? 'Any other bird is unlikely this week, and set aside if it is heard.' : 'No bird is set aside.'}
+			{asideUnder > 0 ? 'Any other bird is unlikely this week and will be set aside if it’s heard.' : 'No birds are set aside.'}
 		</p>
 		{#if likely.length + possible.length}
 			<button class="all" type="button" aria-expanded={open} aria-controls="expected-list" onclick={() => (open = !open)}>
@@ -78,7 +78,7 @@
 							</ul>
 						{/if}
 					{/each}
-					<p class="foot">Each bird’s number for this week, on the scale above. A check marks birds already heard here.</p>
+					<p class="foot">The number shows how likely each bird is this week, on the scale above. A check mark means it has been heard here before.</p>
 				</div>
 			{/if}
 		{/if}

@@ -937,41 +937,6 @@ export interface StationAppearance {
 export type Guide = 'allaboutbirds' | 'wikipedia' | 'xenocanto';
 export const GUIDES: Guide[] = ['allaboutbirds', 'wikipedia', 'xenocanto'];
 
-/** What an eBird checklist says of itself, as whoever exports it chooses. */
-export interface EbirdOptions {
-	from: string;
-	to: string;
-	location: string;
-	state: string;
-	country: string;
-	protocol: 'stationary' | 'incidental';
-	observers: number;
-	comments: string;
-}
-
-/** What the eBird file would hold: how much, and its first lines (a value for each of `columns`). */
-export interface EbirdPreview {
-	columns: string[];
-	lines: number;
-	checklists: number;
-	birds: number;
-	first_date: string | null;
-	last_date: string | null;
-	rows: string[][];
-}
-
-const ebirdQuery = (o: EbirdOptions) =>
-	new URLSearchParams({
-		from: o.from,
-		to: o.to,
-		location: o.location,
-		state: o.state,
-		country: o.country,
-		protocol: o.protocol,
-		observers: String(o.observers),
-		comments: o.comments
-	});
-
 /** What one person chose for themselves; a missing choice follows the station's. */
 export interface Preferences {
 	theme?: 'auto' | 'light' | 'dark';
@@ -1086,6 +1051,8 @@ export interface NotifyTarget {
 	last_error: string | null;
 	last_sent_utc_ms: number | null;
 	created_utc_ms: number;
+	/** False when the station doesn't have the password or address it needs (a backup without them was restored). */
+	set_up: boolean;
 	url_set?: boolean;
 	signing_key_set?: boolean;
 	urls_set?: boolean;
@@ -1141,6 +1108,8 @@ export interface BackupItem {
 	reason: 'daily' | 'weekly' | 'update' | 'migration' | 'manual' | 'restore';
 	created_utc_ms: number;
 	bytes: number;
+	/** Whether it contains the station's passwords (null: it doesn't say). */
+	passwords: boolean | null;
 }
 export interface Backups {
 	items: BackupItem[];
@@ -1153,8 +1122,9 @@ export interface Backups {
 	restore_full: StagedBackup | null;
 	/** The restore that couldn't be done when Wrennie last started, and why: the station is as it was. */
 	restore_problem: { name: string; message: string | null; at_utc_ms: number | null } | null;
-	/** About how large a full backup, recordings and all, would be. */
-	full: { bytes: number; recordings: number };
+	/** About how large a full backup, recordings and all, would be; and the recordings that only play from a
+	 * BirdNET-Pi's own folder, which it leaves out. */
+	full: { bytes: number; recordings: number; linked: number; linked_bytes: number };
 }
 
 /** A backup that was sent to the station and checked out. ``created`` is YYYYMMDD-HHMMSS, in UTC. */
@@ -1164,6 +1134,10 @@ export interface StagedBackup {
 	created: string | null;
 	station?: string | null;
 	recordings?: number;
+	/** Recordings its detections had that it doesn't hold whole. */
+	missing?: number;
+	/** Recordings that were only linked from a BirdNET-Pi's own folder, and aren't on this station. */
+	linked?: number;
 	bytes?: number;
 	secrets?: boolean;
 }
@@ -1719,7 +1693,17 @@ export interface UpdateState {
 	/** Set up by the installer, so it can update itself. */
 	installed: boolean;
 	requested: boolean;
-	status: { state: string; version?: string; error?: string; back_to?: string; at_utc_ms?: number } | null;
+	status: {
+		state: string;
+		version?: string;
+		error?: string;
+		back_to?: string;
+		at_utc_ms?: number;
+		/** Why the station went back: "sound" when the new version got none (else it didn't start properly). */
+		why?: 'sound';
+		/** The old version got no sound either, so it wasn't the update. It is tried again. */
+		old_too?: boolean;
+	} | null;
 	latest: {
 		version?: string | null;
 		published?: string | null;
@@ -1736,6 +1720,8 @@ export interface UpdateState {
 	};
 	check: boolean;
 	automatic: boolean;
+	/** The newest version was tried here and didn't work, so it isn't installed again on its own. */
+	failed_here?: boolean;
 }
 
 /** What starting over would remove (and, afterwards, what it did). */
@@ -1870,9 +1856,6 @@ export const api = {
 	species: (sort: 'recent' | 'count' | 'name' = 'recent') => request<SpeciesList>(`/api/v2/species?sort=${sort}`),
 	speciesDetail: (id: number) => request<SpeciesDetail>(`/api/v2/species/${id}`),
 	birdsHeard: (period: BirdsPeriod) => request<BirdsHeard>(`/api/v2/birds/heard?period=${period}`),
-	// Checklists for eBird, of the birds confirmed in Review
-	ebirdPreview: (o: EbirdOptions) => request<EbirdPreview>(`/api/v2/export/ebird?${ebirdQuery(o)}`),
-	ebirdCsvUrl: (o: EbirdOptions) => `/api/v2/export/ebird.csv?${ebirdQuery(o)}`,
 	/** `rule`, `min_conf` (null: the station's own score) and `score_past` are for admins. */
 	setPrefs: (id: number, prefs: { favorite?: boolean; alerts?: AlertMode; rule?: BirdRule; min_conf?: number | null; score_past?: boolean }) =>
 		post<BirdPrefs & { changed: Partial<Resettled> }>(`/api/v2/species/${id}/prefs`, prefs),
@@ -2048,7 +2031,7 @@ export const api = {
 				if (xhr.status >= 200 && xhr.status < 300 && body) resolve(body as { staged: StagedBackup; message: string });
 				else reject(new ApiError(xhr.status, typeof body?.detail === 'string' ? body.detail : xhr.statusText || 'The station refused the file.', body));
 			};
-			xhr.onerror = () => reject(new Error('The file didn’t all arrive: the connection was cut off. Try again.'));
+			xhr.onerror = () => reject(new Error('The connection dropped before the whole file arrived. Try again.'));
 			xhr.send(file);
 		}),
 	checklist: () => request<Checklist>('/api/v2/setup/checklist'),
@@ -2177,7 +2160,7 @@ function sendFile<T>(path: string, file: File, onProgress: (sent: number) => voi
 			if (xhr.status >= 200 && xhr.status < 300) resolve(body as unknown as T);
 			else reject(new ApiError(xhr.status, typeof body?.detail === 'string' ? body.detail : xhr.statusText, body));
 		};
-		xhr.onerror = () => reject(new ApiError(0, 'The upload stopped: the station could not be reached.'));
+		xhr.onerror = () => reject(new ApiError(0, 'The upload stopped because the station couldn’t be reached.'));
 		xhr.send(file);
 	});
 }

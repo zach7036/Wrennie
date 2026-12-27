@@ -37,7 +37,7 @@
 	const FRONT_MS = 45_000; // how long a bird just heard keeps the front
 	const NOW_MS = 60_000; // a bird whose last call was this lately is "singing now"
 	const THEMES = [
-		{ mode: 'auto', label: 'As this device is set', icon: 'auto' },
+		{ mode: 'auto', label: 'Same as this device', icon: 'auto' },
 		{ mode: 'light', label: 'Light', icon: 'sun' },
 		{ mode: 'dark', label: 'Dark', icon: 'moon' }
 	] as const;
@@ -395,7 +395,7 @@
 		{:else if !hero}
 			<div class="nothing">
 				<h1>Listening</h1>
-				<p class="quiet">Nothing has been heard yet. The first bird appears here the moment it is.</p>
+				<p class="quiet">Nothing has been heard yet. The first bird will show up here as soon as it’s heard.</p>
 			</div>
 		{:else if scene === 'heard'}
 			<section class="heard" aria-label={sceneName.heard}>
@@ -529,7 +529,7 @@
 		</div>
 		<!-- The microphone's sound, here as on every page (it carries on from the page before). -->
 		{#if auth.canListen && listen.offered}
-			<button class="btn btn-line" type="button" onclick={() => listen.toggle()} title={listen.playing ? 'Stops the sound on this device. The station itself keeps listening and recording.' : 'Hear the microphone live'}>
+			<button class="btn btn-line" type="button" onclick={() => listen.toggle()} title={listen.playing ? 'Stops the sound on this device. The station keeps listening and recording.' : 'Hear the microphone live'}>
 				<Icon name={listen.playing ? 'stop' : 'headphones'} size={16} />{listen.playing ? 'Stop listening' : 'Listen live'}
 			</button>
 		{/if}
@@ -537,7 +537,7 @@
 		<a class="btn btn-ink" href="/">Leave the display</a>
 		</div>
 		<span class="awake">
-			{awake === 'no' ? 'If the screen goes dark by itself, turn off its sleep timer in the device’s settings.' : 'The screen is kept awake while this is showing.'}
+			{awake === 'no' ? 'If the screen turns off by itself, turn off its sleep timer in the device’s settings.' : 'The screen is kept awake while this is showing.'}
 		</span>
 	</div>
 </div>

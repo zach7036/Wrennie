@@ -106,7 +106,7 @@
 			const now = await api.speciesDetail(at);
 			if (at !== id) return; // gone on to another bird meanwhile
 			d = now;
-			say(r.clip.pinned ? 'Unpinned' : 'Pinned: it’s never tidied away');
+			say(r.clip.pinned ? 'Unpinned' : 'Pinned. It won’t be removed automatically.');
 		} catch {
 			say('That didn’t work. Try again.');
 		}
@@ -162,7 +162,7 @@
 			photoNote = r.same
 				? `That’s the only freely licensed photo of the ${common_name} Wrennie could find.`
 				: r.status === 'none'
-					? `No freely licensed photo of the ${common_name} turned up, so it is shown without one.`
+					? `Wrennie couldn’t find a freely licensed photo of the ${common_name}, so it’s shown without one.`
 					: null;
 			photoOpen = false;
 		} catch (e) {
@@ -301,7 +301,7 @@
 			const stands = d.stats.standing;
 			out.push(
 				stands === 'waits'
-					? { text: 'Waits for your yes', cls: 'chip-ember' }
+					? { text: 'Waits for your approval', cls: 'chip-ember' }
 					: stands === 'never'
 						? { text: 'Left out', cls: 'chip-quiet' }
 						: stands === 'aside' || stands === 'dropped'
@@ -563,10 +563,10 @@
 			{/each}
 			<!-- Its place is kept while the bird's patterns load, so nothing shifts when they arrive. -->
 			<div class="cell">
-				<dt>How sure, usually</dt>
+				<dt>Typical score</dt>
 				{#if details?.confidence.median != null}
 					<dd class="value word"><Meter conf={details.confidence.median} />{confidenceWord(details.confidence.median)}</dd>
-					<dd class="sub">its typical score is {fixed(details.confidence.median, 2)}</dd>
+					<dd class="sub">{fixed(details.confidence.median, 2)} out of 1</dd>
 				{:else if details || detailsError}
 					<dd class="value word">Not known yet</dd>
 					<dd class="sub">too few detections to say</dd>
@@ -626,7 +626,7 @@
 							<div class="axis">{#each [0, 6, 12, 18, 24] as h (h)}<span>{hourLabel(h)}</span>{/each}</div>
 						</div>
 						<p class="caption">
-							Detections by hour over the last 30 days; the shading is night.
+							Detections by hour over the last 30 days. The shaded hours are night.
 							{#if d.stats.median_first_song}
 								{@const [hh, mm] = d.stats.median_first_song.split(':').map(Number)}
 								{@const v = d.stats.first_song_vs_sunrise_min}
@@ -753,7 +753,7 @@
 				<div class="section-head">
 					<div>
 						<h2 class="section-title" id="week-title">Visits in the last seven days</h2>
-						<p>Newest first. A visit is a run of detections with no gap longer than {plural(visitGap, 'minute')}.</p>
+						<p>Newest first. Detections no more than {plural(visitGap, 'minute')} apart count as one visit.</p>
 					</div>
 				</div>
 				<div class="card pane week">
@@ -817,7 +817,7 @@
 
 {#snippet pin(r: BirdEvent)}
 	{#if auth.can('member') && r.clip}
-		<button class="pin" class:on={r.clip.pinned} type="button" aria-pressed={r.clip.pinned} onclick={() => togglePin(r)} title={r.clip.pinned ? 'Pinned: never tidied away. Unpin' : 'Pin: never tidy this away, and show it first'}>
+		<button class="pin" class:on={r.clip.pinned} type="button" aria-pressed={r.clip.pinned} onclick={() => togglePin(r)} title={r.clip.pinned ? 'Pinned recordings are never removed automatically. Press to unpin.' : 'Pin this recording to show it first and never remove it automatically.'}>
 			<Icon name="pin" size={14} />{r.clip.pinned ? 'Pinned' : 'Pin'}
 		</button>
 	{:else if r.clip?.pinned}
