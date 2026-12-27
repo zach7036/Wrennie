@@ -41,7 +41,7 @@ jobs:
       - name: A demo station
         working-directory: engine
         run: |
-          uv sync --locked --group dev
+          uv sync --locked --group dev --extra push
           uv run wrennie demo --data "$RUNNER_TEMP/demo" --days 120 --no-photos > /dev/null
           uv run wrennie serve --data "$RUNNER_TEMP/demo" --web ../web/build --port 8390 > "$RUNNER_TEMP/serve.log" 2>&1 &
           for _ in $(seq 60); do curl -fs http://127.0.0.1:8390/api/v2/health > /dev/null && break; sleep 1; done

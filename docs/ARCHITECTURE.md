@@ -1467,17 +1467,21 @@ comes: a photo of each bird, and the weather at its place. Each has its switch.)
   account that is turned off gets nothing more on its phones. What waited out the quiet hours is
   looked at once more before it goes: a bird answered "No" meanwhile isn't told of. A send
   interrupted by a restart is picked up again (rows are leased).
-- **A phone** gets its alerts through [ntfy](https://ntfy.sh), a free app that needs no account. The
-  app makes the station a channel with a long random name and shows it as a QR code (`qr.ts`), which
-  opens `phone.html` on Wrennie's website: that page gets the phone the ntfy app and adds the channel
-  to it. The name is in the part of the address a browser never sends, so the website isn't told
-  it. Whoever has the name can read the channel, and the page says so. The station posts to ntfy.sh, with the
-  bird's photo when that is asked for.
+- **A phone** gets its alerts from its own maker's push service, with no app to install (`push.py`). A
+  phone only lets a secure (https) page ask, and a station at home has none. So the app shows a QR
+  code (`qr.ts`, `phonelink.ts`) that opens `phone.html` on Wrennie's website, which asks the phone (on
+  an iPhone from an icon on the Home Screen, as Apple requires) and then opens the station's own
+  `/phone` page, over the network at home, with what the phone answered. Both are told what they need
+  in the part of the address after the #, which a browser never sends, so the website isn't told
+  either. Nobody need be signed in on the phone: the code is long and random, and good for one phone
+  and for an hour, or for as long as it is on a screen (`phones.py`). The code has the station's
+  address by name and by number, because not every phone finds a name ending in `.local`. The phone
+  is a place once a test gets through to it, and a press on an alert opens the station at its web
+  address, where it has one.
 - **Email** goes out from someone's own account (`smtplib`, always over TLS), with an app password.
-  `mail.ts` knows Gmail, Yahoo, AOL and iCloud: their servers, where an app password is made, and
-  what to press there. Outlook and Hotmail addresses can receive alerts but not send them, because
-  Microsoft no longer lets an app sign in with a password. Any other provider's server can be typed in.
-- **Channels** (`channels.py`): a phone and email, as above; webhooks, signed with HMAC-SHA256 over `<timestamp>.<body>`
+  The app offers Gmail alone (`mail.ts`), where that is the same few steps for everyone; the alerts can
+  go to any address. A place brought over from BirdNET-Pi, or added through the API, may use any server.
+- **Channels** (`channels.py`): email, as above; webhooks, signed with HMAC-SHA256 over `<timestamp>.<body>`
   (`X-Wrennie-Timestamp`, `X-Wrennie-Signature: sha256=…`, a key shown once); Apprise for chat apps
   and over a hundred other services (the `notify` extra); MQTT with a Home Assistant "last bird" sensor that sets itself
   up (the `mqtt` extra); BirdWeather, which gets each counted live bird with its recording as FLAC,
@@ -1729,7 +1733,7 @@ and says what came back, or what is wrong, in plain words, and keeps nothing.
   station to the browser's own push service, and a worker under the website's address shows them
   and opens the station when one is pressed.
 - **HTTPS.** Browsers allow installing and offline use only on https (or on the station itself), and
-  so for a phone to show Wrennie's own alerts, without ntfy. The simplest way, also for use away from home, is Tailscale: `sudo tailscale serve --bg
+  so for a phone's browser to turn alerts on in the app itself. The simplest way, also for use away from home, is Tailscale: `sudo tailscale serve --bg
   8390` gives the station an https address with a real certificate inside your tailnet. Built-in
   local HTTPS with a one-time trust step is a later option.
 

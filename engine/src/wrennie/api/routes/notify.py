@@ -10,19 +10,20 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from ... import fmt
+from ... import fmt, system
 from ...auth import AuthStore, client_address
 from ...config import SecretStore
 from ...models.base import NON_BIRD_CLASSES
 from ...notify import compose, delivery
 from ...notify.channels import ChannelError, apprise_addresses, apprise_unknown, is_apprise_yaml
-from ...notify.targets import GAP_MINUTES, MONITOR_MINUTES, TargetRejected, Targets
+from ...notify.phones import PHONES
+from ...notify.targets import GAP_MINUTES, MONITOR_MINUTES, Target, TargetRejected, Targets
 from ...store import Repository
 from ..context import App, Db, Me
 
 router = APIRouter(prefix="/api/v2/notify")
 
-Kind = Literal["phone", "email", "apprise", "mqtt", "webhook", "birdweather", "monitor"]
+Kind = Literal["email", "apprise", "mqtt", "webhook", "birdweather", "monitor"]  # (a phone has its own way)
 Level = Literal["reports", "unusual", "firsts", "everything"]
 
 
@@ -63,7 +64,7 @@ def targets(ctx: App, con: Db) -> dict:
         "items": [t.public() for t in Targets(con, SecretStore(ctx.data.root)).all()],
         # which kinds this station can send with (Apprise and MQTT are optional extras)
         "available": {
-            "phone": True,
+            "phone": push.available(),
             "email": True,
             "webhook": True,
             "apprise": _installed("apprise"),
@@ -194,18 +195,93 @@ def add_target(body: TargetIn, request: Request, ctx: App, con: Db, identity: Me
             store.remove(target_id)
             raise HTTPException(422, tried["message"])
         target = store.get(target_id)
-    AuthStore(con).audit(
-        "notify_target_added",
-        now_ms=ctx.clock(),
-        user_id=identity.user_id,
-        address=client_address(request.scope),
-        name=target.name,
-        kind=target.kind,
-    )
+    _added(target, request, ctx, con, identity.user_id)
     out = {"target": target.public()}
     if target.kind == "webhook":
         out["signing_key"] = target.secret.get("signing_key")  # shown once, for the receiving end
     return out
+
+
+def _added(target: Target, request: Request, ctx: App, con: Db, user_id: int | None) -> None:
+    AuthStore(con).audit(
+        "notify_target_added",
+        now_ms=ctx.clock(),
+        user_id=user_id,
+        address=client_address(request.scope),
+        name=target.name,
+        kind=target.kind,
+    )
+
+
+# -- a phone -----------------------------------------------------------------------------------------
+
+
+class PhoneIn(BaseModel):
+    name: str = Field(default="", max_length=40)
+    push: dict  # what its browser answered: {endpoint, p256dh, auth}
+
+
+@router.post("/phone")
+def start_phone(request: Request, ctx: App, identity: Me) -> dict:
+    """Begin setting up a phone: a code for it (see ``notify/phones.py``), the key it needs to say
+    yes, and where on the network at home it finds the station."""
+    from ...notify import push
+
+    if not push.available():
+        raise HTTPException(409, "Alerts to phones aren't installed on this station.")
+    return {
+        "code": ctx.phone_codes.new(identity.user_id),
+        "key": push.keys(SecretStore(ctx.data.root))["public"],
+        "home": system.home_url(request.scope.get("server")),
+    }
+
+
+@router.get("/phone/{code}")
+def phone_state(code: str, ctx: App) -> dict:
+    """How a phone's setting up goes, for the page that shows its code."""
+    phone = ctx.phone_codes.get(code, watched=True)
+    if phone is None:
+        return {"state": "gone", "message": None, "target_id": None}
+    return {"state": phone.state, "message": phone.message, "target_id": phone.target_id}
+
+
+@router.post("/phone/{code}")
+def finish_phone(code: str, body: PhoneIn, request: Request, ctx: App, con: Db) -> dict:
+    """The phone's answer, from the phone itself, where nobody need be signed in: the code says it
+    may. It becomes a place alerts go once a test gets through to it."""
+    phone = ctx.phone_codes.get(code)
+    endpoint = str(body.push.get("endpoint"))
+    if phone is None or (phone.state == "done" and phone.endpoint != endpoint):
+        raise HTTPException(404, "This code can’t be used any more. Get a new one in Wrennie.")
+    if phone.state == "trying":
+        raise HTTPException(409, "Your station is already sending this phone a test.")
+    phone.state, phone.message = "trying", None
+    store = Targets(con, SecretStore(ctx.data.root))
+    # A phone that is set up again is still one phone: it is tried, and gets each alert once.
+    target = store.phone_at(endpoint)
+    new = target is None
+    try:
+        if new:
+            taken, name = {t.name for t in store.all()}, f"My {body.name if body.name in PHONES else 'phone'}"
+            names = (name if n == 1 else f"{name} {n}" for n in range(1, len(taken) + 2))
+            free = next(n for n in names if n not in taken)
+            target = store.get(store.add("phone", free, now_ms=ctx.clock(), secret={"push": body.push}))
+        tried = _try(target, ctx, con)
+        if not tried["ok"]:
+            raise TargetRejected(tried["message"])
+    except Exception as exc:
+        if new and target is not None:
+            store.remove(target.id)
+        known = isinstance(exc, TargetRejected)
+        phone.state = "failed"
+        phone.message = str(exc) if known else "Something went wrong on the station. Its log says what."
+        if known:
+            raise HTTPException(422, phone.message) from exc
+        raise
+    phone.state, phone.endpoint, phone.target_id = "done", endpoint, target.id
+    if new:
+        _added(target, request, ctx, con, phone.user_id)
+    return {"station": ctx.settings.station_name}
 
 
 @router.patch("/targets/{target_id}")

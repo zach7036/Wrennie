@@ -42,7 +42,8 @@
 	const gap = $derived(choices.gap_minutes ?? usualGap);
 	const gaps = $derived(GAPS.includes(gap) ? GAPS : [...GAPS, gap].sort((a, b) => a - b));
 	const ownWords = $derived(!!(choices.title || choices.body || choices.many_title || choices.many_line));
-	const takesPhoto = $derived(!!place && ['phone', 'email', 'push', 'apprise'].includes(place.kind));
+	// (A phone's own alert service carries words; email and most others take a picture too.)
+	const takesPhoto = $derived(!!place && ['email', 'push', 'apprise'].includes(place.kind));
 	// The summary and the report go to places that take a longer message; a pop-up is a line or two.
 	const takesReports = $derived(!!place && place.kind !== 'push');
 

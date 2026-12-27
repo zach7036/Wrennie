@@ -11,11 +11,11 @@
 	onMount(() => void popups.check());
 
 	const SAYS: Partial<Record<PopupMode, string>> = {
-		busy: 'Answer in the window that opened.',
+		busy: window.isSecureContext ? 'Your browser asks if that’s OK.' : 'Answer in the window that opened.',
 		insecure:
 			word === 'computer'
 				? 'This needs a secure (https) address, or your station’s address at home.'
-				: `A ${word} only shows them from a secure (https) address. With the free ntfy app it needs none: see Settings → Notifications.`,
+				: `A ${word} only shows them from a secure (https) address. Settings → Notifications has a way that works without one.`,
 		unsupported: 'This browser can’t show them. On an iPhone, add Wrennie to the Home Screen first, then open it from there.',
 		unavailable: 'The station can’t send these yet: it needs Wrennie’s “push” extra (the installer includes it).',
 		denied: 'This browser blocks them. Allow notifications for this page in its settings, then come back.'

@@ -82,6 +82,9 @@ RULES: list[tuple[frozenset[str], re.Pattern[str], str]] = [
         ("POST", r"/api/v2/import/birdnetpi/(backup|beside|keep|moved|settings(/apply)?)", "admin"),
         ("GET POST", r"/api/v2/switch", "admin"),
         ("GET POST", r"/api/v2/notify/targets", "admin"),
+        ("POST", r"/api/v2/notify/phone", "admin"),
+        ("GET", r"/api/v2/notify/phone/[a-z0-9]+", "admin"),
+        ("POST", r"/api/v2/notify/phone/[a-z0-9]+", "public"),  # the code in it is what lets a phone in
         ("PATCH DELETE", r"/api/v2/notify/targets/[0-9]+", "admin"),
         ("POST", r"/api/v2/notify/targets/[0-9]+/test", "admin"),
         ("GET", r"/api/v2/notify/recent", "admin"),

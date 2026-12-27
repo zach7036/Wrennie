@@ -1,6 +1,6 @@
-"""Getting a message to a target: a phone with the ntfy app, email from someone's own account, a
-signed webhook, Apprise (chat apps and many others), MQTT for Home Assistant, and uploads to
-BirdWeather. Each raises ChannelError in plain words when it can't."""
+"""Getting a message to a target: email from someone's own account, a signed webhook, Apprise (chat
+apps and many others), MQTT for Home Assistant, and uploads to BirdWeather (push.py has phones and
+browsers). Each raises ChannelError in plain words when it can't."""
 
 from __future__ import annotations
 
@@ -24,8 +24,6 @@ from .. import USER_AGENT
 from ..config import redact
 
 BIRDWEATHER = "https://app.birdweather.com/api/v1/stations"
-NTFY = "https://ntfy.sh"
-NTFY_TITLE_MAX, NTFY_BODY_MAX = 800, 3900  # bytes: it takes 1,024 and 4,096, and makes a file of more
 # Who an email account is with, as its own people say it.
 MAIL_NAMES = {
     "smtp.gmail.com": "Gmail",
@@ -123,44 +121,6 @@ def ping(target, *, opener: Opener = urllib.request.urlopen) -> None:
         raise
     except Exception as exc:
         raise ChannelError(_plain(exc, "The monitor")) from exc
-
-
-def _cut(text: str, limit: int) -> str:
-    """``text`` in at most ``limit`` bytes, ending in an ellipsis where it was cut."""
-    raw = text.encode()
-    return text if len(raw) <= limit else raw[: limit - 3].decode(errors="ignore").rstrip() + "…"
-
-
-def phone(
-    target, message: dict, *, picture: Path | None = None, opener: Opener = urllib.request.urlopen
-) -> None:
-    """To a phone, through the free ntfy app: whoever has added the station's channel there gets it.
-    Tapping it opens the bird, once the station knows its web address."""
-    topic = target.secret["topic"]
-    told = {"title": _cut(message["title"], NTFY_TITLE_MAX), "message": _cut(message["body"], NTFY_BODY_MAX)}
-    if message.get("url"):
-        told["click"] = message["url"]
-
-    def send(address: str, data: bytes, method: str) -> None:
-        headers = {"User-Agent": USER_AGENT, "Content-Type": "application/octet-stream"}
-        request = urllib.request.Request(address, data=data, method=method, headers=headers)
-        with opener(request, timeout=20) as response:
-            response.read()
-
-    try:
-        if picture is not None:
-            words = urllib.parse.urlencode({**told, "filename": f"bird{picture.suffix}"})
-            try:
-                return send(f"{NTFY}/{topic}?{words}", picture.read_bytes(), "PUT")
-            except (urllib.error.HTTPError, OSError):
-                pass  # (it takes only so many pictures a day: the words matter more)
-        send(NTFY, json.dumps({"topic": topic, **told}).encode(), "POST")
-    except urllib.error.HTTPError as exc:
-        if exc.code == 429:
-            raise ChannelError("ntfy.sh has taken all the alerts it will from here for now.") from exc
-        raise ChannelError(_plain(exc, "ntfy.sh")) from exc
-    except Exception as exc:
-        raise ChannelError(_plain(exc, "ntfy.sh")) from exc
 
 
 def _mailer(host: str, port: int):

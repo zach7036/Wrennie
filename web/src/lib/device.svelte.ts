@@ -46,6 +46,27 @@ export function placeName(t: NotifyTarget, devices: number, popups: Popups): str
 	return `This ${deviceWord()}${others < 1 ? '' : others === 1 ? ' and another device' : ` and ${others} others`}`;
 }
 
+/**
+ * Whether the browser says yes to alerts from this page. Most put a question on the screen. Edge
+ * doesn't for an address it isn't familiar with: it puts a crossed-out bell in the address bar, and
+ * takes that away too when it is asked again. So Edge is asked once, `atTheBell` says where to press,
+ * and the answer is waited for however it is given.
+ */
+let asked = false;
+async function allowed(atTheBell: () => void): Promise<'granted' | 'denied' | 'default'> {
+	const edge = /\bEdg\//.test(navigator.userAgent);
+	let answer: NotificationPermission | null = null;
+	if (Notification.permission === 'default' && !(edge && asked)) void Notification.requestPermission().then((a) => (answer = a));
+	asked = true;
+	for (let waited = 0; Notification.permission === 'default'; waited += 200) {
+		if (edge) {
+			if (waited === 400) atTheBell();
+		} else if (answer === 'default') return 'default';
+		await new Promise((later) => setTimeout(later, 200));
+	}
+	return Notification.permission;
+}
+
 function bytes(base64url: string): Uint8Array {
 	const padded = (base64url + '='.repeat((4 - (base64url.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/');
 	return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
@@ -71,7 +92,7 @@ const kept = {
 
 export class Popups {
 	mode = $state<PopupMode>('checking');
-	/** What came of the last press, in plain words, when there is something to say. */
+	/** What came of the last press, or what to press next, in plain words, when there is something to say. */
 	note = $state<string | null>(null);
 	#key: string | null = null;
 
@@ -131,10 +152,13 @@ export class Popups {
 	}
 
 	async #here(key: string): Promise<boolean> {
-		if ((await Notification.requestPermission()) !== 'granted') {
-			this.mode = 'denied';
-			return false;
-		}
+		const answer = await allowed(
+			() => (this.note = 'Press the crossed-out bell at the start of Edge’s address bar, then press Allow. No bell there? Reload this page and try again.')
+		);
+		this.note = null;
+		if (answer === 'default') this.note = 'Your browser needs an answer first. Press it again, and choose Allow.';
+		if (answer === 'denied') this.mode = 'denied';
+		if (answer !== 'granted') return false;
 		const manager = (await navigator.serviceWorker.ready).pushManager;
 		await this.#save((await manager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key) as BufferSource })).toJSON());
 		return true;

@@ -505,65 +505,6 @@ def test_webhook_signs_what_it_sends(station):
         channels.webhook(target, compose.test_message("Oak Hill"), station="Oak Hill", opener=down)
 
 
-TOPIC = "wrennie-0123456789abcdef"
-
-
-def test_a_phone_through_ntfy(station, tmp_path):
-    s = station
-    t = s.targets()
-    with pytest.raises(TargetRejected, match="Start again"):
-        t.add("phone", "My phone", now_ms=NOW, secret={"topic": "../../admin"})
-    mine = t.get(t.add("phone", "My phone", now_ms=NOW, secret={"topic": TOPIC}))
-    assert TOPIC not in json.dumps(mine.public()) and mine.public()["topic_set"] is True
-    sent = []
-
-    def opener(request, timeout):
-        sent.append(request)
-        return FakeResponse(b"{}")
-
-    message = {
-        "title": "Blue Jay is new here",
-        "body": "Héard. " * 900,
-        "url": "http://oak.local/detections/4",
-    }
-    channels.phone(mine, message, opener=opener)
-    told = json.loads(sent[0].data)
-    assert sent[0].full_url == "https://ntfy.sh" and sent[0].get_method() == "POST"
-    assert (told["topic"], told["title"], told["click"]) == (TOPIC, message["title"], message["url"])
-    # Longer than ntfy takes: cut, and never in the middle of a letter.
-    assert len(told["message"].encode()) <= 4096 and told["message"].endswith("…")
-    channels.phone(mine, compose.test_message("Oak Hill"), opener=opener)
-    assert "click" not in json.loads(sent[1].data)  # (no web address: nothing for a tap to open)
-
-    # With the bird's photo: the picture is what is sent, the words beside it.
-    picture = tmp_path / "large.webp"
-    picture.write_bytes(b"webp")
-    channels.phone(mine, compose.test_message("Oak Hill"), picture=picture, opener=opener)
-    address, _, words = sent[2].full_url.partition("?")
-    assert address == f"https://ntfy.sh/{TOPIC}" and sent[2].data == b"webp" and sent[2].get_method() == "PUT"
-    assert dict(urllib.parse.parse_qsl(words)) == {
-        "title": "Hello from Oak Hill",
-        "message": compose.test_message("Oak Hill")["body"],
-        "filename": "bird.webp",
-    }
-
-    # No more pictures today: the words go without it.
-    def words_only(request, timeout):
-        if request.get_method() == "PUT":
-            raise urllib.error.HTTPError(request.full_url, 413, "too much", {}, None)
-        return opener(request, timeout)
-
-    channels.phone(mine, compose.test_message("Oak Hill"), picture=picture, opener=words_only)
-    assert len(sent) == 4 and json.loads(sent[3].data)["title"] == "Hello from Oak Hill"
-
-    def busy(request, timeout):
-        raise urllib.error.HTTPError(request.full_url, 429, "slow down", {}, None)
-
-    with pytest.raises(ChannelError, match="all the alerts it will") as trouble:
-        channels.phone(mine, compose.test_message("Oak Hill"), opener=busy)
-    assert TOPIC not in str(trouble.value)
-
-
 class Post:
     """A mail server that takes everything, or answers as it was told to."""
 
@@ -682,7 +623,8 @@ def test_a_place_is_kept_only_once_its_test_has_gone(station):
 def test_alerts_and_the_days_summary_reach_a_phone_and_an_inbox(station):
     s = station
     t = s.targets()
-    t.add("phone", "My phone", now_ms=NOW, daily_summary=True, secret={"topic": TOPIC})
+    phone = {"endpoint": "https://web.push.apple.com/abc", "p256dh": "k" * 87, "auth": "a" * 22}
+    t.add("phone", "My iPhone", now_ms=NOW, daily_summary=True, secret={"push": phone})
     t.add("email", "Email", now_ms=NOW, daily_summary=True, config=GMAIL, secret={"password": "x"})
     delivery.follow(s.con, t.all(), NOW, TZ, Location())
     s.heard("Cyanocitta cristata", "Blue Jay", NOW)
@@ -690,11 +632,10 @@ def test_alerts_and_the_days_summary_reach_a_phone_and_an_inbox(station):
     assert delivery.summaries(s.con, t.all(), NOW, TZ, "Oak Hill") == 2
     pushed, post = [], Post()
 
-    def opener(request, timeout):
-        pushed.append(json.loads(request.data)["title"])
-        return FakeResponse(b"{}")
+    def webpush(subscription_info, data, **_):
+        pushed.append(json.loads(data)["title"])
 
-    send = delivery.sender(s.data, "Oak Hill", TZ, opener=opener, mailer=post)
+    send = delivery.sender(s.data, "Oak Hill", TZ, webpush=webpush, mailer=post)
     assert delivery.deliver(s.con, t.all(), NOW, TZ, send)["sent"] == 4
     assert len(pushed) == 2 and any("Blue Jay" in title for title in pushed)
     assert post.mail is not None and post.closed
@@ -912,8 +853,10 @@ def test_ebird_checklists_hold_only_birds_a_person_confirmed(station):
 # -- Web Push ------------------------------------------------------------------------------------
 
 
-def test_push_to_browsers(station):
+def test_push_to_browsers(station, monkeypatch):
     from wrennie.notify import push
+
+    monkeypatch.setattr(push, "NEW_WAITS_S", (0,))
 
     s = station
     push.subscribe(s.con, None, "https://push.example/a", "p256dh-a", "auth-a", NOW)
@@ -928,7 +871,7 @@ def test_push_to_browsers(station):
 
     sent = []
 
-    def webpush(subscription_info, data, vapid_private_key, vapid_claims, ttl, timeout):
+    def webpush(subscription_info, data, vapid_private_key, vapid_claims, ttl, timeout, headers):
         assert timeout == push.TIMEOUT_S  # one push service that never answers can't hold up the rest
         if subscription_info["endpoint"].endswith("gone"):
             raise Gone("unsubscribed")
@@ -949,6 +892,224 @@ def test_push_to_browsers(station):
     assert push.keys(SecretStore(s.data.root)) == keys  # made once, kept
 
 
+class PushService:
+    """A push service on this computer, and a browser with an address there. What reaches it is
+    unlocked with that browser's own keys and checked against the station's public key, as the real
+    ones do: with a stand-in for the sender, nobody noticed that it couldn't read the station's key."""
+
+    def __init__(self, *status: int) -> None:
+        import http.server
+        import threading
+
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        self.private, self.auth, self.got = ec.generate_private_key(ec.SECP256R1()), b"0123456789abcdef", []
+        point = self.private.public_key().public_bytes(
+            serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
+        )
+        self.keys = {"p256dh": self._text(point), "auth": self._text(self.auth)}
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                headers = {k.lower(): v for k, v in self.headers.items()}
+                outer.got.append((headers, self.rfile.read(int(self.headers["Content-Length"]))))
+                answers = status or (201,)  # one after the other, and then the last
+                self.send_response(answers[min(len(outer.got), len(answers)) - 1])
+                self.end_headers()
+
+            def log_message(self, *_):
+                pass
+
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        self.endpoint = f"http://127.0.0.1:{self.server.server_port}/send/abc"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    @staticmethod
+    def _text(raw: bytes) -> str:
+        import base64
+
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+    def read(self, public_key: str) -> dict:
+        """The last alert, unlocked; its signature has to be the station's."""
+        import http_ece
+        import py_vapid
+
+        headers, body = self.got[-1]
+        assert headers["authorization"].startswith("vapid t=")
+        token, key = (part.split("=", 1)[1] for part in headers["authorization"][6:].split(","))
+        assert key == public_key  # the one the browser was given when it was asked
+        assert py_vapid.Vapid01.verify(key, f"vapid {token}")
+        return json.loads(http_ece.decrypt(body, private_key=self.private, auth_secret=self.auth))
+
+
+@pytest.fixture
+def push_service(monkeypatch):
+    pytest.importorskip("pywebpush")
+    monkeypatch.setattr("wrennie.notify.push.NEW_WAITS_S", (0, 0))
+    made = []
+
+    def make(*status: int) -> PushService:
+        made.append(PushService(*status))
+        return made[-1]
+
+    yield make
+    for service in made:
+        service.server.shutdown()
+        service.server.server_close()
+
+
+def test_an_alert_really_reaches_a_browser(station, push_service):
+    from wrennie.notify import push
+
+    s, service = station, push_service()
+    secrets = SecretStore(s.data.root)
+    push.subscribe(s.con, None, service.endpoint, service.keys["p256dh"], service.keys["auth"], NOW)
+    assert push.send(s.con, secrets, compose.test_message("Oak Hill"), now_ms=NOW) == 1
+    assert service.read(push.keys(secrets)["public"])["title"] == "Hello from Oak Hill"
+    assert service.got[0][0]["urgency"] == "high" and int(service.got[0][0]["ttl"]) == push.KEPT_S
+
+    # A service that says no, and one that isn't there: said in plain words, with no address in them.
+    s.con.execute("DELETE FROM push_subscriptions")
+    refusing = push_service(403)
+    push.subscribe(s.con, None, refusing.endpoint, service.keys["p256dh"], service.keys["auth"], NOW)
+    with pytest.raises(ChannelError) as told:
+        push.send(s.con, secrets, compose.test_message("Oak Hill"), now_ms=NOW)
+    assert str(told.value) == "The browser's alert service didn't take the alert (403)."
+    refusing.server.shutdown()
+    refusing.server.server_close()
+    with pytest.raises(ChannelError, match="^The browser's alert service couldn't be reached. Check"):
+        push.send(s.con, secrets, compose.test_message("Oak Hill"), now_ms=NOW)
+    assert push._why(ValueError("x"), "https://web.push.apple.com/abc") == (
+        "The station couldn't prepare the alert. Its log says why."
+    )
+    assert push._why(OSError("x"), "https://web.push.apple.com/abc").startswith("Apple's alert service")
+    assert push._why(OSError("x"), "https://fcm.googleapis.com/abc").startswith("Google's alert service")
+
+
+def test_a_browser_its_service_doesnt_know_yet_is_not_forgotten(station, push_service):
+    from wrennie.notify import push
+
+    s, service = station, push_service(410, 404, 201, 410)
+    told = (service.endpoint, service.keys["p256dh"], service.keys["auth"])
+    secrets, message = SecretStore(s.data.root), compose.test_message("Oak Hill")
+    push.subscribe(s.con, None, *told, NOW)
+    assert push.send(s.con, secrets, message, now_ms=NOW + 1000) == 1 and len(service.got) == 3
+    # A phone the same; and one that has been a place for a while is believed at once.
+    slow = push_service(410, 201)
+    phone = {"endpoint": slow.endpoint, **service.keys}
+    push.to_phone(secrets, phone, message, new=True)
+    assert len(slow.got) == 2
+    with pytest.raises(push.NoOne):
+        push.send(s.con, secrets, message, now_ms=NOW + push.NEW_MS)
+    assert len(service.got) == 4 and push.devices(s.con) == 0
+
+
+def test_a_phone_that_said_yes_is_a_place_of_its_own(station, push_service, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from wrennie.notify import push
+    from wrennie.notify import targets as places
+
+    s, service = station, push_service()
+    t = s.targets()
+    real = {"endpoint": "https://web.push.apple.com/QGuQyavXutnMH", **service.keys}
+    for wrong in (
+        None,
+        {"endpoint": real["endpoint"]},
+        "https://web.push.apple.com/x",
+        {**real, "endpoint": "http://web.push.apple.com/x"},
+        {**real, "auth": "a b"},
+        {**real, "more": "x"},
+    ):
+        with pytest.raises(TargetRejected, match="Start again"):
+            t.add("phone", "My iPhone", now_ms=NOW, secret={"push": wrong})
+
+    # (The stand-in for the push service is at a plain address on this computer.)
+    monkeypatch.setitem(places._PUSH, "endpoint", r"https?://\S+")
+    monkeypatch.setattr("wrennie.system.home_url", lambda served: "http://192.168.1.20:8390")
+    app = create_app(s.data, clock=lambda: NOW)
+    admin, phone = signed_in(app, s.data), TestClient(app)  # nobody is signed in on the phone
+    assert admin.get("/api/v2/notify/targets").json()["available"]["phone"] is True
+    assert phone.post("/api/v2/notify/phone").status_code == 401
+    public = push.keys(SecretStore(s.data.root))["public"]
+
+    def begin() -> str:
+        begun = admin.post("/api/v2/notify/phone").json()
+        assert (begun["key"], begun["home"]) == (public, "http://192.168.1.20:8390")
+        return f"/api/v2/notify/phone/{begun['code']}"
+
+    here = begin()
+    waiting = {"state": "waiting", "message": None, "target_id": None}
+    assert admin.get(here).json() == waiting and phone.get(here).status_code == 401
+    answer = {"name": "iPhone", "push": {**real, "endpoint": service.endpoint}}
+    assert phone.post(here[:-1] + "0", json=answer).status_code == 404  # another code
+    assert phone.post(here, json={"push": {"endpoint": "x"}}).status_code == 422
+    assert admin.get(here).json()["state"] == "failed" and t.all() == []
+
+    # It may try again. The test it gets says it worked, on both screens.
+    assert phone.post(here, json=answer).json() == {"station": "Oak Hill"}
+    assert service.read(public)["title"] == "Hello from Oak Hill"
+    (made,) = admin.get("/api/v2/notify/targets").json()["items"]
+    assert (made["name"], made["push_set"], made["level"]) == ("My iPhone", True, "unusual")
+    assert service.keys["auth"] not in json.dumps(made) and "secret" not in made
+    assert admin.get(here).json() == {"state": "done", "message": None, "target_id": made["id"]}
+
+    # The code is good for that phone alone. Set up again with another, it is still one phone.
+    other = push_service()
+    second = {"name": "iPhone", "push": {**real, "endpoint": other.endpoint}}
+    assert phone.post(here, json=second).status_code == 404
+    assert phone.post(begin(), json=answer).status_code == 200
+    assert len(service.got) == 2 and len(t.all()) == 1
+    assert phone.post(begin(), json=second | {"name": "<b>"}).status_code == 200
+    assert phone.post(
+        begin(), json=second | {"push": {**real, "endpoint": push_service().endpoint}}
+    ).is_success
+    assert [p.name for p in t.all()] == ["My iPhone", "My phone", "My iPhone 2"]
+    for more in t.all()[1:]:
+        t.remove(more.id)
+
+    # A bird that is news goes to it, with where a press on the alert leads.
+    delivery.follow(s.con, t.all(), NOW, TZ, Location())
+    s.heard("Setophaga petechia", "Yellow Warbler", NOW + 1000)
+    delivery.follow(s.con, t.all(), NOW + 2000, TZ, Location())
+    sent = delivery.deliver(s.con, t.all(), NOW + 2000, TZ, delivery.sender(s.data, "Oak Hill", TZ))
+    told = service.read(public)
+    assert sent["sent"] == 1 and "Yellow Warbler" in told["title"] and told["path"].startswith("/")
+    assert "url" not in told  # (the station has no address for away from home)
+    message = {**compose.test_message("Oak Hill"), "url": "https://oak.example/detections/4"}
+    push.to_phone(SecretStore(s.data.root), {**real, "endpoint": service.endpoint}, message)
+    assert service.read(public)["url"] == "https://oak.example/detections/4"
+
+    # One whose alerts were turned off in the phone says what to do, and isn't kept when it is new.
+    gone = push_service(410)
+    here = begin()
+    refused = phone.post(here, json={"name": "iPhone", "push": {**real, "endpoint": gone.endpoint}})
+    assert refused.status_code == 422 and "set it up again" in refused.json()["detail"]
+    assert admin.get(here).json()["message"] == refused.json()["detail"] and len(t.all()) == 1
+    # And one that a trial version set up through another app.
+    with pytest.raises(ChannelError, match="Remove this one, then set it up again"):
+        push.to_phone(SecretStore(s.data.root), None, compose.test_message("Oak Hill"))
+
+
+def test_a_phones_code_is_good_for_an_hour_or_while_it_is_on_a_screen():
+    from wrennie.notify.phones import KEPT_S, MOST, Codes
+
+    now = [0.0]
+    codes = Codes(lambda: now[0])
+    left, watched = codes.new(1), codes.new(1)
+    assert len(left) == 16 and left != watched and codes.get("a" * 16) is None
+    now[0] = KEPT_S - 1
+    assert codes.get(left) and codes.get(watched, watched=True)
+    now[0] = KEPT_S + 1
+    assert codes.get(left) is None and codes.get(watched).user_id == 1
+    for _ in range(MOST):
+        codes.new(2)
+    assert codes.get(watched) is None  # (only so many are out at a time)
+
+
 def test_a_disabled_accounts_phone_gets_nothing(station):
     from wrennie.notify import push
 
@@ -956,7 +1117,8 @@ def test_a_disabled_accounts_phone_gets_nothing(station):
     s = station
     for user_id, name in ((1, "owner"), (2, "guest")):
         s.con.execute(
-            "INSERT INTO users (id, name, role, password_hash, created_utc_ms) VALUES (?, ?, 'member', 'x', ?)",
+            "INSERT INTO users (id, name, display_name, role, password_hash, created_utc_ms, password_changed_utc_ms) "
+            "VALUES (?1, ?2, ?2, 'member', 'x', ?3, ?3)",
             (user_id, name, NOW),
         )
         push.subscribe(s.con, user_id, f"https://push.example/{name}", "k", "a", NOW)

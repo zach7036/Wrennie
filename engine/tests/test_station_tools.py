@@ -117,6 +117,23 @@ def test_what_the_computer_says_of_itself(tmp_path):
         and "Database format 12" in text
     )
 
+    # Where a phone at home finds the station: at the address the app was just asked at, or else the first
+    # on a network at home (never a VPN's, or one that only this computer has).
+    for served, found in (
+        (("192.168.1.7", 8390), "http://192.168.1.7:8390"),
+        (("::ffff:10.0.0.5", 80), "http://10.0.0.5"),
+        (("127.0.0.1", 8390), "http://192.168.1.42:8390"),
+        (("fe80::1", 8390), "http://192.168.1.42:8390"),
+        (("100.101.102.103", 80), "http://192.168.1.42"),
+        (("testserver", 80), "http://192.168.1.42"),
+        (None, "http://192.168.1.42"),
+    ):
+        assert system.home_url(served, _tools()) == found
+    nowhere = subprocess.CompletedProcess(
+        (), 0, '[{"ifname": "docker0", "addr_info": [{"local": "172.17.0.1"}]}]'
+    )
+    assert system.home_url(("127.0.0.1", 8390), lambda *_, **__: nowhere) is None
+
     # Not synced by the network: the tool says so. A power supply that only sagged earlier.
     (tmp_path / "run/systemd/timesync/synchronized").unlink()
     assert system.clock_synced(tmp_path, _tools("no")) is False

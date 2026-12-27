@@ -128,7 +128,7 @@ const SETTINGS: Place[] = [
 	{ title: 'Photos of your birds', where: 'Settings → Recordings & photos', href: `${S}/recordings#photos-title`, level: 'admin', words: 'images pictures wikipedia wikimedia' },
 	// Notifications
 	{ title: 'Where alerts go', where: 'Settings → Notifications', href: `${S}/notifications#where-title`, level: 'admin', words: 'notifications alerts apprise webhook mqtt home assistant birdweather push telegram discord send a test add somewhere' },
-	{ title: 'Alerts on your phone', where: 'Settings → Notifications', href: `${S}/notifications#where-title`, level: 'admin', words: 'ntfy app iphone android text message sms qr code notifications push' },
+	{ title: 'Alerts on your phone', where: 'Settings → Notifications', href: `${S}/notifications#where-title`, level: 'admin', words: 'app iphone ipad android text message sms qr code notifications push' },
 	{ title: 'Alerts by email', where: 'Settings → Notifications', href: `${S}/notifications#where-title`, level: 'admin', words: 'gmail yahoo icloud outlook mail inbox smtp app password notifications' },
 	{ title: 'Pop-ups on this computer', where: 'Settings → Notifications', href: `${S}/notifications#where-title`, level: 'admin', words: 'desktop browser notifications push windows mac popup' },
 	{ title: 'Quiet hours', where: 'Settings → Notifications → How often', href: `${S}/notifications#how-often`, level: 'admin', words: 'night silent sleep do not disturb alerts wait hold until morning' },

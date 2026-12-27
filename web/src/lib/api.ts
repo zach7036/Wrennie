@@ -1101,9 +1101,25 @@ export interface NotifyTargetIn {
 	quiet_from: string | null;
 	quiet_to: string | null;
 	config: Record<string, unknown>;
-	secret: Record<string, string>;
+	secret: Record<string, unknown>;
 	/** Send it a test at once, and keep it only if that goes (what went wrong is the error otherwise). */
 	test?: boolean;
+}
+/** What a phone needs to turn alerts on: a code of its own, the station's public key, and where at home it finds the station. */
+export interface PhoneCode {
+	code: string;
+	key: string;
+	home: string | null;
+}
+export interface PhoneState {
+	state: 'waiting' | 'trying' | 'failed' | 'done' | 'gone';
+	message: string | null;
+	target_id: number | null;
+}
+/** What the phone answered: which one it is, its address at its own alert service, and two keys to lock alerts with. */
+export interface PhoneAnswer {
+	name: string;
+	push: { endpoint: string; p256dh: string; auth: string };
 }
 export interface SentAlert {
 	id: number;
@@ -2055,6 +2071,10 @@ export const api = {
 	/** Read the station's own sensors once and say what they say (token null: the one stored). */
 	testSensors: (body: { url: string; temperature: string; weather: string; token: string | null }) =>
 		post<{ ok: boolean; message: string }>('/api/v2/settings/home-assistant/test', body),
+	startPhone: () => post<PhoneCode>('/api/v2/notify/phone', {}),
+	phoneState: (code: string) => request<PhoneState>(`/api/v2/notify/phone/${code}`),
+	/** From the phone itself, where nobody need be signed in. */
+	finishPhone: (code: string, answer: PhoneAnswer) => post<{ station: string }>(`/api/v2/notify/phone/${code}`, answer),
 	addNotifyTarget: (body: NotifyTargetIn) => post<{ target: NotifyTarget; signing_key?: string }>('/api/v2/notify/targets', body),
 	changeNotifyTarget: (id: number, body: Partial<Omit<NotifyTargetIn, 'kind'>> & { enabled?: boolean }) =>
 		patch<{ target: NotifyTarget }>(`/api/v2/notify/targets/${id}`, body),

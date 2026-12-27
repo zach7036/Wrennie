@@ -10,6 +10,7 @@ number but needs a group the station's user isn't in).
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import platform
@@ -201,6 +202,27 @@ def addresses(run: Run | None = None) -> list[dict]:
     finally:
         probe.close()
     return [] if address.startswith("127.") else [{"interface": "", "address": address}]
+
+
+HOME = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+_NOT_HOME = ("docker", "br-", "veth", "virbr", "tailscale", "tun", "wg", "zt")
+
+
+def home_url(served: tuple[str, int | None] | None, run: Run | None = None) -> str | None:
+    """The station's address on the network at home by number, like http://192.168.1.20:8390, which
+    any phone there finds (not every one finds a name ending in .local). ``served`` is the address
+    and port a request came in on: that address, if it is one, or else the first this computer has."""
+    host, port = served or (None, None)
+    others = (a["address"] for a in addresses(run) if not a["interface"].startswith(_NOT_HOME))
+    for address in filter(None, [host, *others]):
+        try:
+            ip = ipaddress.ip_address(address)
+        except ValueError:
+            continue
+        ip = getattr(ip, "ipv4_mapped", None) or ip
+        if ip.version == 4 and any(ip in network for network in HOME):
+            return f"http://{ip}" + (f":{port}" if port and port != 80 else "")
+    return None
 
 
 def info(root: Path | str = "/", run: Run | None = None) -> dict:

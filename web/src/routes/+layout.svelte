@@ -38,9 +38,9 @@
 	let trying = $state(false);
 
 	// Pages anyone may open: signing in (and what to do about a forgotten password), setting up a
-	// new station, and share links.
+	// new station, share links, and the last step of alerts on a phone.
 	const open = $derived(
-		page.url.pathname === '/login' || page.url.pathname.startsWith('/login/') || page.url.pathname === '/setup' || page.url.pathname.startsWith('/share/')
+		page.url.pathname === '/login' || page.url.pathname.startsWith('/login/') || page.url.pathname === '/setup' || page.url.pathname === '/phone' || page.url.pathname.startsWith('/share/')
 	);
 	const inside = $derived(auth.signedIn && !auth.expired);
 	// The setup wizard, after the station is claimed: its own focused pages, for admins.

@@ -4,12 +4,13 @@
 	 * else), each with its own short steps and a test; after that the places there are, each with a
 	 * test, a switch and a way to remove it. One thing at a time is on the card, so it always fits.
 	 */
-	import { tick, type Snippet } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import Icon, { type IconName } from './Icon.svelte';
-	import { api, type AlertChoices, type NotifyKind, type NotifyListing, type NotifyTarget, type NotifyTargetIn } from '$lib/api';
-	import { deviceWord, placeName, SITE, type Popups } from '$lib/device.svelte';
+	import { api, type AlertChoices, type NotifyKind, type NotifyListing, type NotifyTarget, type NotifyTargetIn, type PhoneCode, type PhoneState } from '$lib/api';
+	import { deviceWord, placeName, type Popups } from '$lib/device.svelte';
 	import { ago, time } from '$lib/format';
-	import { appPassword, isAddress, mailService, onlyReceives } from '$lib/mail';
+	import { appPassword, GMAIL, isAddress, isGmail } from '$lib/mail';
+	import { phonePage } from '$lib/phonelink';
 	import { qrCode, qrPath } from '$lib/qr';
 	import { station } from '$lib/station.svelte';
 
@@ -120,13 +121,13 @@
 
 	// -- this computer -------------------------------------------------------------------------------
 	const POPUP_HINTS: Partial<Record<typeof popups.mode, string>> = {
-		busy: 'Answer in the window that opened.',
+		busy: window.isSecureContext ? 'Your browser asks if that’s OK.' : 'Answer in the window that opened.',
 		insecure: 'Needs a secure (https) address, or your station’s address at home.',
 		unsupported: 'This browser can’t show them. Chrome, Edge, Firefox and Safari can.',
 		unavailable: 'Not installed on this station yet.',
 		denied: 'This browser blocks them. Allow notifications for this page in its settings, then come back.'
 	};
-	// On a phone or tablet the ntfy app is the way that always works; pop-ups are offered where the browser can do them.
+	// On a phone or tablet the page of Wrennie's website is the way that always works; the browser itself is offered where it can.
 	const direct = $derived(word === 'computer' || ['off', 'on', 'busy'].includes(popups.mode));
 
 	async function popupsOn() {
@@ -141,49 +142,67 @@
 		}
 	}
 
-	// -- a phone, through ntfy -------------------------------------------------------------------------
-	// The channel's name is all anyone needs to read it, so it is long and random (16 letters of 32: 80 bits).
-	const LETTERS = 'abcdefghijkmnpqrstuvwxyz23456789';
-	let phone = $state<{ topic: string; id: number | null; sent: boolean } | null>(null);
-	const phonePage = $derived(phone ? `${SITE}phone.html#${phone.topic}` : '');
-	const code = $derived(phonePage ? qrCode(phonePage) : []);
+	// -- a phone -------------------------------------------------------------------------------------
+	let phone = $state<PhoneCode | null>(null);
+	let phoneIs = $state<PhoneState>({ state: 'waiting', message: null, target_id: null });
+	let phoneNote = $state<string | null>(null);
+	const phoneUrl = $derived(phone ? phonePage(phone) : null);
+	const code = $derived(phoneUrl ? qrCode(phoneUrl) : []);
 
-	function startPhone() {
-		const topic = `wrennie-${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => LETTERS[b & 31]).join('')}`;
-		phone = { topic, id: null, sent: false };
-		void show('phone');
-	}
-	async function testPhone() {
-		if (!phone) return;
-		if (phone.id === null) {
-			const id = await add({ kind: 'phone', name: freeName('My phone'), config: {}, secret: { topic: phone.topic }, test: true });
-			if (id !== null && phone) phone = { ...phone, id, sent: true };
-			return;
+	async function startPhone() {
+		phoneNote = null;
+		try {
+			const begun = await api.startPhone();
+			if (!phonePage(begun)) throw new Error('Open Wrennie on your phone instead, at this same address, and turn alerts on there.');
+			phoneIs = { state: 'waiting', message: null, target_id: null };
+			phone = begun;
+			await show('phone');
+		} catch (e) {
+			phoneNote = e instanceof Error ? e.message : String(e);
 		}
-		saving = true;
-		const answer = await api.testNotifyTarget(phone.id).catch((e) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }));
-		saving = false;
-		problem = answer.ok ? null : answer.message;
+	}
+	// The phone gives the station its answer by itself (the /phone page): this one looks how that goes.
+	$effect(() => {
+		if (!phone) return;
+		const { code } = phone;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		let over = false;
+		const look = async () => {
+			clearTimeout(timer);
+			const now = await api.phoneState(code).catch(() => null);
+			if (over) return;
+			if (now) phoneIs = now;
+			if (now?.state === 'done') return void untrack(() => connected(now.target_id!));
+			if (now?.state !== 'gone') timer = setTimeout(look, 2000);
+		};
+		const back = () => document.visibilityState === 'visible' && void look();
+		document.addEventListener('visibilitychange', back);
+		void look();
+		return () => {
+			over = true;
+			clearTimeout(timer);
+			document.removeEventListener('visibilitychange', back);
+		};
+	});
+	async function connected(id: number) {
+		await act(async () => {});
+		tested = { ...tested, [id]: { ok: true, message: 'Connected. A test alert should show on your phone within a few seconds.' } };
+		onadded(id);
+		await show(null);
 	}
 
 	// -- email -----------------------------------------------------------------------------------------
-	const noMail = () => ({ to: '', from: '', elsewhere: false, password: '', host: '', port: 465, username: '', settled: '' });
+	const noMail = () => ({ from: '', to: '', elsewhere: false, password: '' });
 	let mail = $state(noMail());
-	const receivesOnly = $derived(onlyReceives(mail.to));
-	const fromElsewhere = $derived(receivesOnly || mail.elsewhere);
-	const sender = $derived((fromElsewhere ? mail.from : mail.to).trim());
-	const service = $derived(mailService(sender));
-	// A service Wrennie doesn't know is asked about only once the address is finished: "ann@gmail.co" is on its way to being Gmail.
-	const unknown = $derived(!service && !onlyReceives(sender) && isAddress(sender) && mail.settled === sender);
-	const mailReady = $derived(isAddress(mail.to) && isAddress(sender) && !!mail.password && (!!service || (unknown && !!mail.host.trim())));
+	const mailReady = $derived(isGmail(mail.from) && (!mail.elsewhere || isAddress(mail.to)) && !!mail.password.trim());
 
 	async function addMail(e: SubmitEvent) {
 		e.preventDefault();
 		if (!mailReady) return;
-		const to = mail.to.trim();
-		const config: Record<string, unknown> = { address: sender, to, host: service?.host ?? mail.host.trim(), port: service?.port ?? (Number(mail.port) || 465) };
-		if (!service && mail.username.trim()) config.username = mail.username.trim();
-		const id = await add({ kind: 'email', name: freeName(to), config, secret: { password: appPassword(mail.password, service) }, test: true });
+		const address = mail.from.trim();
+		const to = mail.elsewhere ? mail.to.trim() : address;
+		const config = { address, to, host: GMAIL.host, port: GMAIL.port };
+		const id = await add({ kind: 'email', name: freeName(to), config, secret: { password: appPassword(mail.password) }, test: true });
 		if (id === null) return;
 		mail = noMail();
 		tested = { ...tested, [id]: { ok: true, message: 'Sent. If it isn’t in your inbox, look in Spam and mark it “Not spam”.' } };
@@ -217,6 +236,7 @@
 	function stateLine(t: NotifyTarget): { tone: 'ok' | 'warn' | 'quiet'; text: string } {
 		const now = Date.now();
 		if (!t.enabled) return { tone: 'quiet', text: 'Turned off' };
+		if (tested[t.id]?.ok === false) return { tone: 'warn', text: 'The test didn’t go' }; // (why is said right below)
 		if (t.paused_until_utc_ms && t.paused_until_utc_ms > now && t.paused_until_utc_ms - now <= 5 * 60_000)
 			return { tone: 'warn', text: `Trying again at ${time(t.paused_until_utc_ms, station.tz)}: ${t.last_error ?? ''}` };
 		if (t.paused_until_utc_ms && t.paused_until_utc_ms > now)
@@ -297,117 +317,87 @@
 					{ off: popups.mode !== 'off', done: popups.mode === 'on', note: popups.note }
 				)}
 			{/if}
-			{@render tile('phone', word === 'computer' ? 'My phone' : direct ? 'Another phone' : `This ${word}`, 'With ntfy, a free app. No account needed.', 'Set up', startPhone)}
-			{@render tile('mail', 'Email', 'Sent to you from your own email account.', 'Set up', () => show('email'))}
+			{@render tile('phone', word === 'computer' ? 'My phone' : direct ? 'Another phone' : `This ${word}`, available('phone') ? 'iPhone or Android. No app to install.' : 'Not installed on this station yet.', 'Set up', startPhone, { off: !available('phone'), note: phoneNote })}
+			{@render tile('mail', 'Email', 'You need a Gmail account for this.', 'Set up', () => show('email'))}
 			{@render tile('more', 'Something else', 'Telegram, Discord, Home Assistant and over 100 others.', 'See the list', () => show('more'), { quiet: true })}
 		</div>
-	{:else if view === 'phone' && phone}
+	{:else if view === 'phone' && phoneUrl}
 		<ol class="steps">
 			{#snippet scan()}
 				{#if word === 'computer'}
 					<div class="scan">
 						<svg viewBox="-3 -3 {code.length + 6} {code.length + 6}" role="img" aria-label="The code to point your phone’s camera at" shape-rendering="crispEdges"><path d={qrPath(code)} /></svg>
 						<div>
-							<p>It opens a short page that gets you the free <b>ntfy</b> app and adds your station to it.</p>
-							<p class="hint">No camera? In ntfy, press + and type <span class="topic">{phone!.topic}</span></p>
+							<p>A page opens on your phone. Follow the steps there. It takes about a minute, and there’s no app to install.</p>
+							<p class="hint">Your phone has to be on your home Wi-Fi for this. Afterward, alerts reach you anywhere.</p>
+							<p class="hint">On an iPhone, you add an icon to your Home Screen first. Apple only allows alerts from there.</p>
 						</div>
 					</div>
 				{:else}
-					<p>Wrennie’s website shows you how to get the free <b>ntfy</b> app and add your station to it. Then come back here.</p>
-					<a class="btn btn-ink" href={phonePage} target="_blank" rel="noopener">Open the steps <Icon name="external" size={16} /></a>
+					<div class="beside">
+						<p>They open in a new tab, and take about a minute. There’s no app to install.</p>
+						<a class="btn btn-ink" href={phoneUrl} target="_blank" rel="noopener">Open the steps <Icon name="external" size={16} /></a>
+					</div>
 				{/if}
 			{/snippet}
-			{@render step(1, word === 'computer' ? 'Point your phone’s camera at this code' : 'Add your station to ntfy', scan)}
-			{#snippet check()}
+			{@render step(1, word === 'computer' ? 'Point your phone’s camera at this code' : 'Follow the steps on Wrennie’s website', scan)}
+			{#snippet wait()}
 				<div class="beside">
 					<p role="status">
-						{#if problem}<span class="wrong">{problem}</span>{:else if phone!.sent}Sent. If nothing came, finish step 1 and see that your phone lets ntfy send notifications.{:else}Once your phone is set up, send yourself a test.{/if}
+						{#if phoneIs.state === 'gone'}<span class="wrong">This code can’t be used any more.</span>
+						{:else if phoneIs.state === 'failed'}<span class="wrong">{phoneIs.message}</span> You can try again on your phone.
+						{:else if phoneIs.state !== 'waiting'}Your phone answered. Sending it a test…
+						{:else if word === 'computer'}It shows when your phone is connected.
+						{:else}This page shows when your {word} is connected.{/if}
 					</p>
-					<span class="pair">
-						<button class="btn {phone!.sent ? 'btn-line' : 'btn-ink'}" type="button" onclick={testPhone} disabled={saving}>{saving ? 'Sending…' : phone!.sent ? 'Send again' : 'Send a test'}</button>
-						{#if phone!.sent}<button class="btn btn-ink" type="button" onclick={() => show(null)}>It came</button>{/if}
-					</span>
+					{#if phoneIs.state === 'gone'}<button class="btn btn-ink" type="button" onclick={startPhone}>Get a new one</button>{/if}
 				</div>
 			{/snippet}
-			{@render step(2, 'Check that it works', check)}
+			{@render step(2, word === 'computer' ? 'Keep this page open' : 'Then come back here', wait)}
 		</ol>
-		<p class="foot hint">Alerts travel through ntfy.sh, a free service, on a private channel Wrennie made for you. Don’t share the code: anyone who has it can see your alerts.</p>
+		<p class="foot hint">Alerts go from your station to your phone through Apple’s or Google’s own alert service, locked so that only your phone can read them.</p>
 	{:else if view === 'email'}
 		<form onsubmit={addMail}>
 			<ol class="steps">
 				{#snippet address()}
-					<input
-						type="email"
-						aria-label="Your email address"
-						autocomplete="email"
-						spellcheck="false"
-						placeholder="yourname@gmail.com"
-						bind:value={mail.to}
-						onchange={() => (mail.settled = sender)}
-						required
-					/>
-					{#if receivesOnly}
-						<p>Microsoft doesn’t let apps send from Outlook or Hotmail any more. Your alerts can still come here, sent from another account:</p>
+					<input type="email" aria-label="Your Gmail address" autocomplete="email" spellcheck="false" placeholder="yourname@gmail.com" bind:value={mail.from} required />
+					{#if mail.elsewhere}
+						<input type="email" aria-label="Send the alerts to" autocomplete="off" spellcheck="false" placeholder="Send the alerts to this address" bind:value={mail.to} required />
 					{/if}
-					{#if fromElsewhere}
-						<input
-							type="email"
-							aria-label="Send them from"
-							autocomplete="off"
-							spellcheck="false"
-							placeholder="Send from a Gmail, Yahoo, AOL or iCloud address"
-							bind:value={mail.from}
-							onchange={() => (mail.settled = sender)}
-							required
-						/>
-						{#if onlyReceives(mail.from)}<p class="wrong">Microsoft doesn’t let apps send from this one either.</p>{/if}
-					{:else if !isAddress(mail.to)}
-						<p class="hint">Gmail, Yahoo, AOL, iCloud or your own provider.</p>
+					{#if isAddress(mail.from) && !isGmail(mail.from)}
+						<p class="wrong" role="status">Alerts can only be sent from a Gmail address.{mail.elsewhere ? '' : ' They can go to any address: press “Send to a different address”.'}</p>
+					{:else}
+						<p class="hint">You need a Gmail account for this. The alerts are sent from it.</p>
 					{/if}
 				{/snippet}
 				{#snippet other()}
-					{#if isAddress(mail.to) && !fromElsewhere}
-						<button class="text" type="button" onclick={() => (mail.elsewhere = true)}>Send from a different account</button>
+					{#if !mail.elsewhere}
+						<button class="text" type="button" onclick={() => (mail.elsewhere = true)}>Send to a different address</button>
 					{/if}
 				{/snippet}
-				{@render step(1, 'Your email address', address, other)}
-				{#if service}
-					{#snippet get()}
-						<div class="beside">
-							<p>{service!.steps}</p>
-							<a class="btn btn-line" href={service!.link} target="_blank" rel="noopener noreferrer">Open {service!.name} <Icon name="external" size={16} /></a>
-						</div>
-					{/snippet}
-					{@render step(2, `Get an app password from ${service.name}`, get)}
-				{:else if unknown}
-					{#snippet server()}
-						<div class="servers">
-							<label class="field"><span class="label">Outgoing (SMTP) server</span><input bind:value={mail.host} spellcheck="false" autocapitalize="off" placeholder="smtp.{sender.split('@')[1]}" required /></label>
-							<label class="field"><span class="label">Port</span><input bind:value={mail.port} type="number" min="1" max="65535" /></label>
-							<label class="field"><span class="label">User name</span><input bind:value={mail.username} autocomplete="off" spellcheck="false" autocapitalize="off" placeholder={sender} /></label>
-							<label class="field"><span class="label">Password</span><input bind:value={mail.password} class="password" autocomplete="off" spellcheck="false" autocapitalize="off" required /></label>
-						</div>
-						<p class="hint">Your provider’s help pages have these. Many want an app password, not your normal one. It’s kept on your station and never shown again.</p>
-					{/snippet}
-					{@render step(2, 'How your provider sends mail', server)}
-				{/if}
-				{#if service}
-					{#snippet paste()}
-						<input
-							type="text"
-							class="password"
-							aria-label="The app password"
-							autocomplete="off"
-							autocapitalize="off"
-							spellcheck="false"
-							placeholder={service!.example}
-							bind:value={mail.password}
-							required
-						/>
-						<p class="hint">It’s kept on your station and never shown again.</p>
-					{/snippet}
-					{@render step(3, service.name === 'Google' ? 'Paste the 16 letters here' : 'Paste the password here', paste)}
-				{/if}
+				{@render step(1, 'Your Gmail address', address, other)}
+				{#snippet get()}
+					<div class="beside">
+						<p>Gmail won’t let apps use your normal password. Sign in, type the name “Wrennie” and press Create. Google only offers this once 2-Step Verification is on.</p>
+						<a class="btn btn-line" href={GMAIL.link} target="_blank" rel="noopener noreferrer">Open Google <Icon name="external" size={16} /></a>
+					</div>
+				{/snippet}
+				{@render step(2, 'Get an app password from Google', get)}
+				{#snippet paste()}
+					<input
+						type="text"
+						class="password"
+						aria-label="The app password"
+						autocomplete="off"
+						autocapitalize="off"
+						spellcheck="false"
+						placeholder="abcd efgh ijkl mnop"
+						bind:value={mail.password}
+						required
+					/>
+					<p class="hint">It’s kept on your station and never shown again.</p>
+				{/snippet}
+				{@render step(3, 'Paste the 16 letters here', paste)}
 			</ol>
 			<div class="foot end">
 				{#if problem}<p class="wrong" role="alert">{problem}</p>{/if}
@@ -759,8 +749,8 @@
 	/* (A code is read by a camera: dark on white in both themes.) */
 	.scan svg {
 		flex: none;
-		width: 172px;
-		height: 172px;
+		width: 196px;
+		height: 196px;
 		border: 1px solid var(--line);
 		border-radius: 14px;
 		background: #fff;
@@ -771,17 +761,6 @@
 		flex-direction: column;
 		gap: 10px;
 		min-width: 0;
-	}
-	.topic {
-		font-family: var(--code);
-		color: var(--ink-2);
-		overflow-wrap: anywhere;
-	}
-	.servers {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 10px;
-		align-items: end;
 	}
 	.text {
 		min-height: 24px;
@@ -1057,12 +1036,6 @@
 		}
 		.beside .btn {
 			align-self: flex-start;
-		}
-		.servers {
-			grid-template-columns: minmax(0, 1fr) 84px;
-		}
-		.servers .field:nth-child(n + 3) {
-			grid-column: 1 / -1;
 		}
 		.foot,
 		.part {

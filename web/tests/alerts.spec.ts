@@ -245,7 +245,7 @@ async function choices(page: Page) {
 
 /**
  * A station with nowhere for alerts to go yet, played by the test: what is added is kept here, and
- * nothing is sent to anyone (a phone's or an email's test would really go out).
+ * nothing is sent to anyone (an email's test would really go out).
  */
 async function played(page: Page, how: { devices?: () => number } = {}) {
 	const items: Record<string, any>[] = [];
@@ -273,78 +273,134 @@ async function played(page: Page, how: { devices?: () => number } = {}) {
 	return { items, asked, refuse };
 }
 
+const PIXEL = 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36';
+
 test('Settings → Notifications: a phone, with a code to point its camera at', async ({ page, isMobile }) => {
 	// (The phone these tests run on is a small touch screen, but its browser says it is a computer's.)
-	if (isMobile) await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36' }));
+	if (isMobile) await page.addInitScript((agent) => Object.defineProperty(navigator, 'userAgent', { get: () => agent }), PIXEL);
 	const station = await played(page);
+	// The phone's side of it, played: the station says how far each code has come.
+	const codes: string[] = [];
+	const is: Record<string, any> = { state: 'waiting', message: null, target_id: null };
+	await page.route('**/api/v2/notify/phone', (route) => {
+		codes.push(`${'abcdefghijkmnpq'}${codes.length + 2}`);
+		is.state = 'waiting';
+		return route.fulfill({ json: { code: codes.at(-1), key: 'B'.repeat(87), home: 'http://192.168.1.20:8390' } });
+	});
+	await page.route('**/api/v2/notify/phone/*', (route) => {
+		expect(route.request().url()).toContain(`/${codes.at(-1)}`);
+		return route.fulfill({ json: is });
+	});
+	const connected = (name: string) => {
+		station.items.push({ id: 9001 + station.items.length, kind: 'phone', name, level: 'unusual', enabled: true, config: {}, failures: 0, last_error: null, paused_until_utc_ms: null, last_sent_utc_ms: Date.now() });
+		Object.assign(is, { state: 'done', message: null, target_id: station.items.at(-1)!.id });
+	};
+
 	const card = await choices(page);
+	const setUp = card.getByRole('button', { name: /^Set up: (My|This) phone/ });
 	await expect(card.getByRole('heading', { level: 2 })).toHaveText('Where should alerts go?');
 	await expect(card.getByRole('heading', { level: 3 })).toHaveText([...(isMobile ? ['This phone'] : ['This computer', 'My phone']), 'Email', 'Something else']);
 	await fitsAndReads(page, 'with nothing set up');
-	await card.getByRole('button', { name: /^Set up: (My|This) phone/ }).click();
+	await setUp.click();
 	await expect(card.getByRole('heading', { level: 2 })).toHaveText('Alerts on your phone');
 	await expect(card.getByRole('heading', { level: 2 })).toBeFocused(); // read out where the page has moved on to
 	if (isMobile) {
-		// On the phone itself there is nothing to point a camera at: the steps are a press away.
-		await expect(card.getByRole('link', { name: /Open the steps/ })).toHaveAttribute('href', /^https:\/\/zach7036\.github\.io\/wrennie\/phone\.html#wrennie-[a-z2-9]{16}$/);
+		// On the phone itself there is nothing to point a camera at: the steps are a press away. (This
+		// station is at an address only its own computer has, so the phone is told the one at home.)
+		await expect(card.getByRole('link', { name: /Open the steps/ })).toHaveAttribute('href', `https://zach7036.github.io/wrennie/phone.html#${codes[0]}.${'B'.repeat(87)}.http://192.168.1.20:8390`);
 		await expect(card.getByRole('img', { name: /camera/ })).toHaveCount(0);
 	} else {
 		await expect(card.getByRole('img', { name: /camera/ })).toBeVisible();
-		await expect(card.locator('.topic')).toHaveText(/^wrennie-[a-z2-9]{16}$/);
+		await expect(card.getByRole('status')).toHaveText('It shows when your phone is connected.');
 	}
 	await fitsAndReads(page, 'with the phone’s steps open');
 
-	// A test that doesn't go adds nothing, and says why; one that does asks whether it came.
-	station.refuse.push('ntfy.sh couldn’t be reached.');
-	await card.getByRole('button', { name: 'Send a test' }).click();
-	await expect(card.getByRole('status')).toHaveText('ntfy.sh couldn’t be reached.');
-	expect(station.items).toHaveLength(0);
-	await card.getByRole('button', { name: 'Send a test' }).click();
-	await expect(card.getByRole('status')).toContainText('Sent. If nothing came');
-	expect(station.asked[1]).toMatchObject({ kind: 'phone', name: 'My phone', level: 'unusual', test: true, secret: { topic: expect.stringMatching(/^wrennie-[a-z2-9]{16}$/) } });
-	expect(station.asked[1].secret.topic).toBe(station.asked[0].secret.topic); // the same code still works
-	await card.getByRole('button', { name: 'It came' }).click();
+	// It says how it goes, by itself: a phone that couldn't be reached, and a code that has run out.
+	Object.assign(is, { state: 'failed', message: 'Google’s alert service couldn’t be reached.' });
+	await expect(card.getByRole('status')).toHaveText('Google’s alert service couldn’t be reached. You can try again on your phone.');
+	is.state = 'trying';
+	await expect(card.getByRole('status')).toHaveText('Your phone answered. Sending it a test…');
+	is.state = 'gone';
+	await expect(card.getByRole('status')).toHaveText('This code can’t be used any more.');
+	await card.getByRole('button', { name: 'Get a new one' }).click();
+	await expect(card.getByRole('status')).toContainText('when your phone is connected');
+	expect(codes).toHaveLength(2);
 
-	// It is a place now, with choices of its own under it; a second phone gets a name and a code of its own.
+	// It is a place now, with choices of its own under it; a second phone gets a code of its own.
+	connected('My iPhone');
 	const row = card.locator('li.target');
 	await expect(card.getByRole('heading', { level: 2 })).toHaveText('Where alerts go');
-	await expect(row).toContainText('My phone');
-	await expect(page.getByRole('radiogroup', { name: 'How much to tell My phone' })).toBeVisible();
-	await expect(page.getByLabel(/photo along/)).toHaveCount(1);
+	await expect(row).toContainText('My iPhone');
+	await expect(card.getByRole('status')).toContainText('A test alert should show on your phone within a few seconds.');
+	await expect(page.getByRole('radiogroup', { name: 'How much to tell My iPhone' })).toBeVisible();
+	await expect(page.getByLabel(/photo along/)).toHaveCount(0); // (a phone's alert is words)
 	await fitsAndReads(page, 'with a phone set up');
 	await card.getByRole('button', { name: 'Add another' }).click();
-	await card.getByRole('button', { name: /^Set up: (My|This) phone/ }).click();
-	await card.getByRole('button', { name: 'Send a test' }).click();
-	await expect(card.getByRole('button', { name: 'It came' })).toBeVisible();
-	expect(station.asked[2].name).toBe('My phone 2');
-	expect(station.asked[2].secret.topic).not.toBe(station.asked[1].secret.topic);
-	await card.getByRole('button', { name: 'It came' }).click();
+	await setUp.click();
+	await expect(card.getByRole('status')).toContainText('when your phone is connected');
+	expect(codes).toHaveLength(3);
+	connected('My iPhone 2');
 	await expect(row).toHaveCount(2);
 	await row.first().getByRole('button', { name: 'Remove' }).click();
 	await row.first().getByRole('button', { name: 'Remove' }).click();
 	await expect(row).toHaveCount(1);
+	expect(station.asked).toHaveLength(0); // (the phone gave its own answer: this page never had it)
 });
 
-test('Settings → Notifications: email, with the steps of whoever it is with', async ({ page }) => {
+test('A phone’s last step: the station’s own page takes its answer, with nobody signed in', async ({ page }) => {
+	await page.context().clearCookies();
+	const told = { name: 'iPhone', endpoint: 'https://web.push.apple.com/abc', p256dh: 'p'.repeat(87), auth: 'a'.repeat(22) };
+	const at = (code: string, answer: string) => `/phone#${code}.${answer}`;
+	const whole = Buffer.from(JSON.stringify(told)).toString('base64url');
+	const title = page.getByRole('heading', { level: 1 });
+	const got: unknown[] = [];
+	const refuse: [number, string][] = [[422, 'Apple’s alert service couldn’t be reached.']];
+	await page.route('**/api/v2/notify/phone/*', (route) => {
+		got.push(route.request().postDataJSON());
+		const no = refuse.pop();
+		return route.fulfill(no ? { status: no[0], json: { detail: no[1] } } : { json: { station: 'Maple Lane' } });
+	});
+
+	await page.goto(at('abcdefghijkmnpq2', whole));
+	await expect(title).toHaveText('Not connected yet.');
+	await expect(page.getByRole('alert')).toHaveText('Apple’s alert service couldn’t be reached.');
+	await fitsAndReads(page, 'with a phone that isn’t connected');
+	await page.getByRole('button', { name: 'Try again' }).click();
+	await expect(title).toHaveText('Alerts are on.');
+	expect(got).toEqual(Array(2).fill({ name: 'iPhone', push: { endpoint: told.endpoint, p256dh: told.p256dh, auth: told.auth } }));
+	await fitsAndReads(page, 'with a phone connected');
+
+	// The station itself turns away a code it never gave out; an answer cut short on its way isn't sent.
+	await page.unroute('**/api/v2/notify/phone/*');
+	await page.goto('about:blank');
+	await page.goto(at('abcdefghijkmnpq3', whole));
+	await expect(page.getByRole('alert')).toHaveText('This code can’t be used any more. Get a new one in Wrennie.');
+	await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+	await page.goto('about:blank');
+	await page.goto(at('abcdefghijkmnpq3', whole.slice(0, 60)));
+	await expect(title).toHaveText('Alerts on your phone');
+	await expect(page.locator('main')).toContainText('Start in Wrennie, under Settings → Notifications → My phone.');
+	csrf = (await (await page.request.post('/api/v2/auth/login', { data: DEMO })).json()).csrf; // (for the tidying up after it)
+});
+
+test('Settings → Notifications: email, from a Gmail account', async ({ page }) => {
 	const station = await played(page);
 	const card = await choices(page);
+	await expect(card.locator('.tile', { hasText: 'Email' })).toContainText('You need a Gmail account for this.');
 	await card.getByRole('button', { name: 'Set up: Email' }).click();
-	const address = card.getByLabel('Your email address');
+	const address = card.getByLabel('Your Gmail address');
 	const password = card.getByLabel('The app password');
 	const save = card.getByRole('button', { name: 'Save and send a test' });
+	await expect(card.getByRole('link', { name: 'Open Google' })).toHaveAttribute('href', 'https://myaccount.google.com/apppasswords');
 	await expect(save).toBeDisabled();
-	await expect(password).toHaveCount(0); // one thing at a time
-	for (const [typed, who, link] of [
-		['ann@gmail.com', 'Google', 'https://myaccount.google.com/apppasswords'],
-		['ann@yahoo.co.uk', 'Yahoo', 'https://login.yahoo.com/account/security'],
-		['ann@me.com', 'Apple', 'https://account.apple.com/account/manage']
-	]) {
-		await address.fill(typed);
-		await expect(card.getByRole('heading', { name: `Get an app password from ${who}` })).toBeVisible();
-		await expect(card.getByRole('link', { name: `Open ${who}` })).toHaveAttribute('href', link);
-	}
-	await address.fill('ann@gmail.com');
 	await password.fill(' abcd efgh ijkl mnop ');
+
+	// Any other address is told what to do, before anything is sent.
+	await address.fill('ann@yahoo.com');
+	await expect(card.getByRole('status')).toContainText('Alerts can only be sent from a Gmail address.');
+	await expect(save).toBeDisabled();
+	await address.fill('ann@gmail.com');
+	await expect(card.getByRole('status')).toHaveCount(0);
 	await fitsAndReads(page, 'with the steps for Gmail open');
 
 	// What the mail server says is wrong is said here, with everything still filled in.
@@ -362,44 +418,94 @@ test('Settings → Notifications: email, with the steps of whoever it is with', 
 		secret: { password: 'abcdefghijklmnop' }
 	});
 
-	// An Outlook address can get alerts but not send them: another account does that.
+	// They can go to any address.
 	await card.getByRole('button', { name: 'Add another' }).click();
 	await card.getByRole('button', { name: 'Set up: Email' }).click();
-	await address.fill('ann@outlook.com');
-	await expect(card).toContainText('Microsoft doesn’t let apps send from Outlook or Hotmail any more');
-	await card.getByLabel('Send them from').fill('ann@icloud.com');
+	await address.fill('ann@gmail.com');
 	await password.fill('abcd-efgh-ijkl-mnop');
+	await card.getByRole('button', { name: 'Send to a different address' }).click();
+	await expect(save).toBeDisabled();
+	await card.getByLabel('Send the alerts to').fill('bob@yahoo.com');
+	await fitsAndReads(page, 'with another address to send to');
 	await save.click();
 	await expect(card.locator('li.target')).toHaveCount(2);
-	expect(station.asked[2].config).toEqual({ address: 'ann@icloud.com', to: 'ann@outlook.com', host: 'smtp.mail.me.com', port: 587 });
+	expect(station.asked[2]).toMatchObject({ name: 'bob@yahoo.com', config: { address: 'ann@gmail.com', to: 'bob@yahoo.com' } });
 });
 
-test('Settings → Notifications: email from any other provider, asked for its server', async ({ page }) => {
-	// The station itself tries this one: nothing answers at the address, so nothing is kept.
+/** The station's side of pop-ups, played. Returns what it was asked to save. */
+async function popStation(page: Page) {
+	let on = false;
+	const station = await played(page, { devices: () => (on ? 1 : 0) });
+	const saved: Record<string, any>[] = [];
+	await page.route('**/api/v2/push', (route) => route.fulfill({ json: { available: true, public_key: 'B'.repeat(87) } }));
+	await page.route('**/api/v2/push/here', (route) => route.fulfill({ json: { on: on && route.request().postDataJSON().endpoint === saved.at(-1)?.endpoint } }));
+	await page.route('**/api/v2/push/subscriptions', (route) => {
+		saved.push(route.request().postDataJSON());
+		on = true;
+		station.items.push({ id: 8000, kind: 'push', name: 'Pop-ups', level: 'unusual', enabled: true, config: {}, failures: 0, last_error: null, paused_until_utc_ms: null, last_sent_utc_ms: null });
+		return route.fulfill({ json: { target: station.items.at(-1) } });
+	});
+	await page.route('**/api/v2/push/unsubscribe', (route) => {
+		on = false;
+		return route.fulfill({ json: { removed: true } });
+	});
+	return saved;
+}
+
+test('Settings → Notifications: pop-ups over https, from a browser that asks and from Edge, which hides its question', async ({ page, isMobile }) => {
+	test.skip(isMobile, 'a phone is set up another way');
+	// A browser's part, played: `asks.answer` is what a press on its question (or on its bell) says.
+	const browser = (edge: boolean) =>
+		page.addInitScript((edge) => {
+			const asks = ((window as any).asks = { count: 0, permission: 'default', done: (_: string) => {}, answer: (a: string) => ((asks.permission = a === 'closed' ? 'default' : a), asks.done(asks.permission)) });
+			const kind = edge ? ' Edg/157.0.0.0' : '';
+			Object.defineProperty(navigator, 'userAgent', { configurable: true, value: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36${kind}` });
+			(window as any).Notification = {
+				get permission() {
+					return asks.permission;
+				},
+				// (Edge says at once that nobody answered, and leaves its bell in the address bar.)
+				requestPermission: () => (asks.count++, edge ? Promise.resolve('default') : new Promise((done) => (asks.done = done)))
+			};
+			let sub: any = null;
+			const made = { endpoint: 'https://push.example.com/here', toJSON: () => ({ endpoint: 'https://push.example.com/here', keys: { p256dh: 'p', auth: 'a' } }), unsubscribe: async () => (sub = null) };
+			const registration = { pushManager: { getSubscription: async () => sub, subscribe: async () => (sub = made) } };
+			Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { ready: Promise.resolve(registration), register: async () => registration, getRegistration: async () => registration, getRegistrations: async () => [registration], addEventListener: () => {}, removeEventListener: () => {}, controller: null } });
+		}, edge);
+	const answer = (said: string) => page.evaluate((said) => (window as any).asks.answer(said), said);
+	const asked = () => page.evaluate(() => (window as any).asks.count as number);
+
+	await browser(false);
+	const saved = await popStation(page);
 	const card = await choices(page);
-	const before = (await targets(page)).length;
-	await card.getByRole('button', { name: 'Set up: Email' }).click();
-	const address = card.getByLabel('Your email address');
-	await address.pressSequentially('ann@example.org');
-	await expect(card.getByLabel(/Outgoing/)).toHaveCount(0); // (an address half typed isn't asked about)
-	await address.press('Tab');
-	await card.getByLabel(/Outgoing/).fill('127.0.0.1');
-	await card.getByLabel('Port').fill('9');
-	await card.getByLabel('Password').fill('not a real one');
-	await fitsAndReads(page, 'with a mail server to fill in');
-	await card.getByRole('button', { name: 'Save and send a test' }).click();
-	await expect(card.getByRole('alert')).toContainText(/mail server (refused the connection|couldn’t be reached|didn’t answer in time)/, { timeout: 25_000 });
-	await expect(card.getByLabel('Password')).toHaveValue('not a real one');
-	expect(await targets(page)).toHaveLength(before);
-	await card.getByRole('button', { name: 'All choices' }).click();
-	await expect(card.getByRole('button', { name: 'Set up: Email' })).toBeVisible();
+	const tile = card.locator('.tile', { hasText: 'This computer' });
+	const turnOn = tile.getByRole('button');
+	await turnOn.click();
+	await expect(tile).toContainText('Your browser asks if that’s OK.');
+	await answer('closed');
+	await expect(tile).toContainText('Your browser needs an answer first.');
+	await turnOn.click();
+	await answer('denied');
+	await expect(tile).toContainText('This browser blocks them.');
+	expect(saved).toHaveLength(0);
+
+	// Edge: it says where to press, asks no second time (that would take the bell away), and goes on by itself.
+	await browser(true);
+	await page.reload();
+	await settled(page);
+	await turnOn.click();
+	await expect(tile).toContainText('Press the crossed-out bell at the start of Edge’s address bar, then press Allow.');
+	await fitsAndReads(page, 'with Edge’s bell pointed at');
+	expect(await asked()).toBe(1);
+	await answer('granted');
+	await expect(card.locator('li.target')).toContainText('This computer');
+	expect(saved).toEqual([{ endpoint: 'https://push.example.com/here', keys: { p256dh: 'p', auth: 'a' } }]);
 });
 
 test('Settings → Notifications: pop-ups on a computer, for a station without https', async ({ page, isMobile }) => {
-	test.skip(isMobile, 'a phone is offered the ntfy app');
+	test.skip(isMobile, 'a phone is set up another way');
 	// The browser is made to say what it would at a station's plain http address, and the small window
 	// of Wrennie's website is played by a frame that answers as it does.
-	let on = false;
 	await page.addInitScript(() => {
 		Object.defineProperty(window, 'isSecureContext', { value: false });
 		window.open = ((address: string) => {
@@ -415,20 +521,7 @@ test('Settings → Notifications: pop-ups on a computer, for a station without h
 				window.dispatchEvent(new MessageEvent('message', { origin: from, source: (window as any).small.frame.contentWindow, data: { wrennie: 'subscription', subscription: { endpoint: address, keys: { p256dh: 'p', auth: 'a' } } } })),
 			[origin, endpoint]
 		);
-	const station = await played(page, { devices: () => (on ? 1 : 0) });
-	const saved: Record<string, any>[] = [];
-	await page.route('**/api/v2/push', (route) => route.fulfill({ json: { available: true, public_key: 'B'.repeat(87) } }));
-	await page.route('**/api/v2/push/here', (route) => route.fulfill({ json: { on: on && route.request().postDataJSON().endpoint === saved.at(-1)?.endpoint } }));
-	await page.route('**/api/v2/push/subscriptions', (route) => {
-		saved.push(route.request().postDataJSON());
-		on = true;
-		station.items.push({ id: 8000, kind: 'push', name: 'Pop-ups', level: 'unusual', enabled: true, config: {}, failures: 0, last_error: null, paused_until_utc_ms: null, last_sent_utc_ms: null });
-		return route.fulfill({ json: { target: station.items.at(-1) } });
-	});
-	await page.route('**/api/v2/push/unsubscribe', (route) => {
-		on = false;
-		return route.fulfill({ json: { removed: true } });
-	});
+	const saved = await popStation(page);
 
 	const card = await choices(page);
 	const tile = card.locator('.tile', { hasText: 'This computer' });

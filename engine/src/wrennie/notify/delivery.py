@@ -552,7 +552,11 @@ def sender(
         message, picture = news(target, payload) if kind == "news" else (payload, None)
         message = fmt.fill_deep(message, formats)
         if target.kind == "phone":
-            channels.phone(target, message, picture=picture, **extra)
+            from . import push
+
+            new = time.time() * 1000 - target.created_utc_ms < push.NEW_MS
+            phone = target.secret.get("push")
+            push.to_phone(SecretStore(data.root), phone, message, new=new, webpush=webpush)
         elif target.kind == "email":
             how = {} if mailer is None else {"mailer": mailer}
             channels.email(target, message, station=station, picture=picture, **how)

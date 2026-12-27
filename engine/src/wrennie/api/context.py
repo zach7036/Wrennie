@@ -25,6 +25,7 @@ from ..insights import Ctx, InsightsCache
 from ..insights import snapshots as snaps
 from ..insights.front import TOPICS
 from ..models.install import Installer
+from ..notify.phones import Codes
 from ..settings import DataDir, Settings
 from ..store.db import ConnectionPool
 from ..store.queries import Evidence
@@ -62,6 +63,7 @@ class AppContext:
         self.camera = picture.Camera()  # the station's picture, when it comes from a camera
         self.mp3_listeners = 0  # other apps playing the microphone as MP3 right now
         self.notify_channels: dict = {}  # stand-ins for the Test button's channels, in tests
+        self.phone_codes = Codes()  # phones being set up for alerts right now
         self._locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
         self._counts: tuple[float, dict] | None = None
         self._names: tuple[tuple, dict[str, str]] | None = None

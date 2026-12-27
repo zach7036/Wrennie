@@ -1,6 +1,6 @@
-"""Where alerts and uploads go: a phone (through the ntfy app), email, pop-ups in browsers, chat apps
-and others through Apprise, a webhook, MQTT (Home Assistant), BirdWeather, and an uptime monitor
-that hears from the station while it is listening.
+"""Where alerts and uploads go: a phone, email, pop-ups in browsers, chat apps and others through
+Apprise, a webhook, MQTT (Home Assistant), BirdWeather, and an uptime monitor that hears from the
+station while it is listening.
 What's secret about each lives in secrets.json, never in the database or the app.
 
 Each place that gets alerts can word them its own way and choose a few things for itself (kept in
@@ -28,7 +28,7 @@ KINDS = ("phone", "email", "push", "apprise", "mqtt", "webhook", "birdweather", 
 LEVELS = ("reports", "unusual", "firsts", "everything")
 # Which settings are secret for each kind (the app only learns whether they're set).
 SECRET_FIELDS = {
-    "phone": ("topic",),  # whoever knows the channel's name can read what is sent there
+    "phone": ("push",),  # what its browser answered: {endpoint, p256dh, auth}
     "email": ("password",),
     "webhook": ("url", "signing_key"),  # a webhook's address often is its password (Home Assistant's is)
     "apprise": ("urls",),
@@ -56,6 +56,7 @@ MONITOR_MINUTES = 5
 _ADDRESS = re.compile(r"^[!-?A-~]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")  # (plain characters, one @)
 _HOST = re.compile(r"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$")
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+_PUSH = {"endpoint": r"https://[^\s/]+/\S{1,950}", "p256dh": r"[\w-]{80,100}=*", "auth": r"[\w-]{16,40}=*"}
 
 
 class TargetRejected(ValueError):
@@ -109,8 +110,10 @@ def _quiet(quiet_from: str | None, quiet_to: str | None) -> tuple[str | None, st
 
 def _check(kind: str, config: dict, secret: dict) -> None:
     if kind == "phone":
-        if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", secret.get("topic") or ""):
-            raise TargetRejected("The phone's code didn't come through. Start again.")
+        told = secret.get("push")
+        whole = isinstance(told, dict) and set(told) == set(_PUSH)
+        if not whole or not all(re.fullmatch(form, str(told[n]), re.A) for n, form in _PUSH.items()):
+            raise TargetRejected("Your phone's answer didn't come through. Start again.")
     elif kind == "email":
         for name in ("address", "to"):
             if (name == "address" or config.get(name)) and not _ADDRESS.match(str(config.get(name) or "")):
@@ -236,6 +239,11 @@ class Targets:
             f"SELECT {self._COLUMNS} FROM notify_targets WHERE id = ?", (target_id,)
         ).fetchone()
         return self._target(tuple(row), self.secrets.load().get("targets", {})) if row else None
+
+    def phone_at(self, endpoint: str) -> Target | None:
+        """The phone whose browser has this address at its push service, if it is a place already."""
+        phones = (t for t in self.all() if t.kind == "phone")
+        return next((t for t in phones if (t.secret.get("push") or {}).get("endpoint") == endpoint), None)
 
     def add(
         self,
