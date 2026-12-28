@@ -15,18 +15,21 @@ import soundfile as sf
 
 from tests.conftest import signed_in
 from tests.test_notify import NOW, TODAY, TZ, Station, at, day
-from wrennie import recordings
+from wrennie import backup, recordings
 from wrennie.api import create_app
 from wrennie.audio.pitch import lower_pitch
 from wrennie.clips import ClipStore
 from wrennie.insights import snapshots
 from wrennie.insights.station import reviews as review_stats
-from wrennie.settings import Detection
-from wrennie.store import library
+from wrennie.models.base import ModelInfo
+from wrennie.settings import DataDir, Detection
+from wrennie.store import Repository, connect, library
 from wrennie.store.queries import species_standing
 from wrennie.store.repo import INSIGHTS_BASIS
+from wrennie.timeutil import local_stamp
 
 RATE = 48000
+CLIP = "SELECT path FROM clips WHERE event_id = ?"
 
 
 def tone(hz: float, seconds: float = 4.0, amplitude: float = 0.4) -> np.ndarray:
@@ -363,6 +366,172 @@ def test_a_new_detection_never_takes_a_deleted_ones_number(yard):
     assert y.con.execute("SELECT count(*) FROM events WHERE id IN (?, ?)", (newest, fresh)).fetchone()[0] == 2
 
 
+def test_birds_can_be_deleted_one_after_another(yard):
+    """The newest recording's number, and the newest answer's, went to the next one when it was deleted.
+    Deleting that one failed for as long as the first was in Recently deleted, and so did deleting
+    any others with it."""
+    y = yard
+    client = signed_in(create_app(y.data, clock=lambda: NOW, run_jobs=False), y.data)
+    heard = []
+    for n in range(4):
+        event = y.recorded("Cyanocitta cristata", "Blue Jay", at(TODAY, f"08:{30 + n}"), hz=2000 + 500 * n)
+        y.repo.record_review(event, "no")
+        gone = client.post("/api/v2/detections/delete", json={"ids": [event]})
+        assert gone.status_code == 200 and gone.json()["deleted"] == 1
+        heard.append(event)
+    # An older bird whose answer is the newest, and one more, together.
+    y.repo.record_review(y.cardinals[0], "no")
+    assert client.post("/api/v2/detections/delete", json={"ids": [y.cardinals[0]]}).json()["deleted"] == 1
+    for event in y.cardinals[1:]:
+        y.repo.record_review(event, "no")
+    gone = client.post("/api/v2/detections/delete", json={"ids": y.cardinals[1:]})
+    assert gone.json()["deleted"] == len(y.cardinals) - 1
+    # Each comes back as itself, in whatever order.
+    for event in (heard[2], heard[0], heard[3], heard[1]):
+        assert client.post("/api/v2/deleted/restore", json={"ids": [event]}).json()["restored"] == 1
+    assert client.post("/api/v2/deleted/restore", json={"ids": y.cardinals}).json()["restored"] == len(
+        y.cardinals
+    )
+    for n, event in enumerate(heard):
+        samples, rate = sf.read(y.data.clips / y.con.execute(CLIP, (event,)).fetchone()[0], dtype="float32")
+        assert peak_hz(samples, rate) == pytest.approx(2000 + 500 * n, rel=0.01)
+        answers = y.con.execute("SELECT verdict FROM reviews WHERE event_id = ?", (event,)).fetchall()
+        assert [a[0] for a in answers] == ["no"]
+
+
+def test_a_station_whose_numbers_were_given_twice_can_delete_and_restore(yard):
+    """One that an earlier version had already given the same numbers out twice."""
+    y = yard
+    jay = y.recorded("Cyanocitta cristata", "Blue Jay", at(TODAY, "08:30"), hz=2000)
+    y.repo.record_review(jay, "yes")
+    recordings.delete(y.data, y.con, [jay], user_id=None, now_ms=NOW)
+    twice = [
+        y.recorded("Cyanocitta cristata", "Blue Jay", at(TODAY, f"08:{40 + n}"), hz=3000 + 500 * n)
+        for n in range(2)
+    ]
+    for event in twice:
+        y.repo.record_review(event, "yes")
+    for table in ("clips", "reviews"):  # as they were numbered then
+        number = y.con.execute(f"SELECT id FROM deleted_{table} WHERE event_id = ?", (jay,)).fetchone()[0]
+        y.con.execute(f"UPDATE {table} SET id = ? WHERE event_id = ?", (number, twice[0]))
+    clip = y.con.execute("SELECT id FROM clips WHERE event_id = ?", (twice[0],)).fetchone()[0]
+    y.con.executemany(
+        "INSERT INTO legacy_detections (file_name, event_id, at_utc_ms, conf, clip_id) VALUES (?, ?, 1, 0.9, ?)",
+        [("jay.mp3", twice[0], clip), ("other.mp3", twice[1], None)],
+    )
+    path = {e: y.con.execute(CLIP, (e,)).fetchone()[0] for e in twice}
+    assert recordings.delete(y.data, y.con, twice, user_id=None, now_ms=NOW + 1)["deleted"] == 2
+    assert y.con.execute("SELECT count(DISTINCT id), count(*) FROM deleted_clips").fetchone()[:] == (3, 3)
+    assert recordings.restore(y.data, y.con, [*twice, jay])["restored"] == 3
+    for event in twice:
+        assert (
+            y.con.execute(CLIP, (event,)).fetchone()[0] == path[event]
+            and (y.data.clips / path[event]).is_file()
+        )
+    # What came from a BirdNET-Pi still knows its own recording.
+    linked = y.con.execute(
+        "SELECT c.event_id FROM legacy_detections l JOIN clips c ON c.id = l.clip_id WHERE l.file_name = 'jay.mp3'"
+    ).fetchall()
+    assert [r[0] for r in linked] == [twice[0]]
+    assert y.con.execute("SELECT count(*) FROM reviews WHERE verdict = 'yes'").fetchone()[0] == 3
+
+
+def test_a_browser_asks_whether_a_recording_is_still_the_same(yard):
+    """A browser could keep a recording for a year without asking. After a full backup of another station
+    was restored, it played the old one for the bird that has that number now."""
+    y = yard
+    client = signed_in(create_app(y.data, clock=lambda: NOW, run_jobs=False), y.data)
+    event = y.cardinals[0]
+    for params in ({}, {"pitch": -5}, {"format": "wav"}):
+        first = client.get(f"/api/v2/clips/{event}", params=params)
+        assert first.headers["cache-control"] == "private, no-cache"
+        known = {"If-None-Match": first.headers["etag"]}
+        same = client.get(f"/api/v2/clips/{event}", params=params, headers=known)
+        assert same.status_code == 304 and same.content == b""
+        some = client.get(f"/api/v2/clips/{event}", params=params, headers={"Range": "bytes=0-99"})
+        assert some.status_code == 206 and some.content == first.content[:100]
+        # Another recording at the same address, whatever its date says: never the copy of the one before.
+        path = y.data.clips / y.con.execute(CLIP, (event,)).fetchone()[0]
+        kept, when = path.read_bytes(), path.stat().st_mtime
+        sf.write(path, tone(1500, 3.0), RATE, format="FLAC")
+        os.utime(path, (when - 5000, when - 5000))
+        other = client.get(f"/api/v2/clips/{event}", params=params, headers=known)
+        assert other.status_code == 200 and other.content != first.content
+        path.write_bytes(kept)
+
+
+def _hear(data, sci: str, common: str, clock: str, hz: float) -> tuple[int, int]:
+    """A bird and a dog heard at a station that is closed again after: their numbers."""
+    con = connect(data.db_path)
+    try:
+        repo, clips = Repository(con), ClipStore(data.clips, "flac")
+        start = at(TODAY, clock)
+        stamp = local_stamp(start, TZ)
+        mic = repo.ensure_source("Garden mic", "alsa")
+        event = repo.insert_event(
+            species_id=repo.ensure_species(sci, common), source_id=mic, model_id=repo.ensure_model(ModelInfo("test", "1", RATE, 3.0)),
+            start_ms=start, end_ms=start + 3000, stamp=stamp, max_conf=0.9, mean_conf=0.9, hits=2,
+        )  # fmt: skip
+        rel, codec, size, ms = clips.save(event, TODAY, tone(hz), RATE)
+        repo.add_clip(event, rel, codec=codec, sample_rate=RATE, duration_ms=ms, size_bytes=size)
+        dog = repo.add_other_sound(
+            "Dog", source_id=mic, start_ms=start, end_ms=start + 3000, stamp=stamp, max_conf=0.9, hits=2
+        )
+        rel, codec, size, ms = clips.save_sound(dog, TODAY, tone(hz / 2), RATE)
+        repo.set_sound_recording(dog, rel, codec=codec, duration_ms=ms, size_bytes=size)
+        return event, dog
+    finally:
+        con.close()
+
+
+def _plays(data, address: str) -> float | int:
+    """How high the recording at this address sounds, or why it can't be played."""
+    app = create_app(data, clock=lambda: NOW, run_jobs=False)
+    answer = signed_in(app, data).get(address)
+    app.state.wrennie.pool.close()
+    if answer.status_code != 200:
+        return answer.status_code
+    samples, rate = sf.read(io.BytesIO(answer.content), dtype="float32")
+    return peak_hz(samples, rate)
+
+
+def _bare(folder) -> DataDir:
+    """A station with nothing heard yet."""
+    station = Station(folder)
+    station.con.close()
+    return station.data
+
+
+def test_what_is_heard_after_a_restore_takes_no_recordings_place(tmp_path):
+    """A backup holds the detections, not the recordings. After an older one was restored, birds were
+    given the same numbers again, and their recordings took the place of the ones that had them."""
+    data = _bare(tmp_path / "one")
+    older = backup.make(data, "manual", now_ms=NOW)
+    jay, dog = _hear(data, "Cyanocitta cristata", "Blue Jay", "05:10", 3000)
+    before = backup.restore(data, older, now_ms=NOW + 10_000)
+    wren, dog2 = _hear(data, "Troglodytes aedon", "House Wren", "05:40", 5000)
+    assert (wren, dog2) == (jay, dog)  # the same numbers, on the same day
+    low = "?pitch=-12"
+    assert _plays(data, f"/api/v2/clips/{wren}") == pytest.approx(5000, rel=0.01)
+    assert _plays(data, f"/api/v2/clips/{wren}{low}") == pytest.approx(2500, rel=0.01)
+    # Thought better of: the restore is undone, and every recording is the one it was.
+    backup.restore(data, before, now_ms=NOW + 20_000)
+    assert _plays(data, f"/api/v2/clips/{jay}") == pytest.approx(3000, rel=0.01)
+    assert _plays(data, f"/api/v2/clips/{jay}{low}") == pytest.approx(1500, rel=0.01)
+    assert _plays(data, f"/api/v2/sounds/{dog}/clip") == pytest.approx(1500, rel=0.01)
+
+
+def test_another_stations_backup_never_plays_this_ones_recordings(tmp_path):
+    """Moved to a new card that has listened a while: the backup's birds have numbers that this card's
+    recordings have too."""
+    old, new = _bare(tmp_path / "old"), _bare(tmp_path / "new")
+    jay, dog = _hear(old, "Cyanocitta cristata", "Blue Jay", "05:10", 3000)
+    assert _hear(new, "Troglodytes aedon", "House Wren", "05:40", 5000) == (jay, dog)
+    backup.restore(new, backup.make(old, "manual", now_ms=NOW), now_ms=NOW + 10_000)
+    assert _plays(new, f"/api/v2/clips/{jay}") == 410  # (its recording is on the old card)
+    assert _plays(new, f"/api/v2/sounds/{dog}/clip") == 410
+
+
 def test_after_thirty_days_deleted_things_go_for_good(yard):
     y = yard
     event = y.cardinals[0]
@@ -497,11 +666,11 @@ def test_a_recording_in_other_forms(yard):
     samples, rate = sf.read(io.BytesIO(lowered.content), dtype="float32")
     assert peak_hz(samples, rate) == pytest.approx(2000, rel=0.01)
     # Made once, then kept.
-    kept = sorted(p.name for p in (y.data.cache / "clips").iterdir())
-    assert f"{event}-12st.flac" in kept and f"{event}.wav" in kept
-    stamp = (y.data.cache / "clips" / f"{event}-12st.flac").stat().st_mtime_ns
+    kept = {p.name for p in (y.data.cache / "clips").iterdir()}
+    which = recordings.identity(y.data.clips / y.con.execute(CLIP, (event,)).fetchone()[0])
+    assert {f"{event}-{which}-12st.flac", f"{event}-{which}.wav"} <= kept
     client.get(f"/api/v2/clips/{event}", params={"pitch": -12})
-    assert (y.data.cache / "clips" / f"{event}-12st.flac").stat().st_size > 0 and stamp > 0
+    assert {p.name for p in (y.data.cache / "clips").iterdir()} == kept
     assert client.get(f"/api/v2/clips/{event}", params={"pitch": -30}).status_code == 422
     assert client.get(f"/api/v2/clips/{y.unrecorded}", params={"format": "wav"}).status_code == 404
     assert set(client.get("/api/v2/recordings").json()["formats"]) >= {"original", "wav"}

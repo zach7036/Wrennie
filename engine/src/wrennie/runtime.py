@@ -37,6 +37,7 @@ def open_store(data: DataDir, *, starting: bool = False):
     """
     from . import backup, startover
     from .store import Repository, connect, migrate
+    from .store.repo import note_highest
 
     alone = starting and not backup.running(data)
     if alone and (restored := backup.apply_staged(data)):
@@ -47,6 +48,7 @@ def open_store(data: DataDir, *, starting: bool = False):
         backup.prune(data)  # keeps the two newest copies made before migrations
     if alone:
         startover.settle(con, data)
+        note_highest(con)  # (alerts may have got further than the detections there are now)
     repo = Repository(con)
     _settle_afresh(repo)
     return con, repo

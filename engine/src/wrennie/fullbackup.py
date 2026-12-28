@@ -427,7 +427,7 @@ class Incoming:
     def finish(self) -> dict:
         """Everything has arrived: check it all, and mark the staging folder ready. Returns what
         the backup holds. Raises BackupError, leaving nothing behind, when it doesn't check out."""
-        from .backup import cancel
+        from .backup import DECIDING, cancel
         from .store.db import latest_schema
 
         try:
@@ -499,8 +499,9 @@ class Incoming:
                 "bytes": self.received,
             }
             (self.staging / READY).write_text(json.dumps(summary), encoding="utf-8")
-            cancel(self.data)  # what was waiting to be restored gives way, now that this one is good
-            os.rename(self.staging, self.data.root / STAGING)
+            with DECIDING:
+                cancel(self.data)  # what was waiting to be restored gives way, now that this one is good
+                os.rename(self.staging, self.data.root / STAGING)
             return summary
         except BaseException:
             self.discard()

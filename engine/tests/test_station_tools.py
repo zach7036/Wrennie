@@ -41,6 +41,7 @@ from wrennie import (
 from wrennie.api import create_app
 from wrennie.api.livefeed import sse_messages
 from wrennie.audio.sources import ProcessSource
+from wrennie.clips import ClipStore
 from wrennie.config import SecretStore, SettingsStore
 from wrennie.engine import RESTART_KEY
 from wrennie.jobs import tasks
@@ -1044,11 +1045,47 @@ def test_a_start_that_fails_puts_every_recording_back(tmp_path, monkeypatch, whe
     monkeypatch.setattr(startover, "connect", lambda path: Busy(real(path)))
     failed = admin.post("/api/v2/start-over", json={"confirm": "start over"})
     assert failed.status_code == 503 and "nothing was deleted" in failed.json()["detail"]
-    assert _whole(s) and (s.data.clips / "x" / "2.flac").read_bytes() == b"new!"
+    new = s.data.clips / "x" / "2.flac"  # (with the database busy, the recordings were never moved)
+    assert _whole(s) and (new.read_bytes() == b"new!" if when == "removing" else not new.exists())
     # And it can be done after all, once the database can be written to.
     monkeypatch.undo()
     assert admin.post("/api/v2/start-over", json={"confirm": "start over"}).json()["detections"] == 1
     assert not s.data.clips.exists()
+
+
+def test_a_bird_that_sings_meanwhile_waits_and_belongs_to_the_new_history(tmp_path, monkeypatch):
+    """The engine saves a detection and its recording together. Saved between the moment the folders were
+    moved and the moment the detections were deleted, its detection went and its file stayed for good."""
+    s = _a_station_with_recordings(tmp_path)
+    set_aside, saved, singing = startover._set_aside, [], []
+
+    def sings():
+        con = connect(s.data.db_path)
+        repo, clips = Repository(con), ClipStore(s.data.clips, "flac")
+        with repo.transaction():
+            event = repo.insert_event(
+                species_id=1, source_id=1, model_id=1, start_ms=NOW, end_ms=NOW + 3000,
+                stamp=local_stamp(NOW, TZ), max_conf=0.9, mean_conf=0.9, hits=2,
+            )  # fmt: skip
+            rel, codec, size, ms = clips.save(event, TODAY, np.zeros(4800, dtype=np.float32), 48000)
+            repo.add_clip(event, rel, codec=codec, sample_rate=48000, duration_ms=ms, size_bytes=size)
+        con.close()
+        saved.append((event, rel))
+
+    def and_a_bird_sings(data):
+        going = set_aside(data)
+        singing.append(threading.Thread(target=sings))
+        singing[0].start()
+        singing[0].join(0.6)
+        assert singing[0].is_alive() and not saved  # it waits its turn
+        return going
+
+    monkeypatch.setattr(startover, "_set_aside", and_a_bird_sings)
+    assert startover.start_over(s.data)["detections"] == 1
+    singing[0].join(20)
+    ((event, rel),) = saved
+    assert [tuple(r) for r in s.con.execute("SELECT event_id, path FROM clips")] == [(event, rel)]
+    assert [p for p in s.data.clips.rglob("*") if p.is_file()] == [s.data.clips / rel]
 
 
 def test_a_start_cut_short_by_a_power_cut_is_settled_at_the_next_one(tmp_path, monkeypatch):

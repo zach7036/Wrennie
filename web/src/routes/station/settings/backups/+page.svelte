@@ -153,12 +153,12 @@
 		at?.scrollIntoView({ block: 'nearest' });
 	}
 	/** What it holds has been seen, and it is to be restored. */
-	async function accept() {
+	async function accept(offer_id: string | undefined) {
 		busy = true;
 		unsent = null;
 		note = null;
 		try {
-			await api.acceptRestore();
+			await api.acceptRestore(offer_id);
 		} catch (e) {
 			unsent = e instanceof ApiError || e instanceof Error ? e.message : String(e);
 		} finally {
@@ -166,6 +166,22 @@
 			await load();
 		}
 		if (!unsent) await look('restore-waiting');
+	}
+	/** Not after all: the backup that was sent (`offer_id`), or the one that waits for a restart. */
+	async function decline(offer_id?: string) {
+		busy = true;
+		unsent = null;
+		error = null;
+		try {
+			await api.cancelRestore(offer_id);
+		} catch (e) {
+			const why = e instanceof ApiError || e instanceof Error ? e.message : String(e);
+			if (offer_id) unsent = why;
+			else error = why;
+		} finally {
+			busy = false;
+			await load();
+		}
 	}
 	/** A backup's own stamp (YYYYMMDD-HHMMSS, UTC) as a moment. */
 	const stamped = (s: string | null | undefined) => {
@@ -262,7 +278,7 @@
 			{#if !b.restore_pending}
 				<span class="pending-actions">
 					<button class="btn btn-ink sm" type="button" onclick={tryAgain} disabled={busy}>{busy ? 'Checking…' : 'Try again'}</button>
-					<button class="btn btn-line sm" type="button" onclick={() => api.cancelRestore().then(load)}>Don’t restore</button>
+					<button class="btn btn-line sm" type="button" onclick={() => decline()} disabled={busy}>Don’t restore</button>
 				</span>
 			{/if}
 		</div>
@@ -290,7 +306,7 @@
 			{/if}
 			<span class="pending-actions">
 				{#if helper}<button class="btn btn-ink sm" type="button" onclick={restartWrennie}>Restart Wrennie now</button>{/if}
-				<button class="btn btn-line sm" type="button" onclick={() => api.cancelRestore().then(load)}>Don’t restore</button>
+				<button class="btn btn-line sm" type="button" onclick={() => decline()} disabled={busy}>Don’t restore</button>
 			</span>
 		</div>
 	{/if}
@@ -388,8 +404,8 @@
 				{@render passwords(!!held.secrets)}
 			</span>
 			<span class="pending-actions">
-				<button class="btn btn-ink sm" type="button" onclick={accept} disabled={busy}>{busy ? 'Checking…' : 'Restore this backup'}</button>
-				<button class="btn btn-line sm" type="button" onclick={() => api.cancelRestore().then(load)} disabled={busy}>Don’t restore</button>
+				<button class="btn btn-ink sm" type="button" onclick={() => accept(held.offer_id)} disabled={busy}>{busy ? 'Checking…' : 'Restore this backup'}</button>
+				<button class="btn btn-line sm" type="button" onclick={() => decline(held.offer_id)} disabled={busy}>Don’t restore</button>
 			</span>
 		</div>
 	{/if}

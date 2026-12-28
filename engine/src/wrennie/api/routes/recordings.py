@@ -4,9 +4,10 @@
 from __future__ import annotations
 
 import unicodedata
+from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -99,8 +100,24 @@ def recordings_zip(ctx: App, con: Db, ids: Annotated[str, Query(max_length=8000)
     )
 
 
+def _sound_file(
+    request: Request, recording: Path, file: Path, media_type: str, *, form: str = "", **headers: str
+) -> Response:
+    """A recording, or ``file``: a copy of it in another ``form``. A browser may keep it, but asks each
+    time whether it is still the one at this address: after a backup is restored, the same number can
+    be another bird's."""
+    try:
+        tag = f'"{recordings.identity(recording)}{form}"'
+    except OSError as exc:  # (removed this moment)
+        raise HTTPException(410, "The recording is no longer on the station.") from exc
+    headers |= {"Cache-Control": "private, no-cache", "ETag": tag}
+    if tag in request.headers.get("if-none-match", ""):
+        return Response(status_code=304, headers=headers)
+    return FileResponse(file, media_type=media_type, headers=headers)
+
+
 @router.get("/sounds/{sound_id}/clip")
-def sound_clip(sound_id: int, ctx: App, con: Db) -> FileResponse:
+def sound_clip(sound_id: int, request: Request, ctx: App, con: Db) -> Response:
     """The recording kept of a sound that isn't a bird (a dog, an engine), as it was saved."""
     row = con.execute("SELECT clip_path, clip_codec FROM other_sounds WHERE id = ?", (sound_id,)).fetchone()
     if row is None or not row["clip_path"]:
@@ -111,23 +128,20 @@ def sound_clip(sound_id: int, ctx: App, con: Db) -> FileResponse:
         raise HTTPException(404, "There’s no recording of this sound.") from exc
     if not path.exists():
         raise HTTPException(410, "The recording is no longer on the station.")
-    return FileResponse(
-        path,
-        media_type=recordings.media_type(path, row["clip_codec"]),
-        headers={"Cache-Control": "private, max-age=86400"},
-    )
+    return _sound_file(request, path, path, recordings.media_type(path, row["clip_codec"]))
 
 
 @router.get("/clips/{event_id}")
 def clip(
     event_id: int,
+    request: Request,
     ctx: App,
     con: Db,
     fmt: Annotated[Literal["original", "wav", "mp3"], Query(alias="format")] = "original",
     pitch: Annotated[int, Query(ge=-24, le=0)] = 0,
     download: bool = False,
     clip: int | None = None,
-) -> FileResponse:
+) -> Response:
     """A detection's recording: as it was saved, or as WAV or MP3, or ``pitch`` semitones lower at
     the same speed (for ears that have lost the high notes). ``download`` names the file. A
     detection brought in from a BirdNET-Pi can have several recordings: ``clip`` picks one of them
@@ -149,18 +163,18 @@ def clip(
     try:
         # (Played, it comes in a form a browser can play; downloaded, as it was saved.)
         file, media_type = recordings.rendered(
-            ctx.data, path, event_id, row["codec"], fmt=fmt, pitch=pitch, playing=not download, clip_id=clip
+            ctx.data, path, event_id, row["codec"], fmt=fmt, pitch=pitch, playing=not download
         )
     except recordings.Unavailable as exc:
         raise HTTPException(415, str(exc)) from exc
-    headers = {"Cache-Control": "private, max-age=31536000, immutable"}
+    headers = {}
     if download:
         suffix = file.suffix or CODEC_SUFFIX.get(row["codec"], "")
         name = recordings.download_name(row, ctx.tz(), suffix)
         if pitch:
             name = name[: -len(suffix)] + "_lowered" + suffix if suffix else name + "_lowered"
         headers["Content-Disposition"] = f'attachment; filename="{name}"'
-    return FileResponse(file, media_type=media_type, headers=headers)
+    return _sound_file(request, path, file, media_type, form=f"{pitch}{file.suffix}", **headers)
 
 
 # -- one detection -------------------------------------------------------------------------------

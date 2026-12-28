@@ -85,9 +85,8 @@ def what_goes(con: sqlite3.Connection, data: DataDir) -> dict:
 def _set_aside(data: DataDir) -> list[Path]:
     """Move the folders of recordings out of the way in one step each, and say what to remove.
 
-    The station is listening while this happens. With its folders moved first, a recording saved
-    a moment later lands in a fresh folder and belongs to the new history, and one saved a moment
-    before goes with the old: no detection is left pointing at a recording that was removed.
+    The station is listening while this happens. The database is held meanwhile, so a detection and
+    its recording are saved either before (both go) or after (both belong to the new history).
     A folder that can't be moved (a file in it is open, on Windows) is removed where it is."""
     stamp = round(time.time() * 1000)
     going = []
@@ -143,12 +142,13 @@ def start_over(data: DataDir) -> dict:
         settle(con, data)
         before = what_goes(con, data)
         database = data.db_path.stat().st_size if data.db_path.exists() else 0
-        going = _set_aside(data)
+        going: list[Path] = []
         try:
             # Everything that points at a detection goes with it, so there is nothing for the database
             # to check row by row: with the checks off, each table is emptied in one stroke.
             con.execute("PRAGMA foreign_keys=OFF")
-            con.execute("BEGIN IMMEDIATE")
+            con.execute("BEGIN IMMEDIATE")  # (before the recordings: nothing is saved in between)
+            going = _set_aside(data)
             note_highest(con)  # (numbers carry on, for alerts and for the pages someone has open)
             for table in TABLES:
                 con.execute(f"DELETE FROM {table}")
@@ -161,9 +161,9 @@ def start_over(data: DataDir) -> dict:
             con.execute("COMMIT")
         except BaseException:
             # Every detection is still there, and so are its recordings.
+            _put_back([folder for folder in going if f".{ASIDE}-" in folder.name])
             if con.in_transaction:
                 con.execute("ROLLBACK")
-            _put_back([folder for folder in going if f".{ASIDE}-" in folder.name])
             raise
         finally:
             con.execute("PRAGMA foreign_keys=ON")

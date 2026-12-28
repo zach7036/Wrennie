@@ -1140,6 +1140,8 @@ export interface Backups {
 /** A backup that was sent to the station and checked out. ``created`` is YYYYMMDD-HHMMSS, in UTC. */
 export interface StagedBackup {
 	kind: 'full' | 'backup';
+	/** Which uploaded backup this is: sent back with the decision about it, so that it is about no other. */
+	offer_id?: string;
 	name?: string;
 	created: string | null;
 	station?: string | null;
@@ -2111,9 +2113,10 @@ export const api = {
 	backUpNow: () => post<Backups['task']>('/api/v2/backups', {}),
 	stageRestore: (name: string) => post<{ staged: string; created: string; message: string }>(`/api/v2/backups/${encodeURIComponent(name)}/restore`, {}),
 	/** Restore the backup that was sent, now that what it holds has been seen. */
-	acceptRestore: () => post<{ staged: string }>('/api/v2/backups/restore/accept', {}),
+	acceptRestore: (offer_id: string | undefined) => post<{ staged: string }>('/api/v2/backups/restore/accept', { offer_id }),
 	restoreAgain: () => post<{ staged: string }>('/api/v2/backups/restore/again', {}),
-	cancelRestore: () => del<{ staged: null }>('/api/v2/backups/restore'),
+	/** Don't restore: the backup that was sent (`offer_id`), or the one that waits for a restart. */
+	cancelRestore: (offer_id?: string) => del<{ staged: null }>(`/api/v2/backups/restore${offer_id ? `?offer_id=${encodeURIComponent(offer_id)}` : ''}`),
 	tidyPreview: () => request<TidyPreview>('/api/v2/storage/tidy'),
 	tidyNow: () => post<{ message: string }>('/api/v2/storage/tidy', {}),
 	// Getting the station ready (admins)

@@ -99,7 +99,7 @@ def plan(
 ) -> dict:
     """What tidying, the limit per bird and making room would each remove now, without removing
     anything. ``parts`` says how much each accounts for (a recording both tidying and the limit
-    would remove is in both); ``ids`` says which, and ``clip_ids`` is all of them."""
+    would remove is in both); ``ids`` says which, ``clip_ids`` is all of them, and ``events`` whose each is."""
     store = settings.storage
     today = from_utc_ms(now_ms, ZoneInfo(settings.location.timezone)).date()
     before = (today - dt.timedelta(days=store.keep_all_days)).isoformat()
@@ -109,6 +109,7 @@ def plan(
     making_room = low and store.when_full == "thin"
 
     remove: dict[int, int] = {}
+    events: dict[int, int] = {}
     ids: dict[str, list[int]] = {part: [] for part in PARTS}
 
     # Each bird's best of all time stay through tidying and making room. They count among a
@@ -120,6 +121,7 @@ def plan(
         if part != "limit" and row[7] in kept:
             return
         remove[row[0]] = row[1]
+        events[row[0]] = row[7]
         ids[part].append(row[0])
 
     # Tidying: beyond the best few of each bird in each month, among recordings older than the
@@ -189,7 +191,31 @@ def plan(
         "ids": ids,
         "sizes": remove,
         "clip_ids": sorted(remove),
+        "events": events,
     }
+
+
+def _remove(con: sqlite3.Connection, data: DataDir, chosen: dict[int, int]) -> set[int]:
+    """Remove these recordings (``{number: its detection}``) and say which went. Working out what may go
+    takes a while on a long history. One that has been pinned or noted since then stays, and so does
+    one that isn't what it was (its detection was deleted, and the number is another's)."""
+    marks = ",".join("?" * len(chosen))
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        rows = con.execute(
+            f"SELECT c.id, c.event_id, c.path FROM clips c WHERE c.id IN ({marks}) AND c.pinned = 0 "
+            "AND c.external = 0 AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.event_id = c.event_id)",
+            list(chosen),
+        ).fetchall()
+        going = {number: path for number, event_id, path in rows if chosen[number] == event_id}
+        for path in going.values():
+            (data.clips / path).unlink(missing_ok=True)
+        con.execute(f"DELETE FROM clips WHERE id IN ({','.join('?' * len(going))})", list(going))
+        con.execute("COMMIT")
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
+    return set(going)
 
 
 def tidy(data: DataDir, *, now_ms: int, force: bool = False) -> str:
@@ -216,22 +242,17 @@ def tidy(data: DataDir, *, now_ms: int, force: bool = False) -> str:
         if not parts:
             return "tidying old recordings is off"
         ids = sorted({i for part in parts for i in what["ids"][part]})
-        removed = 0
-        for start in range(0, len(ids), 500):
-            batch = ids[start : start + 500]
-            marks = ",".join("?" * len(batch))
-            for (path,) in con.execute(f"SELECT path FROM clips WHERE id IN ({marks})", batch).fetchall():
-                (data.clips / path).unlink(missing_ok=True)
-            con.execute(f"DELETE FROM clips WHERE id IN ({marks})", batch)
-            removed += len(batch)
+        removed: set[int] = set()
+        for start in range(0, len(ids), 100):  # (a detection waits to be saved meanwhile: not for long)
+            removed |= _remove(con, data, {i: what["events"][i] for i in ids[start : start + 100]})
     finally:
         con.close()
     if not removed:
         return "nothing to tidy"
-    size = sum(what["sizes"][i] for i in ids)
-    counts = {part: len(what["ids"][part]) for part in parts}
+    size = sum(what["sizes"][i] for i in removed)
+    counts = {part: len(removed.intersection(what["ids"][part])) for part in parts}
     if set(parts) == {"old"} or (counts.get("limit", 0) == 0 and counts.get("room", 0) == 0):
-        note = f"removed {removed} old recordings ({size / 1e6:,.0f} MB)"
+        note = f"removed {len(removed)} old recordings ({size / 1e6:,.0f} MB)"
     else:
         why = [
             text.format(n=counts[part])
@@ -242,7 +263,7 @@ def tidy(data: DataDir, *, now_ms: int, force: bool = False) -> str:
             )
             if counts.get(part)
         ]
-        note = f"removed {removed} recordings ({size / 1e6:,.0f} MB): {', '.join(why)}"
+        note = f"removed {len(removed)} recordings ({size / 1e6:,.0f} MB): {', '.join(why)}"
     if what["short"]:
         note += "; the disk is still short of the free space asked for"
     return note

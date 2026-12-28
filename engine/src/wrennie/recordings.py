@@ -16,6 +16,7 @@ kept for a while in ``<data>/cache/clips/`` so a second play is instant.
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import shutil
 import sqlite3
@@ -308,6 +309,14 @@ def formats() -> list[str]:
     return [f for f in FORMATS if f != "mp3" or mp3_supported()]
 
 
+def identity(file: Path) -> str:
+    """What tells this very file from any other that has been, or will be, at the same address: after
+    a backup is restored, a detection's number can be another bird's."""
+    stat = file.stat()
+    said = f"{file}|{stat.st_mtime_ns}|{stat.st_size}"
+    return hashlib.blake2s(said.encode("utf-8", "surrogatepass"), digest_size=8).hexdigest()
+
+
 def _cache_dir(data: DataDir) -> Path:
     return data.cache / "clips"
 
@@ -321,13 +330,12 @@ def rendered(
     fmt: str = "original",
     pitch: int = 0,
     playing: bool = False,
-    clip_id: int | None = None,
 ) -> tuple[Path, str]:
     """The recording as ``fmt`` (original, wav or mp3), ``pitch`` semitones lower (0 or negative).
     Returns (file, media type). The original, untouched, is the file itself; anything else is made
-    once and kept in the cache (under the recording's own number too, when its detection has
-    several: ``clip_id``). ``playing``: an original saved in a form browsers can't play (a
-    BirdNET-Pi can save its recordings as AIFF, say) comes as WAV."""
+    once and kept in the cache, under a name that belongs to this very file. ``playing``: an
+    original saved in a form browsers can't play (a BirdNET-Pi can save its recordings as AIFF, say)
+    comes as WAV."""
     pitch = max(LOWEST, min(0, int(pitch)))
     if fmt not in FORMATS:
         raise Unavailable("Recordings come as they were saved, or as WAV or MP3.")
@@ -343,13 +351,16 @@ def rendered(
     else:
         out_codec = fmt
     suffix = ".mp3" if out_codec == "mp3" else CODEC_SUFFIX[out_codec]
-    which = f"{event_id}-{clip_id}" if clip_id is not None else f"{event_id}"
-    target = _cache_dir(data) / f"{which}{f'{pitch}st' if pitch else ''}{suffix}"
     try:
-        fresh = target.stat().st_mtime >= source.stat().st_mtime and target.stat().st_size > 0
+        which = identity(source)
+    except OSError as exc:
+        raise Unavailable("This recording couldn't be read.") from exc
+    target = _cache_dir(data) / f"{event_id}-{which}{f'{pitch}st' if pitch else ''}{suffix}"
+    try:
+        made = target.stat().st_size > 0
     except OSError:
-        fresh = False
-    if not fresh:
+        made = False
+    if not made:
         _render(source, target, out_codec, pitch)
     else:
         try:

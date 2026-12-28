@@ -433,10 +433,15 @@ def push_subscribe(body: PushIn, ctx: App, con: Db, identity: Me) -> dict:
     target = next((t for t in store.all() if t.kind == "push"), None)
     if target is None:
         target = store.get(store.add("push", "Pop-ups", now_ms=ctx.clock(), **store.shared("push")))
-    elif not push.devices(con) and (start := store.shared("push")):
+    elif not push.devices(con):
         # Every browser had been taken off: it is new here again, and what it was set to goes.
-        start["config"] = {**dict.fromkeys(ALERT_FIELDS), **start.get("config", {})}
-        store.update(target.id, start)
+        start = store.shared("push")
+        if start:
+            start["config"] = {**dict.fromkeys(ALERT_FIELDS), **start.get("config", {})}
+        if target.level == "reports":  # (no alerts about birds: this browser would never say anything)
+            start.setdefault("level", "unusual")
+        if start:
+            store.update(target.id, start)
     push.subscribe(con, identity.user_id, body.endpoint, body.keys["p256dh"], body.keys["auth"], ctx.clock())
     # (Whatever failed before was another browser's trouble: this one hears from the next alert on.)
     return {"target": store.afresh(target.id).public()}

@@ -8,6 +8,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import re
 import shutil
 import sqlite3
 from pathlib import Path
@@ -864,7 +865,9 @@ def test_a_detection_with_several_recordings_comes_back_whole(repo, data, tmp_pa
     import_birdnetpi(old_station(tmp_path / "birds.db", visit), repo, TZ, clips_root=theirs, adopt=data.clips)
     (event,) = events(repo)
     before = [r[0].rsplit("/", 1)[1] for r in repo.con.execute("SELECT path FROM clips ORDER BY id")]
-    assert before[0] == f"{event['id']}.mp3" and before[1].startswith(f"{event['id']}-")
+    assert len(set(before)) == 2 and all(
+        re.fullmatch(rf"{event['id']}-[0-9a-f]{{8}}\.mp3", n) for n in before
+    )
     recordings.delete(data, repo.con, [event["id"]], user_id=None, now_ms=1)
     taken = repo.insert_event(  # its number is someone else's now
         species_id=event["species_id"],
@@ -880,10 +883,8 @@ def test_a_detection_with_several_recordings_comes_back_whole(repo, data, tmp_pa
     repo.con.execute("UPDATE events SET id = ? WHERE id = ?", (event["id"], taken))
     back = recordings.restore(data, repo.con, [event["id"]])["ids"][event["id"]]
     after = [r[0] for r in repo.con.execute("SELECT path FROM clips WHERE event_id = ? ORDER BY id", (back,))]
-    assert back != event["id"] and [p.rsplit("/", 1)[1] for p in after] == [
-        f"{back}.mp3",
-        f"{back}{before[1][len(str(event['id'])) :]}",
-    ]
+    assert back != event["id"] and len(set(after)) == 2
+    assert all(re.fullmatch(rf"{back}-[0-9a-f]{{8}}\.mp3", p.rsplit("/", 1)[1]) for p in after)
     assert all((data.clips / p).is_file() for p in after)
     linked = repo.con.execute(
         "SELECT count(*) FROM legacy_detections l JOIN clips c ON c.id = l.clip_id WHERE l.event_id = ?",

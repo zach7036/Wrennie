@@ -1,4 +1,5 @@
-"""Where clips live on disk. Paths derive from the event id, so renames never touch files."""
+"""Where clips live on disk. A file is named after its event's number, so renaming a bird never
+touches files, and has a few letters of its own, so that it never takes the place of another."""
 
 from __future__ import annotations
 
@@ -7,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from .audio.files import CODEC_SUFFIX, pick_codec, write_clip
+from .store.repo import recording_name
 
 SOUNDS = "sounds"  # under the clips folder: recordings of sounds that aren't birds
 
@@ -16,16 +18,12 @@ class ClipStore:
         self.root = Path(root)
         self.preferred = codec
 
-    def relative_path(self, event_id: int, local_date: str, codec: str) -> str:
-        year, month, day = local_date.split("-")
-        return f"{year}/{month}/{day}/{event_id}{CODEC_SUFFIX[codec]}"
-
     def save(
         self, event_id: int, local_date: str, samples: np.ndarray, sample_rate: int
     ) -> tuple[str, str, int, int]:
         """Encode and write a clip. Returns (relative path, codec, size in bytes, duration in ms)."""
         codec = pick_codec(self.preferred, sample_rate)
-        rel = self.relative_path(event_id, local_date, codec)
+        rel = recording_name(local_date.replace("-", "/"), event_id, CODEC_SUFFIX[codec])
         size = write_clip(self.root / rel, samples, sample_rate, codec)
         return rel, codec, size, round(len(samples) * 1000 / sample_rate)
 
@@ -34,8 +32,7 @@ class ClipStore:
     ) -> tuple[str, str, int, int]:
         """The same for a sound that isn't a bird: its recordings live apart, under ``sounds/``."""
         codec = pick_codec(self.preferred, sample_rate)
-        year, month, day = local_date.split("-")
-        rel = f"{SOUNDS}/{year}/{month}/{day}/{sound_id}{CODEC_SUFFIX[codec]}"
+        rel = recording_name(f"{SOUNDS}/{local_date.replace('-', '/')}", sound_id, CODEC_SUFFIX[codec])
         size = write_clip(self.root / rel, samples, sample_rate, codec)
         return rel, codec, size, round(len(samples) * 1000 / sample_rate)
 

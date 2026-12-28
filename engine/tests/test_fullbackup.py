@@ -666,7 +666,8 @@ def test_the_app_downloads_a_full_backup_and_takes_one_back(station, tmp_path):
     actions = [e["action"] for e in admin2.get("/api/v2/audit").json()["items"]]
     assert "backup_uploaded" in actions and "restore_staged" not in actions
     assert member2.post("/api/v2/backups/restore/accept").status_code == 403
-    assert admin2.post("/api/v2/backups/restore/accept").json() == {"staged": "full"}
+    seen = {"offer_id": taken["staged"]["offer_id"]}
+    assert admin2.post("/api/v2/backups/restore/accept", json=seen).json() == {"staged": "full"}
     listing = admin2.get("/api/v2/backups").json()
     assert listing["restore_pending"] == "full" and listing["restore_offered"] is None
     assert listing["restore_full"]["station"] == "Maple Lane"
@@ -691,7 +692,8 @@ def test_the_app_downloads_a_full_backup_and_takes_one_back(station, tmp_path):
     listing = admin2.get("/api/v2/backups").json()
     assert listing["restore_pending"] is None and listing["restore_offered"] == taken["staged"]
     assert not restart()
-    assert admin2.post("/api/v2/backups/restore/accept").json() == {"staged": name}
+    seen = {"offer_id": taken["staged"]["offer_id"]}
+    assert admin2.post("/api/v2/backups/restore/accept", json=seen).json() == {"staged": name}
     assert admin2.post("/api/v2/backups/upload", content=b"\x1f\x8b not really gzip").status_code == 422
     assert not list(there.backups.glob(".upload*"))
     assert (
@@ -704,6 +706,80 @@ def test_the_app_downloads_a_full_backup_and_takes_one_back(station, tmp_path):
     assert admin2.post(f"/api/v2/backups/{name}/restore").status_code == 200
     assert backup.pending(there) == name and backup.offered(there) is None
     assert not (there.root / fullbackup.STAGING).exists()
+
+
+@pytest.mark.parametrize("first", ("full", "ordinary"))
+@pytest.mark.parametrize("second", ("full", "ordinary"))
+def test_a_choice_is_about_the_backup_that_was_seen(station, tmp_path, first, second):
+    """Two people, or two tabs: one looks at what a backup holds while another sends a different one. The
+    first one's "Restore this backup" restored the other's."""
+    oak = other(tmp_path, "oak")
+    settings = oak.load()
+    oak.save(settings.model_copy(update={"station_name": "Oak Hollow"}))
+    files = {
+        kind: {
+            name: whole(data) if kind == "full" else backup.make(data, "manual", now_ms=NOW).read_bytes()
+            for name, data in (("Maple Lane", station), ("Oak Hollow", oak))
+        }
+        for kind in ("full", "ordinary")
+    }
+    here = other(tmp_path, "here")
+    app = create_app(here, clock=lambda: NOW, run_jobs=False)
+    one, two = signed_in(app, here), signed_in(app, here)
+    accept, cancel = "/api/v2/backups/restore/accept", "/api/v2/backups/restore"
+
+    def send(tab, kind, name) -> dict:
+        assert tab.post("/api/v2/backups/upload", content=files[kind][name]).status_code == 200
+        held = tab.get("/api/v2/backups").json()["restore_offered"]
+        assert held["station"] == name
+        return held
+
+    seen = send(one, first, "Maple Lane")
+    newer = send(two, second, "Oak Hollow")
+    assert seen["offer_id"] != newer["offer_id"]
+    # What the first one chose is about a backup that is gone: neither is restored, neither is removed.
+    for said in ({"offer_id": seen["offer_id"]}, {}, None):
+        refused = one.post(accept, json=said)
+        assert (
+            refused.status_code == 409 and "A different backup has been uploaded" in refused.json()["detail"]
+        )
+    assert one.delete(cancel, params={"offer_id": seen["offer_id"]}).status_code == 409
+    assert backup.pending(here) is None and backup.offered(here) == newer
+    # Having looked again, they can: and then the other tab's page is the one that is out of date.
+    assert one.post(accept, json={"offer_id": newer["offer_id"]}).status_code == 200
+    late = two.delete(cancel, params={"offer_id": newer["offer_id"]})
+    assert late.status_code == 409 and "It hasn’t been canceled" in late.json()["detail"]
+    again = two.post(accept, json={"offer_id": newer["offer_id"]})
+    assert again.status_code == 409 and "Another restore has been chosen" in again.json()["detail"]
+    assert backup.pending(here) in ("full", newer["name"])
+    assert two.delete(cancel).status_code == 200 and backup.pending(here) is None
+    # The same file sent twice is two offers.
+    twice = [send(one, first, "Maple Lane") for _ in range(2)]
+    assert twice[0]["offer_id"] != twice[1]["offer_id"]
+    assert one.delete(cancel, params={"offer_id": twice[1]["offer_id"]}).status_code == 200
+    assert backup.offered(here) is None
+
+
+def test_a_download_that_never_began_is_over(station, monkeypatch):
+    """It is written down who downloads a backup. When that couldn't be done nothing was sent, but every
+    later download, and starting over, was refused until Wrennie restarted."""
+    from wrennie.auth import AuthStore
+
+    admin = signed_in(create_app(station, clock=lambda: NOW, run_jobs=False), station)
+    audit = AuthStore.audit
+
+    def busy(self, action, **how):
+        if action == "full_backup_downloaded":
+            raise sqlite3.OperationalError("database is locked")
+        return audit(self, action, **how)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(AuthStore, "audit", busy)
+        with pytest.raises(sqlite3.OperationalError):
+            admin.get("/api/v2/backups/full.tar")
+    assert not list(station.backups.glob(".full-*"))
+    assert admin.get("/api/v2/backups").json()["full"]["downloading"] is False
+    assert admin.get("/api/v2/backups/full.tar").status_code == 200
 
 
 def test_a_download_and_starting_over_wait_for_each_other(station, monkeypatch):

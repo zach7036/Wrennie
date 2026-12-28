@@ -338,7 +338,7 @@ integrations). Capture never waits on the internet.
 | `species` | Stable ids, scientific names, and each one's common name in the station's language (all renamed when the language changes); `kind` tells birds from other sounds. `species_names` is kept for names in several languages at once and holds nothing yet |
 | `sources`, `models` | Audio sources; model name, version, checksum and parameters |
 | `events` | UTC start/end in milliseconds plus the local offset, date and hour; species, source and model; best and mean confidence, how many windows agreed and where the clearest moment is; a second opinion's score, when there is one; what the station decided (`auto_status`) and what stands now (`status`); flags; whether it was heard live or imported; and the bird BirdNET first named, when someone has said it was another |
-| `clips` | Path derived from the event id (so renames never touch files), codec, length, pinned/protected; and a copy of its event's bird, time, day and confidence (kept right by triggers), so the Recordings library reads a page of recordings without walking every detection |
+| `clips` | Path (named after the event's number, so renaming a bird never touches files, with letters no other file has), codec, length, pinned/protected; and a copy of its event's bird, time, day and confidence (kept right by triggers), so the Recordings library reads a page of recordings without walking every detection |
 | `deleted_events`, `deleted_clips`, `deleted_reviews`, `deleted_note_links`, `deleted_legacy` | Recently deleted: detections taken out of `events` altogether, with everything needed to put them back for thirty days; `deleted_legacy` stays afterwards, so a BirdNET-Pi re-import doesn't bring them back |
 | `reviews` | Answers: yes, no or can't tell, with a request id so a retried answer is recorded once; a no can name another bird or say why (`reason`: not a wild bird, not a bird at all, another bird nobody could name); who answered; and what ties a whole visit's answers together (`batch`). An answer taken back is marked, not removed |
 | `review_birds`, `spot_checks` | What became of a bird's question in Review: dropped after a no to each recording played (with what it had before, so undoing gives it back), or left out of the list of birds with nothing to play; counted detections picked at random each night for someone to listen to, with how many each day's picks were drawn from |
@@ -411,7 +411,9 @@ Reviewed false positives are excluded through one shared query layer, so every p
 - **Other forms of a recording**: `GET /clips/{id}?format=wav|mp3` converts on request, and
   `?pitch=-12` gives the same recording an octave lower at the same speed (a phase vocoder in numpy,
   `audio/pitch.py`; a few tenths of a second per clip), for ears that have lost the high notes.
-  Converted copies are kept in `<data>/cache/clips/` for two weeks (300 MB at most), and
+  Converted copies are kept in `<data>/cache/clips/` for two weeks (300 MB at most), each under a name
+  that belongs to the very file it was made from. A browser may keep a recording too, but asks each
+  time whether it is still the same (`ETag`): after a restore, a number can be another bird's.
   `/recordings.zip?ids=` streams several recordings with a list of what they are.
 - **Backups** (`wrennie/backup.py`): nightly at 03:15 (weekly on Sundays), a consistent copy of the
   database made with `VACUUM INTO` while listening carries on, plus the settings and, only if asked,
@@ -453,18 +455,23 @@ Reviewed false positives are excluded through one shared query layer, so every p
   (empty, or shorter than the size noted when they were saved).
 - **Nothing is restored before someone has seen that.** A file that checks out is only offered
   (`restore-offered`, for the Backups page to show), and stays so however often Wrennie restarts.
-  `POST /backups/restore/accept` stages it; `wrennie backup restore` asks. An incomplete backup can
+  `POST /backups/restore/accept` stages it; `wrennie backup restore` asks. Each upload has an `offer_id`
+  that the choice names: when another backup was sent meanwhile, the answer is 409 and nothing is
+  restored or removed until that one has been seen. An incomplete backup can
   still be restored: the detections are all there. It then takes the station's place at the next
   start: database, settings and recordings (the recordings it replaces are not kept: a disk rarely
   has room for both).
-- **Starting over** (`wrennie/startover.py`) is all or nothing too. The folders of recordings are
-  moved out of the way first, then every table is emptied in one transaction, and only then are the
-  folders removed. If the database can't be written to, they go back where they were. If the power
+- **Starting over** (`wrennie/startover.py`) is all or nothing too. In one transaction, during which
+  no detection can be saved, the folders of recordings are moved out of the way and every table is
+  emptied; only then are the folders removed. If the database can't be written to, they go back where they were. If the power
   goes in between, the next start finds what was moved, and removes it or puts it back by whether
   that transaction was done (`startover.emptied`).
-- **A detection's number is never given twice**, not even after it is deleted for good or the
-  station starts over (`events.highest`): alerts, and the pages someone has open, go by the number of
-  the last detection they were told of.
+- **A number is never given twice** (`repo.NUMBERED`: detections, recordings and answers), not even
+  after a detection is deleted for good or the station starts over (`events.highest` and the others
+  in `meta`): Recently deleted keeps rows under their numbers, and alerts, and the pages someone has
+  open, go by the number of the last detection they were told of. Restoring an older backup does turn
+  the numbers back with the database; so a recording's file is never found by number alone, and no
+  recording ever takes another's place on the disk (`repo.recording_name`).
 - **A restore is done whole or not at all** (`backup.put_back`). The room for it, with the copy of
   what it replaces, is asked about before it is staged, and before a full backup is sent. At the
   start, everything is put in place by renaming; whatever goes wrong, what was moved is moved back,

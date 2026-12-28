@@ -220,6 +220,21 @@ def test_a_bird_after_one_deleted_for_good_is_told_of_all_the_same(station):
     assert s.heard("Avis 7", "Bird 7", at(TODAY, "05:57")) > max(new) and follow() == 1
 
 
+def test_alerts_that_got_further_than_the_detections_come_again(station):
+    """A station that an earlier version gave the same numbers out twice: its alerts had got further than
+    any detection it has. The birds after a start with this version are told of."""
+    from wrennie.runtime import open_store
+
+    s = station
+    s.targets().add("webhook", "Kitchen", now_ms=NOW, level="everything", secret={"url": "https://x.example"})
+    told = s.heard("Avis 1", "Bird 1", at(TODAY, "05:01")) + 32
+    s.repo.set_meta("notify.cursor", str(told))
+    con, _ = open_store(s.data, starting=True)
+    con.close()
+    assert s.heard("Avis 2", "Bird 2", at(TODAY, "05:02")) == told + 1
+    assert delivery.follow(s.con, s.targets().all(), NOW, TZ, s.data.load().location) == 1
+
+
 def test_a_bird_set_to_never_stays_quiet(station):
     s = station
     t = s.targets()
@@ -1238,3 +1253,14 @@ def test_subscribing_a_browser_in_the_app(station, monkeypatch):
     )
     now = back.json()["target"]
     assert (now["id"], now["level"], now["config"]) == (pops, "everything", {})
+    # Nor does one that turns alerts on stay silent because the last one there had bird alerts off.
+    for others in ("everything", None):
+        s.targets().update(pops, {"level": "reports"})
+        if others is None:
+            s.con.execute("DELETE FROM notify_targets WHERE kind = 'webhook'")
+        member.post("/api/v2/push/unsubscribe", json={"endpoint": "https://push.example/desk"})
+        back = member.post(
+            "/api/v2/push/subscriptions",
+            json={"endpoint": "https://push.example/desk", "keys": {"p256dh": "k", "auth": "a"}},
+        )
+        assert back.json()["target"]["level"] == (others or "unusual")

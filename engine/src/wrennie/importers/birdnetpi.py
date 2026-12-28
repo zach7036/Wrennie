@@ -74,7 +74,7 @@ from ..models.base import HUMAN_CLASSES, NON_BIRD_CLASSES, ModelInfo, slope_from
 from ..store import Repository
 from ..store.library import LINKED_ROWS
 from ..store.queries import BIRDNETPI_WORD, STANDING, species_standing
-from ..store.repo import INSIGHTS_BASIS
+from ..store.repo import INSIGHTS_BASIS, recording_name
 from ..sun import sun_times
 from ..timeutil import from_utc_ms, local_stamp, to_utc_ms
 
@@ -1285,8 +1285,8 @@ class _Run:
         marks = ",".join("?" * len(moved))
         self.con.execute(
             "UPDATE clips SET event_id = ? WHERE id IN (SELECT clip_id FROM legacy_detections "
-            f"WHERE file_name IN ({marks}) AND clip_id IS NOT NULL)",
-            (new_id, *moved),
+            f"WHERE file_name IN ({marks}) AND clip_id IS NOT NULL) AND event_id = ?",
+            (new_id, *moved, event_id),
         )
         self.con.execute(
             f"UPDATE legacy_detections SET event_id = ? WHERE file_name IN ({marks})", (new_id, *moved)
@@ -1564,7 +1564,7 @@ class _Run:
         # file, off its card.
         rate, length = _heard(path) if first else (48000, 0)
         suffix = path.suffix.lower()
-        stored = f"{day[:4]}/{day[5:7]}/{day[8:10]}/{event_id}{'' if first else f'-{clip_id}'}{suffix}"
+        stored = recording_name(day.replace("-", "/"), event_id, suffix)
         target = self.adopt / stored
         target.parent.mkdir(parents=True, exist_ok=True)
         try:
@@ -2302,8 +2302,7 @@ def keep_linked(
     from now on, so they stay when BirdNET-Pi is gone. BirdNET-Pi's files are only read. Each copy
     stands on its own: stopped half way, the rest still play from where they were, and running it
     again carries on. ``spare`` is the room always left on the disk; ``only`` keeps these
-    recordings alone (by number). A detection's first recording is named after it; any others it
-    has, after it and their own number."""
+    recordings alone (by number)."""
     wanted = None if only is None else set(only)
     rows = [
         (*row, con.execute("SELECT local_date FROM events WHERE id = ?", (row[1],)).fetchone()[0])
@@ -2327,14 +2326,11 @@ def keep_linked(
         elif shutil.disk_usage(clips).free < size + spare:
             out["no_room"] += 1
         else:
-            first = con.execute("SELECT min(id) FROM clips WHERE event_id = ?", (event_id,)).fetchone()[0]
-            folder = f"{day[:4]}/{day[5:7]}/{day[8:10]}"
-            stored = f"{folder}/{event_id}{source.suffix.lower()}"
-            if first != clip_id or con.execute("SELECT 1 FROM clips WHERE path = ?", (stored,)).fetchone():
-                stored = f"{folder}/{event_id}-{clip_id}{source.suffix.lower()}"
+            stored = recording_name(day.replace("-", "/"), event_id, source.suffix.lower())
             target = clips / stored
             target.parent.mkdir(parents=True, exist_ok=True)
-            part = target.with_name(target.name + ".part")
+            # (Named after the recording, so that running it again takes the place of one cut short.)
+            part = target.with_name(f"{event_id}-of-{clip_id}.part")
             try:
                 _copy_plain(source, part)
                 os.replace(part, target)

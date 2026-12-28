@@ -44,7 +44,10 @@ STANDING_RULES = "standing.rules"
 # the location model doesn't expect counts on a person's yes alone; a new bird waits for one. 4: a
 # new bird that is likely here counts at once)
 STANDING_RULES_NOW = "4"
-HIGHEST = "events.highest"  # the highest number a detection has had, noted before any is deleted for good
+# Numbers are never given twice: Recently deleted keeps rows under the ones they had, alerts go by the
+# last detection they told of, and an answer is taken back by its own. The highest each of these
+# tables has had is noted in ``meta`` ("events.highest") before rows are deleted for good.
+NUMBERED = ("events", "clips", "reviews")
 # Two detections of one bird, on one microphone, no further apart than this are one: how a bout is
 # put together as it is heard (``detect.EventBuilder``), and so how one a person moves to the bird
 # is counted (``Repository._count_once``).
@@ -88,16 +91,39 @@ class ReviewResult:
     count: int = 1  # how many detections the answer was given to
 
 
-def note_highest(con: sqlite3.Connection) -> None:
-    """Remember the highest number any detection has had, before some are removed for good: numbers
-    carry on from there. Alerts, and the pages someone has open, go by the last one they were told of."""
-    con.execute(
-        """INSERT OR REPLACE INTO meta (key, value)
-           SELECT ?, CAST(max(coalesce((SELECT max(id) FROM events), 0),
-                              coalesce((SELECT max(id) FROM deleted_events), 0),
-                              coalesce((SELECT CAST(value AS INTEGER) FROM meta WHERE key = ?), 0)) AS TEXT)""",
-        (HIGHEST, HIGHEST),
+def _highest(table: str) -> str:
+    """SQL for the highest number ``table`` (one of ``NUMBERED``) has given out."""
+    return (
+        f"max(coalesce((SELECT max(id) FROM {table}), 0), coalesce((SELECT max(id) FROM deleted_{table}), 0), "
+        f"coalesce((SELECT CAST(value AS INTEGER) FROM meta WHERE key = '{table}.highest'), 0))"
     )
+
+
+def _next(table: str) -> str:
+    """SQL for the number a new row of ``table`` gets."""
+    return f"(SELECT {_highest(table)} + 1)"
+
+
+def note_highest(con: sqlite3.Connection) -> None:
+    """Remember the highest numbers given out, before rows are deleted for good: new ones carry on
+    from there. Alerts may have got further than any detection there is now (an earlier version
+    could give the same numbers out again): then detections carry on from where they are."""
+    for table in NUMBERED:
+        con.execute(
+            f"INSERT OR REPLACE INTO meta (key, value) SELECT ?, CAST({_highest(table)} AS TEXT)",
+            (f"{table}.highest",),
+        )
+    con.execute(
+        "UPDATE meta SET value = (SELECT value FROM meta WHERE key = 'notify.cursor') WHERE key = 'events.highest' "
+        "AND CAST(value AS INTEGER) < (SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'notify.cursor')"
+    )
+
+
+def recording_name(folder: str, number: int, suffix: str) -> str:
+    """What a new recording's file is called: ``folder``, the number of what it is a recording of, and
+    letters no other file has. The number alone isn't enough: after an older backup is restored, or
+    another station's, the same number can be another bird's, and its recording may still be there."""
+    return f"{folder}/{number}-{secrets.token_hex(4)}{suffix}"
 
 
 class Repository:
@@ -224,19 +250,14 @@ class Repository:
             # A detection never takes the number of one waiting in Recently deleted (SQLite would
             # hand out the newest number again once its row is gone), so putting that one back, its
             # recording's file and the alerts already sent about it can't be confused with this one.
-            # Nor of one deleted for good (HIGHEST): alerts go by the number they had got to, and
+            # Nor of one deleted for good (NUMBERED): alerts go by the number they had got to, and
             # would take this one for a bird they had told of.
             cur = self.con.execute(
-                """INSERT INTO events (id, species_id, source_id, model_id, start_utc_ms, end_utc_ms, tz_offset_min,
+                f"""INSERT INTO events (id, species_id, source_id, model_id, start_utc_ms, end_utc_ms, tz_offset_min,
                        local_date, local_hour, max_conf, mean_conf, hits, best_offset_ms, auto_status, status,
                        flags, origin, legacy_ref)
-                   VALUES ((SELECT max(coalesce((SELECT max(id) FROM events), 0),
-                                       coalesce((SELECT max(id) FROM deleted_events), 0),
-                                       coalesce((SELECT CAST(value AS INTEGER) FROM meta
-                                                 WHERE key = ?), 0)) + 1),
-                           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES ({_next("events")}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
-                    HIGHEST,
                     species_id,
                     source_id,
                     model_id,
@@ -297,8 +318,9 @@ class Repository:
         pinned: bool = False,
     ) -> int:
         cur = self.con.execute(
-            """INSERT INTO clips (event_id, path, external, codec, sample_rate, duration_ms, bytes, start_offset_ms,
-                   pinned, created_utc_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            f"""INSERT INTO clips (id, event_id, path, external, codec, sample_rate, duration_ms, bytes,
+                   start_offset_ms, pinned, created_utc_ms)
+                   VALUES ({_next("clips")}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 event_id,
                 path,
@@ -375,8 +397,8 @@ class Repository:
                 raise KeyError(f"no event {event_id}")
             when = created_utc_ms or now_utc_ms()
             cur = self.con.execute(
-                "INSERT INTO reviews (event_id, verdict, species_id, request_id, source, created_utc_ms, reason, "
-                "batch, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO reviews (id, event_id, verdict, species_id, request_id, source, created_utc_ms, reason, "
+                f"batch, user_id) VALUES ({_next('reviews')}, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (event_id, verdict, species_id, request_id, source, when, reason, batch, user_id),
             )
             status = self._apply_reviews(event_id, touched)
@@ -791,17 +813,16 @@ class Repository:
                     f"SELECT id, ?, ?, {cols} FROM events WHERE id IN ({marks})",
                     (now_ms, user_id, *found),
                 )
-                self.con.execute(
-                    "INSERT INTO deleted_clips (id, event_id, path, external, codec, sample_rate, duration_ms, bytes, "
-                    "start_offset_ms, pinned, created_utc_ms) SELECT id, event_id, path, external, codec, sample_rate, "
-                    f"duration_ms, bytes, start_offset_ms, pinned, created_utc_ms FROM clips WHERE event_id IN ({marks})",
+                renumbered = self._keep_deleted(
+                    "clips",
+                    "event_id, path, external, codec, sample_rate, duration_ms, bytes, start_offset_ms, pinned, "
+                    "created_utc_ms",
                     found,
                 )
-                self.con.execute(
-                    "INSERT INTO deleted_reviews (id, event_id, verdict, species_id, request_id, source, "
-                    "created_utc_ms, undone_utc_ms, reason, batch, user_id) SELECT id, event_id, verdict, species_id, "
-                    "request_id, source, created_utc_ms, undone_utc_ms, reason, batch, user_id "
-                    f"FROM reviews WHERE event_id IN ({marks})",
+                self._keep_deleted(
+                    "reviews",
+                    "event_id, verdict, species_id, request_id, source, created_utc_ms, undone_utc_ms, reason, batch, "
+                    "user_id",
                     found,
                 )
                 self.con.execute(
@@ -814,6 +835,10 @@ class Repository:
                     "SELECT file_name, event_id, at_utc_ms, conf, clip_id FROM legacy_detections "
                     f"WHERE event_id IN ({marks})",
                     found,
+                )
+                self.con.executemany(
+                    f"UPDATE deleted_legacy SET clip_id = ? WHERE clip_id = ? AND event_id IN ({marks})",
+                    [(new, number, *found) for number, new in renumbered.items()],
                 )
                 self.con.execute(
                     "INSERT OR IGNORE INTO deleted_legacy (file_name, event_id) "
@@ -847,6 +872,31 @@ class Repository:
                 self.bump_meta(INSIGHTS_BASIS)
         return out
 
+    def _keep_deleted(self, table: str, columns: str, event_ids: list[int]) -> dict[int, int]:
+        """Copy what these detections have in ``table`` (their recordings or answers) to Recently
+        deleted, under the same numbers. An earlier version could give a number out again while the
+        first to have it was still there: that row gets a new one. Returns ``{number: new one}``."""
+        marks = ",".join("?" * len(event_ids))
+        taken = [
+            r[0]
+            for r in self.con.execute(
+                f"SELECT id FROM {table} WHERE event_id IN ({marks}) AND id IN (SELECT id FROM deleted_{table})",
+                event_ids,
+            )
+        ]
+        renumbered = {}
+        for number in taken:
+            renumbered[number] = self.con.execute(
+                f"INSERT INTO deleted_{table} (id, {columns}) SELECT {_next(table)}, {columns} FROM {table} WHERE id = ?",
+                (number,),
+            ).lastrowid
+        self.con.execute(
+            f"INSERT INTO deleted_{table} (id, {columns}) SELECT id, {columns} FROM {table} "
+            f"WHERE event_id IN ({marks}) AND id NOT IN ({','.join('?' * len(taken))})",
+            (*event_ids, *taken),
+        )
+        return renumbered
+
     def restore_deleted(self, event_ids: list[int]) -> dict:
         """Put deleted detections back as they were. One whose number has been taken since gets a
         new one (and is marked so it isn't announced as news). Returns ``{"events": n, "species":
@@ -872,7 +922,8 @@ class Repository:
                         flags = ",".join(f for f in (row["flags"], "restored") if f)
                         new = int(
                             self.con.execute(
-                                f"INSERT INTO events ({cols}) SELECT {cols} FROM deleted_events WHERE id = ?",
+                                f"INSERT INTO events (id, {cols}) SELECT {_next('events')}, {cols} "
+                                "FROM deleted_events WHERE id = ?",
                                 (old,),
                             ).lastrowid
                         )
@@ -885,15 +936,13 @@ class Repository:
                         path = clip["path"]
                         moved = None
                         if new != old and not clip["external"]:
-                            # Its file is named after the event: give it the new number's name (one
-                            # of several recordings of it keeps what follows the number).
+                            # Its file is named after the event: give it a name with the new number.
                             folder, _, name = path.rpartition("/")
                             suffix = name[name.rfind(".") :] if "." in name else ""
-                            rest = name[len(str(old)) :] if name.startswith(str(old)) else suffix
-                            moved = f"{folder}/{new}{rest}" if folder else f"{new}{rest}"
+                            moved = recording_name(folder, new, suffix).lstrip("/")
                         renumbered[clip["id"]] = self.con.execute(
-                            "INSERT INTO clips (event_id, path, external, codec, sample_rate, duration_ms, bytes, "
-                            "start_offset_ms, pinned, created_utc_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            "INSERT INTO clips (id, event_id, path, external, codec, sample_rate, duration_ms, bytes, "
+                            f"start_offset_ms, pinned, created_utc_ms) VALUES ({_next('clips')}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                             (
                                 new,
                                 moved or path,
@@ -909,10 +958,10 @@ class Repository:
                         ).lastrowid
                         out["clips"].append((path, moved, bool(clip["external"])))
                     self.con.execute(
-                        "INSERT INTO reviews (event_id, verdict, species_id, request_id, source, created_utc_ms, "
-                        "undone_utc_ms, reason, batch, user_id) SELECT ?, verdict, species_id, request_id, source, "
-                        "created_utc_ms, undone_utc_ms, reason, batch, (SELECT id FROM users WHERE id = d.user_id) "
-                        "FROM deleted_reviews d WHERE d.event_id = ? ORDER BY d.id",
+                        "INSERT INTO reviews (id, event_id, verdict, species_id, request_id, source, created_utc_ms, "
+                        f"undone_utc_ms, reason, batch, user_id) SELECT {_next('reviews')} + row_number() OVER (ORDER BY "
+                        "d.id) - 1, ?, verdict, species_id, request_id, source, created_utc_ms, undone_utc_ms, reason, "
+                        "batch, (SELECT id FROM users WHERE id = d.user_id) FROM deleted_reviews d WHERE d.event_id = ?",
                         (new, old),
                     )
                     self.con.execute(
@@ -1059,7 +1108,8 @@ class Repository:
                 marks = ",".join("?" * len(values))
                 if self.con.execute("SELECT 1 FROM events WHERE id = ?", (row["event_id"],)).fetchone():
                     added = self.con.execute(
-                        f"INSERT OR IGNORE INTO clips (event_id, {columns}) VALUES ({marks})", values
+                        f"INSERT OR IGNORE INTO clips (id, event_id, {columns}) VALUES ({_next('clips')}, {marks})",
+                        values,
                     ).rowcount
                     # (a recording already there under that name is left alone, and so is its file)
                     fate = "back" if added else "kept"
@@ -1068,7 +1118,8 @@ class Repository:
                     "SELECT 1 FROM deleted_events WHERE id = ?", (row["event_id"],)
                 ).fetchone():
                     self.con.execute(
-                        f"INSERT INTO deleted_clips (event_id, {columns}) VALUES ({marks})", values
+                        f"INSERT INTO deleted_clips (id, event_id, {columns}) VALUES ({_next('clips')}, {marks})",
+                        values,
                     )
                     fate = "waiting"
                 else:

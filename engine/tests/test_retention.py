@@ -215,3 +215,39 @@ def test_tidying_in_the_app(station):
     assert preview["remove_count"] == 2 and not {"clip_ids", "ids", "sizes"} & set(preview)
     assert preview["parts"]["old"] == {"count": 2, "bytes": 40_000} and preview["when_full"] == "stop"
     assert admin.post("/api/v2/storage/tidy").json()["message"].startswith("removed 2")
+
+
+def test_what_changed_while_it_was_worked_out_stays(station, monkeypatch):
+    """Working out what may go takes a while on a long history. A recording pinned, or written about, in
+    that time stays; and so does a new bird's that has the number of one that was deleted."""
+    s = station
+    _turn_on(s, keep_best=1)
+    for day in (9, 10, 11):
+        s.clip_ids[f"jun{day}"] = _clip(
+            s, "Cardinalis cardinalis", "Northern Cardinal", f"2026-06-{day:02d}", 0.5
+        )
+    plan = retention.plan
+
+    def and_then(con, *args, **how):
+        what = plan(con, *args, **how)
+        chosen = set(what["ids"]["old"])
+        s.con.execute("UPDATE clips SET pinned = 1 WHERE id = ?", (s.clip_ids["jun1"],))
+        s.con.execute(
+            "INSERT INTO notes (species_id, event_id, body, local_date, created_utc_ms) SELECT species_id, id, 'hm', "
+            "local_date, 0 FROM events WHERE id = (SELECT event_id FROM clips WHERE id = ?)",
+            (s.clip_ids["jun9"],),
+        )
+        s.con.execute("DELETE FROM clips WHERE id = ?", (s.clip_ids["jun29"],))
+        fresh = _clip(s, "Cyanocitta cristata", "Blue Jay", "2026-09-28", 0.9)
+        s.con.execute("UPDATE clips SET id = ? WHERE id = ?", (s.clip_ids["jun29"], fresh))
+        assert {s.clip_ids[n] for n in ("jun1", "jun9", "jun29")} <= chosen
+        return what
+
+    monkeypatch.setattr(retention, "plan", and_then)
+    before = remaining(s)
+    note = retention.tidy(s.data, now_ms=NOW)
+    gone = before - remaining(s)
+    assert {"jun10", "jun11"} <= gone and not gone & {"jun1", "jun9", "jun29"}
+    assert note == f"removed {len(gone)} old recordings (0 MB)"
+    for (path,) in s.con.execute("SELECT path FROM clips WHERE external = 0"):
+        assert (s.data.clips / path).is_file()

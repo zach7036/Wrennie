@@ -12,6 +12,7 @@ from contextlib import contextmanager
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
@@ -127,26 +128,29 @@ def download_everything(request: Request, ctx: App, con: Db, identity: Me) -> St
     lock = _lock(ctx, FULL_LOCK)
     if not lock.acquire(blocking=False):
         raise HTTPException(409, "A full backup is already being downloaded. Wait for it to finish.")
-    try:
-        out = fullbackup.Outgoing(ctx.data, secrets=ctx.settings.storage.backup_secrets, now_ms=ctx.clock())
-    except backup.BackupError as exc:
-        lock.release()
-        raise HTTPException(507, str(exc)) from exc
-    except BaseException:
-        lock.release()
-        raise
-    AuthStore(con).audit(
-        "full_backup_downloaded",
-        now_ms=ctx.clock(),
-        user_id=identity.user_id,
-        address=client_address(request.scope),
-    )
+    out = None
 
     def over() -> None:
         try:
-            out.discard()
+            if out is not None:
+                out.discard()
         finally:
             lock.release()
+
+    try:
+        out = fullbackup.Outgoing(ctx.data, secrets=ctx.settings.storage.backup_secrets, now_ms=ctx.clock())
+        AuthStore(con).audit(
+            "full_backup_downloaded",
+            now_ms=ctx.clock(),
+            user_id=identity.user_id,
+            address=client_address(request.scope),
+        )
+    except backup.BackupError as exc:
+        over()
+        raise HTTPException(507, str(exc)) from exc
+    except BaseException:  # (nothing is sent: nor may it look as if a download were still going on)
+        over()
+        raise
 
     return Download(
         out.pieces(),
@@ -218,7 +222,7 @@ async def upload(request: Request, ctx: App, identity: Me) -> dict:
                 "station": manifest.get("station"),
                 "secrets": bool(manifest.get("secrets")),
             }
-            backup.cancel(data)  # (what was waiting to be restored before it gives way)
+            await run_in_threadpool(backup.cancel, data)  # (what was to be restored before it gives way)
         else:
             incoming = await run_in_threadpool(fullbackup.Incoming, data, length)
             await run_in_threadpool(incoming.feed, first)
@@ -227,7 +231,7 @@ async def upload(request: Request, ctx: App, identity: Me) -> dict:
             staged = await run_in_threadpool(incoming.finish)
             incoming = None
             staged = {**staged, "name": backup.FULL}
-        backup.offer(data, staged)
+        staged = await run_in_threadpool(backup.offer, data, staged)
     except backup.BackupError as exc:
         raise HTTPException(422, str(exc)) from exc
     except ClientDisconnect:
@@ -297,11 +301,19 @@ def restore_again(request: Request, ctx: App, con: Db, identity: Me) -> dict:
     return {"staged": name}
 
 
+class Seen(BaseModel):
+    """Which uploaded backup the person was looking at (``restore_offered``'s ``offer_id``)."""
+
+    offer_id: str | None = None
+
+
 @router.post("/backups/restore/accept")
-def accept_restore(request: Request, ctx: App, con: Db, identity: Me) -> dict:
+def accept_restore(request: Request, ctx: App, con: Db, identity: Me, seen: Seen | None = None) -> dict:
     """The backup that was sent is to be restored, now that what it holds has been seen."""
     try:
-        name = backup.accept(ctx.data)
+        name = backup.accept(ctx.data, seen.offer_id if seen else None)
+    except backup.OtherBackup as exc:
+        raise HTTPException(409, str(exc)) from exc
     except backup.BackupError as exc:
         raise HTTPException(422, str(exc)) from exc
     AuthStore(con).audit(
@@ -316,8 +328,12 @@ def accept_restore(request: Request, ctx: App, con: Db, identity: Me) -> dict:
 
 
 @router.delete("/backups/restore")
-def cancel_restore(ctx: App) -> dict:
-    backup.cancel(ctx.data)
+def cancel_restore(ctx: App, offer_id: str | None = None) -> dict:
+    """Don't restore: the backup that was sent (``offer_id``), or the one that waits for a restart."""
+    try:
+        backup.decline(ctx.data, offer_id)
+    except backup.OtherBackup as exc:
+        raise HTTPException(409, str(exc)) from exc
     return {"staged": None}
 
 
@@ -327,7 +343,7 @@ def tidy_preview(ctx: App, con: Db) -> dict:
     from ... import retention
 
     what = retention.plan(con, ctx.data, ctx.settings, ctx.clock())
-    for internal in ("clip_ids", "ids", "sizes"):
+    for internal in ("clip_ids", "events", "ids", "sizes"):
         what.pop(internal)
     return what
 

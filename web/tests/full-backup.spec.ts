@@ -198,6 +198,46 @@ test('Before a restore: the recordings a backup is missing, and whether it conta
 	await expect(offered).toBeVisible();
 });
 
+test('Before a restore: another backup uploaded meanwhile has to be looked at first', async ({ page }) => {
+	// Made up in what the page is told: nothing of the demo's is staged or restored.
+	const real = await get(page, '/api/v2/backups');
+	const held = (offer_id: string, station: string, recordings: number) => ({ kind: 'full', name: 'full', offer_id, station, recordings, created: '20261220-141500', secrets: true });
+	const [maple, oak] = [held('11aa', 'Maple Lane', 1200), held('22bb', 'Oak Hollow', 7)];
+	let now: typeof maple | null = maple;
+	const said: string[] = [];
+	await page.route('**/api/v2/backups', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { ...real, restore_pending: null, restore_full: null, restore_problem: null, restore_offered: now } }) : route.fallback()));
+	const other = 'A different backup has been uploaded since you opened this page, so nothing was changed. Check the details below, then choose again.';
+	await page.route(/\/api\/v2\/backups\/restore(\/accept|\?.*)$/, (route) => {
+		const asked = route.request();
+		const id = asked.method() === 'DELETE' ? new URL(asked.url()).searchParams.get('offer_id') : asked.postDataJSON().offer_id;
+		said.push(`${asked.method()} ${id}`);
+		if (id !== now?.offer_id) return route.fulfill({ status: 409, json: { detail: other } });
+		now = null;
+		return route.fulfill({ json: { staged: null } });
+	});
+	await page.goto('/station/settings/backups');
+	await settled(page);
+	const restore = page.getByRole('region', { name: 'Restore from a file' });
+	const offered = restore.getByRole('group', { name: 'The backup you uploaded' });
+	for (const [button, method] of [['Restore this backup', 'POST'], ['Don’t restore', 'DELETE']]) {
+		now = maple;
+		await page.reload();
+		await expect(offered).toContainText('Full backup of Maple Lane');
+		now = oak; // (sent from another device)
+		await offered.getByRole('button', { name: button }).click();
+		// It says so, and shows the one that is there now: nothing has been restored or removed.
+		await expect(restore.getByRole('alert')).toHaveText(other);
+		await expect(offered).toContainText('Full backup of Oak Hollow');
+		await expect(offered).toContainText('It has 7 recordings.');
+		await fitsAndReads(page, `on Backups after another backup was uploaded (${method})`);
+		// Having seen it, the same button is about that one.
+		await offered.getByRole('button', { name: button }).click();
+		await expect(offered).toHaveCount(0);
+		await expect(restore.getByRole('alert')).toHaveCount(0);
+		expect(said.splice(0)).toEqual([`${method} 11aa`, `${method} 22bb`]);
+	}
+});
+
 test('A place alerts go to whose password wasn’t in the backup asks to be set up again', async ({ page }) => {
 	const real = await get(page, '/api/v2/notify/targets');
 	const place = {

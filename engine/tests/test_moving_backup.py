@@ -5,6 +5,7 @@ files are handed back to be looked through. Everything in the backups here is th
 from __future__ import annotations
 
 import io
+import re
 import shutil
 import sqlite3
 import tarfile
@@ -272,9 +273,10 @@ def test_a_whole_station_comes_over_from_its_backup(tmp_path):
             clip["local_date"],
             clip["id"] == min(c["id"] for c in clips if c["event_id"] == clip["event_id"]),
         )
-        name = f"{clip['event_id']}" if first else f"{clip['event_id']}-{clip['id']}"
         assert clip["external"] == 0 and clip["codec"] == SUFFIX[1:]
-        assert clip["path"] == f"{day[:4]}/{day[5:7]}/{day[8:]}/{name}{SUFFIX}"
+        assert re.fullmatch(
+            rf"{day.replace('-', '/')}/{clip['event_id']}-[0-9a-f]{{8}}{SUFFIX}", clip["path"]
+        )
         assert clip["sample_rate"] == 48000 and (1400 <= clip["duration_ms"] <= 1800 if first else True)
         assert (s.data.clips / clip["path"]).stat().st_size == clip["bytes"]
     assert left_in(imports) == [] and len([p for p in s.data.clips.rglob("*") if p.is_file()]) == 4

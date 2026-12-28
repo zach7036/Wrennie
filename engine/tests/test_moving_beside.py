@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 from collections import namedtuple
 from pathlib import Path, PurePosixPath
@@ -215,9 +216,8 @@ def test_a_birdnet_pi_on_the_same_computer(tmp_path, monkeypatch):
     kept = clips_of(s.data)
     for clip in kept:
         day = clip["local_date"]
-        first = clip["id"] == min(c["id"] for c in kept if c["event_id"] == clip["event_id"])
-        name = f"{clip['event_id']}" if first else f"{clip['event_id']}-{clip['id']}"
-        assert clip["external"] == 0 and clip["path"] == f"{day[:4]}/{day[5:7]}/{day[8:]}/{name}{SUFFIX}"
+        name = rf"{day.replace('-', '/')}/{clip['event_id']}-[0-9a-f]{{8}}{SUFFIX}"
+        assert clip["external"] == 0 and re.fullmatch(name, clip["path"])
         assert (s.data.clips / clip["path"]).stat().st_size == clip["bytes"]
         assert 1400 <= clip["duration_ms"] <= 1800
     assert [c["pinned"] for c in clips_of(s.data)] == [0, 0, 0, 1]

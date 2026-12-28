@@ -33,10 +33,12 @@ import json
 import logging
 import os
 import re
+import secrets as tokens
 import shutil
 import sqlite3
 import tarfile
 import tempfile
+import threading
 import time
 import zlib
 from collections.abc import Callable
@@ -57,11 +59,17 @@ FULL = "full"  # what PENDING holds when it is the staged full backup that is to
 SPARE = 100 * 1024**2
 
 
+DECIDING = threading.RLock()  # held while someone's choice is carried out, or another backup takes its place
+
 log = logging.getLogger("wrennie.backup")
 
 
 class BackupError(RuntimeError):
     """Why a backup or restore didn't happen, in plain words."""
+
+
+class OtherBackup(BackupError):
+    """What the person decided on isn't what is waiting any more: nothing was done."""
 
 
 def _stamp(now_ms: int | None = None) -> str:
@@ -482,14 +490,18 @@ def stage(data: DataDir, name: str) -> dict:
     return manifest
 
 
-def offer(data: DataDir, held: dict) -> None:
+def offer(data: DataDir, held: dict) -> dict:
     """A backup that was sent has checked out: what it holds (``held``, with its ``name``) waits for
-    someone to decide. Whatever was to be restored before it gives way."""
-    for marker in (PENDING, PROBLEM):
-        (data.root / marker).unlink(missing_ok=True)
-    temp = data.root / (OFFERED + ".new")
-    temp.write_text(json.dumps(held), encoding="utf-8")
-    os.replace(temp, data.root / OFFERED)
+    someone to decide. Whatever was to be restored before it gives way. Returns it with its
+    ``offer_id``: a decision is about the very backup the person saw, not one sent since."""
+    held = {**held, "offer_id": tokens.token_hex(8)}
+    with DECIDING:
+        for marker in (PENDING, PROBLEM):
+            (data.root / marker).unlink(missing_ok=True)
+        temp = data.root / (OFFERED + ".new")
+        temp.write_text(json.dumps(held), encoding="utf-8")
+        os.replace(temp, data.root / OFFERED)
+    return held
 
 
 def offered(data: DataDir) -> dict | None:
@@ -505,17 +517,48 @@ def offered(data: DataDir) -> dict | None:
     return held if there else None
 
 
-def accept(data: DataDir) -> str:
-    """Restore the backup that was sent, when Wrennie next starts. Returns its name."""
-    held = offered(data)
-    if held is None:
-        raise BackupError("The backup you uploaded is no longer on the station. Upload it again.")
-    if held["name"] == FULL:
-        room_to_restore(data)  # (what it holds is on the disk already)
-        mark(data, FULL)
-    else:
-        stage(data, held["name"])
+def accept(data: DataDir, offer_id: str | None) -> str:
+    """Restore the backup that was sent, the one known by ``offer_id``, when Wrennie next starts.
+    Returns its name."""
+    with DECIDING:
+        held = offered(data)
+        if held is None and pending(data):
+            raise OtherBackup(
+                "Another restore has been chosen since you opened this page. Check the details above."
+            )
+        if held is None:
+            raise BackupError("The backup you uploaded is no longer on the station. Upload it again.")
+        _still(held, offer_id)
+        if held["name"] == FULL:
+            room_to_restore(data)  # (what it holds is on the disk already)
+            mark(data, FULL)
+        else:
+            stage(data, held["name"])
     return held["name"]
+
+
+def decline(data: DataDir, offer_id: str | None) -> None:
+    """Don't restore after all: the backup that was sent, known by ``offer_id``, or (with none) whatever
+    was to be restored."""
+    with DECIDING:
+        held = offered(data)
+        if held is not None and offer_id is not None:
+            _still(held, offer_id)
+        elif offer_id is not None and (pending(data) or problem(data)):
+            raise OtherBackup(
+                "Another restore has been chosen since you opened this page. It hasn’t been canceled. "
+                "Check the details above."
+            )
+        cancel(data)
+
+
+def _still(held: dict, offer_id: str | None) -> None:
+    """Raise OtherBackup unless ``held`` is the backup the person was looking at."""
+    if held.get("offer_id") != offer_id:
+        raise OtherBackup(
+            "A different backup has been uploaded since you opened this page, so nothing was changed. "
+            "Check the details below, then choose again."
+        )
 
 
 def mark(data: DataDir, name: str, *, underway: bool = False) -> None:
@@ -532,16 +575,17 @@ def again(data: DataDir) -> str:
     """Have the restore that couldn't be done tried once more at the next start. Returns its name."""
     from . import fullbackup
 
-    held = problem(data)
-    if held is None:
-        raise BackupError("No restore is waiting to be tried again.")
-    if held["name"] == FULL:
-        if fullbackup.staged(data) is None:
-            raise BackupError("The backup you uploaded is no longer on the station. Upload it again.")
-        room_to_restore(data)  # (what it holds is on the disk already)
-        mark(data, FULL)
-    else:
-        stage(data, held["name"])
+    with DECIDING:
+        held = problem(data)
+        if held is None:
+            raise BackupError("No restore is waiting to be tried again.")
+        if held["name"] == FULL:
+            if fullbackup.staged(data) is None:
+                raise BackupError("The backup you uploaded is no longer on the station. Upload it again.")
+            room_to_restore(data)  # (what it holds is on the disk already)
+            mark(data, FULL)
+        else:
+            stage(data, held["name"])
     return held["name"]
 
 
