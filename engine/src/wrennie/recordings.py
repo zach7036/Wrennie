@@ -15,7 +15,7 @@ then, undoing the restore finds it.
 
 Recordings can also be handed out in another form: as MP3 or WAV for other programs, lowered in
 pitch for ears that have lost the high notes, or several at once in a ZIP. Converted copies are
-kept for a while in ``<data>/cache/clips/`` so a second play is instant.
+kept for a while in ``<data>/cache/clips/`` so a second play is instant, and go when the recording does.
 """
 
 from __future__ import annotations
@@ -51,6 +51,7 @@ OTHER_SOUNDS_DAYS = 400  # how long the log of sounds that aren't birds goes bac
 SOUND_RECORDINGS_DAYS = 30  # how long the recordings of those sounds are kept (their notes stay)
 CACHE_DAYS = 14
 CACHE_MAX_BYTES = 300 * 1024 * 1024
+IDENTITY_CHARS = 16  # how long ``identity`` is: a converted copy has it in its name
 ZIP_MAX = 500  # recordings in one download
 
 COMING_BACK = threading.Lock()  # held while files leave the trash, so that none is taken for a leftover
@@ -206,6 +207,7 @@ def _remove_files(data: DataDir, con: sqlite3.Connection, clips: list[tuple[str,
                     file.unlink()
             except OSError:
                 pass
+    forget_copies(data, con)
     return freed
 
 
@@ -335,6 +337,7 @@ def purge_leftovers(data: DataDir, con: sqlite3.Connection, *, before_ms: int | 
                     removed, freed = removed + 1, freed + stat.st_size
             except OSError:
                 pass
+    forget_copies(data, con)
     return {"removed": removed, "freed_bytes": freed}
 
 
@@ -352,6 +355,7 @@ def empty_trash(data: DataDir, *, now_ms: int) -> str:
             data, con, before_ms=now_ms - SOUND_RECORDINGS_DAYS * 86_400_000
         )
         sounds = Repository(con).prune_other_sounds(now_ms - OTHER_SOUNDS_DAYS * 86_400_000)
+        forget_copies(data, con)  # (also of what was removed to make room, or gave way to a clearer one)
     finally:
         con.close()
     pruned = prune_cache(data)
@@ -410,7 +414,7 @@ def identity(file: Path) -> str:
     a backup is restored, a detection's number can be another bird's."""
     stat = file.stat()
     said = f"{file}|{stat.st_mtime_ns}|{stat.st_size}"
-    return hashlib.blake2s(said.encode("utf-8", "surrogatepass"), digest_size=8).hexdigest()
+    return hashlib.blake2s(said.encode("utf-8", "surrogatepass"), digest_size=IDENTITY_CHARS // 2).hexdigest()
 
 
 def _cache_dir(data: DataDir) -> Path:
@@ -458,6 +462,15 @@ def rendered(
         made = False
     if not made:
         _render(source, target, out_codec, pitch)
+        # (Deleted in the meantime? Then the copy goes as well. Looked at once the copy has its name:
+        # from there on, ``forget_copies`` finds it.)
+        try:
+            still = identity(source) == which
+        except OSError:
+            still = False
+        if not still:
+            target.unlink(missing_ok=True)
+            raise Unavailable("The recording is no longer on the station.")
     else:
         try:
             target.touch()  # used again: keep it longer
@@ -494,6 +507,42 @@ def _render(source: Path, target: Path, codec: str, pitch: int) -> None:
     except Exception as exc:
         tmp.unlink(missing_ok=True)
         raise Unavailable("This recording couldn't be converted.") from exc
+
+
+def forget_copies(data: DataDir, con: sqlite3.Connection) -> int:
+    """Remove the converted copies whose recording isn't there any more: one that is removed for good
+    is gone in every form. (A copy that is being made right now is ``rendered``'s to look after.)
+    Returns how many went."""
+    folder, store = _cache_dir(data), ClipStore(data.clips)
+    if not folder.is_dir():
+        return 0
+    copies: dict[int, list[tuple[str, Path]]] = {}
+    for file in folder.iterdir():
+        number, _, rest = file.name.partition("-")
+        if number.isascii() and number.isdigit() and file.suffix != ".part":
+            copies.setdefault(int(number), []).append((rest[:IDENTITY_CHARS], file))
+    removed = 0
+    for some in Repository(con).in_steps(list(copies)):
+        marks = ",".join("?" * len(some))
+        there = set()
+        for number, path, external in con.execute(
+            f"SELECT event_id, path, external FROM clips WHERE event_id IN ({marks}) UNION ALL "
+            f"SELECT id, clip_path, 0 FROM other_sounds WHERE clip_path IS NOT NULL AND id IN ({marks})",
+            [*some, *some],
+        ):
+            try:
+                there.add((number, identity(store.resolve(path, bool(external)))))
+            except (OSError, ValueError):
+                pass
+        for number in some:
+            for which, file in copies[number]:
+                if (number, which) not in there:
+                    try:
+                        file.unlink()
+                        removed += 1
+                    except OSError:
+                        pass
+    return removed
 
 
 def prune_cache(data: DataDir, *, now: float | None = None) -> int:

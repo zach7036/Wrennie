@@ -100,16 +100,17 @@ def state(con: sqlite3.Connection) -> dict:
 
 
 def check(con: sqlite3.Connection, *, now_ms: int, opener: Opener | None = None) -> dict:
-    """Look now, and keep what was found (a failed look keeps the last version it knew of)."""
+    """Look now, and keep what was found. A look that failed keeps the last version it knew of. One
+    that found no release doesn't: what was out has been withdrawn, and isn't to be installed."""
     before = state(con)
     try:
         found = {**fetch_latest(opener), "error": None}
     except Exception as exc:  # no internet, no release yet, an answer that isn't what was expected
-        found = {k: before.get(k) for k in ("version", "published", "url")}
         # GitHub answered, and no release of Wrennie is out (or none this station may see): the
         # look worked. (It used to be kept as a failure, which a station whose releases weren't
         # public yet then showed as something wrong, every day.)
         none_out = isinstance(exc, NoRelease) or (isinstance(exc, urllib.error.HTTPError) and exc.code == 404)
+        found = {k: None if none_out else before.get(k) for k in ("version", "published", "url")}
         found["error"] = None if none_out else _plain(exc)
         found["none_out"] = none_out
     found["checked_utc_ms"] = now_ms
@@ -191,7 +192,7 @@ def run(data: DataDir, *, now_ms: int | None = None, opener: Opener | None = Non
         con.close()
     if found.get("error"):
         raise RuntimeError(found["error"])  # the Station page shows why the look failed
-    if found.get("none_out") and not found["available"]:
+    if found.get("none_out"):
         return "no release of Wrennie is out yet"
     if not found["available"]:
         return f"Wrennie {__version__} is the newest"

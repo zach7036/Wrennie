@@ -4,6 +4,7 @@ recording (WAV, MP3, lowered in pitch, several in a ZIP)."""
 
 from __future__ import annotations
 
+import contextlib
 import io
 import os
 import zipfile
@@ -937,6 +938,81 @@ def test_old_converted_copies_are_cleared(yard):
     old = time.time() - 15 * 86400
     os.utime(folder / "1.wav", (old, old))
     assert recordings.prune_cache(y.data) == 1 and [p.name for p in folder.iterdir()] == ["2.wav"]
+
+
+def _copies(y: Yard) -> set[int]:
+    """Whose converted copies there are."""
+    return {int(p.name.partition("-")[0]) for p in (y.data.cache / "clips").iterdir()}
+
+
+@pytest.mark.parametrize("what", ["recordings", "detections"])
+def test_removed_for_good_is_gone_in_every_form(yard, what):
+    """A recording that was played as WAV or lower, or downloaded as MP3, left that copy on the
+    station for two weeks after it was removed for good."""
+    y = yard
+    client = client_for(y)
+    gone, stays = y.cardinals[1], y.wren
+    forms = [{"format": "wav"}, {"pitch": -12}, {"format": "wav", "pitch": -3}]
+    if recordings.mp3_supported():
+        forms.append({"format": "mp3"})
+    for event in (gone, stays):
+        for form in forms:
+            assert client.get(f"/api/v2/clips/{event}", params=form).status_code == 200
+    kept = len(list((y.data.cache / "clips").iterdir()))
+    assert kept == 2 * len(forms) and _copies(y) == {gone, stays}
+    assert client.post(f"/api/v2/{what}/delete", json={"ids": [gone]}).json()["deleted"] == 1
+    assert client.post("/api/v2/deleted/purge", json={"everything": True}).status_code == 200
+    assert _copies(y) == {stays} and len(list((y.data.cache / "clips").iterdir())) == len(forms)
+    assert client.get(f"/api/v2/clips/{stays}", params={"format": "wav"}).status_code == 200
+
+
+def test_the_nightly_job_leaves_no_copy_of_what_is_gone(yard):
+    """Recordings also go by themselves: to make room, or for a clearer one of the same sound."""
+    y = yard
+    client = client_for(y)
+    rel, codec, size, ms = y.clips.save_sound(y.wren, TODAY, tone(300), RATE)
+    dog = y.con.execute(
+        "INSERT INTO other_sounds (label, source_id, start_utc_ms, end_utc_ms, local_date, local_hour, max_conf,"
+        " hits, clip_path, clip_codec, clip_ms, clip_bytes) SELECT 'Dog', source_id, start_utc_ms, end_utc_ms,"
+        " local_date, local_hour, 0.9, 2, ?, ?, ?, ? FROM events WHERE id = ?",
+        (rel, codec, ms, size, y.wren),
+    ).lastrowid
+    y.con.commit()
+    for address in (f"clips/{y.wren}", f"clips/{y.cardinals[0]}", f"sounds/{dog}/clip"):
+        assert client.get(f"/api/v2/{address}", params={"format": "wav"}).status_code == 200
+    folder = y.data.cache / "clips"
+    (folder / f"{y.cardinals[0]}-{'0' * 16}.wav").write_bytes(b"of a recording that was here before")
+    recordings.empty_trash(y.data, now_ms=NOW)
+    assert sorted(p.name.partition("-")[0] for p in folder.iterdir()) == sorted(
+        str(n) for n in (y.wren, y.cardinals[0], dog)
+    )
+    (y.data.clips / y.con.execute(CLIP, (y.cardinals[0],)).fetchone()[0]).unlink()
+    y.con.execute("DELETE FROM clips WHERE event_id = ?", (y.cardinals[0],))
+    for path in y.repo.drop_sound_recordings(sound_id=dog):
+        y.clips.remove(path)
+    y.con.commit()
+    recordings.empty_trash(y.data, now_ms=NOW)
+    assert [p.name.partition("-")[0] for p in folder.iterdir()] == [str(y.wren)]
+
+
+@pytest.mark.parametrize("for_good", [False, True])
+def test_a_copy_being_made_when_its_recording_goes_doesnt_stay(yard, for_good, monkeypatch):
+    y = yard
+    event = y.cardinals[1]
+    client = client_for(y)
+    write = recordings.sf.write
+
+    def slow(*args, **more):  # (read already; deleted before the copy is written)
+        with contextlib.closing(connect(y.data.db_path)) as con:
+            recordings.delete_recordings(y.data, con, [event], user_id=None, now_ms=NOW)
+            if for_good:
+                recordings.purge_recordings(y.data, con, before_ms=NOW + 1)
+        return write(*args, **more)
+
+    monkeypatch.setattr(recordings.sf, "write", slow)
+    answer = client.get(f"/api/v2/clips/{event}", params={"format": "wav"})
+    assert answer.status_code == 415 and "no longer on the station" in answer.text
+    assert list((y.data.cache / "clips").iterdir()) == []
 
 
 def test_several_recordings_in_one_download(yard):

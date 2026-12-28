@@ -81,18 +81,25 @@ def _addresses(settings: dict) -> dict:
     }
 
 
-def fitting(data: DataDir, database: Path, settings: Path) -> tuple[dict, dict]:
+def fitting(data: DataDir, database: Path, settings: Path) -> tuple[dict | None, dict]:
     """(the passwords the station has now, the ones of them to keep) when the station is about to
-    become what ``database`` and ``settings`` hold. (Settings a backup doesn't have stay as they are.)"""
-    have = SecretStore(data.root).load()
+    become what ``database`` and ``settings`` hold. (Settings a backup doesn't have stay as they are.)
+    The first is None when their file is damaged: none of them can be kept."""
+    try:
+        have = SecretStore(data.root).load()
+    except ValueError:
+        return None, {}
+    if not isinstance(have, dict):
+        return None, {}
     if not have:
         return {}, {}
 
     def read(path: Path) -> dict:
         try:
-            return json.loads(path.read_text(encoding="utf-8"))
+            held = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
+        return held if isinstance(held, dict) else {}
 
     now = _addresses(read(data.settings_path))
     then = _addresses(read(settings)) if settings.exists() else now

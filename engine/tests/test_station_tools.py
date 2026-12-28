@@ -1185,9 +1185,11 @@ def test_looking_for_a_newer_version(tmp_path, monkeypatch):
     # failed (a station whose releases aren't out yet would say something was wrong every day).
     releases.check(s.con, now_ms=NOW, opener=GitHub("99.1.0"))
     none = releases.check(s.con, now_ms=NOW + 1, opener=GitHub(None))
-    assert none["error"] is None and none["none_out"] and none["version"] == "99.1.0"
-    assert none["failing_since_utc_ms"] is None
+    assert none["error"] is None and none["none_out"] and none["failing_since_utc_ms"] is None
+    # (One that was out before was withdrawn: it isn't offered any more.)
+    assert none["version"] is None and not none["available"]
     # No internet: said plainly, what was known before is kept, and when the looks began to fail.
+    releases.check(s.con, now_ms=NOW, opener=GitHub("99.1.0"))
     offline = releases.check(
         s.con, now_ms=NOW, opener=GitHub(None, OSError("[Errno -2] Name or service not known"))
     )
@@ -1218,7 +1220,7 @@ def test_looking_for_a_newer_version(tmp_path, monkeypatch):
     # Another app's releases, a trial and a draft are not Wrennie's, however they are numbered:
     # with nothing else there, no release of Wrennie is out.
     theirs = releases.check(s.con, now_ms=NOW, opener=GitHub(None, empty=True))
-    assert theirs["error"] is None and theirs["none_out"] and theirs["version"] == "0.0.2"
+    assert theirs["error"] is None and theirs["none_out"] and theirs["version"] is None
     assert releases.newest_release(NOT_ITS_OWN) is None
     assert (
         releases.newest_release([*NOT_ITS_OWN, _release("v0.3.0", "wrennie-0.3.0.tar.gz")])["version"]
@@ -1259,6 +1261,13 @@ def test_looking_for_a_newer_version(tmp_path, monkeypatch):
         assert request.exists() is (hours == 24)
     request.unlink()
     assert not releases.held({"published": None}, NOW) and not releases.held({}, NOW)
+    # Withdrawn while it waited: it isn't installed when its day is over. (It used to be, when no
+    # other release was out.) Without an answer, what was known stands, and nothing is installed either.
+    monkeypatch.setattr(releases.urllib.request, "urlopen", GitHub("99.1.0"))
+    for withdrawn in (GitHub(None), GitHub(None, empty=True)):
+        assert "for a day" in releases.run(s.data, now_ms=round(out + 3_600_000), opener=GitHub("99.1.0"))
+        later = releases.run(s.data, now_ms=round(out + 25 * 3_600_000), opener=withdrawn)
+        assert later == "no release of Wrennie is out yet" and not request.exists()
 
     # Asked to install by itself (as a station comes): only a station the installer set up does,
     # and never a version that already failed here.

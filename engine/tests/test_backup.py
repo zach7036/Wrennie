@@ -9,6 +9,7 @@ import datetime as dt
 import io
 import json
 import os
+import sqlite3
 import tarfile
 import time
 from collections import namedtuple
@@ -109,26 +110,180 @@ def spoil(data: DataDir, how: str) -> None:
 def test_a_backup_takes_the_place_of_a_damaged_database(station, how, by, capsys):
     path = backup.make(station, "daily")
     had = events(station)
+    station.save(station.load().model_copy(update={"station_name": "Named since"}))
     spoil(station, how)
     damaged = station.db_path.read_bytes()
+    # (Its bytes may be from long before the restore: it is kept a month from the restore all the same.)
+    os.utime(station.db_path, (time.time() - 45 * 86400,) * 2)
     with pytest.raises(backup.BackupError, match="Wrennie’s database is damaged"):
         backup.make(station, "update")
     assert backup.running(station) is False
     if by == "command":
         assert cli.main(["backup", "restore", path.name, "--yes", "--data", str(station.root)]) == 0
-        assert "kept in wrennie-damaged.db." in capsys.readouterr().out
+        assert "is in the station's backups folder, as wrennie-damaged-" in capsys.readouterr().out
     else:
         backup.mark(station, path.name)
     con, _ = open_store(station, starting=True)  # Wrennie comes up on what was restored
     con.close()
     assert backup.problem(station) is None and events(station) == had
-    kept = station.backups / backup.DAMAGED
-    assert kept.read_bytes() == damaged  # (for someone who can mend it)
+    # What it replaced is all there: the database, for someone who can mend it, and the rest.
+    kept = damaged_files(station)
+    assert kept[".db"].read_bytes() == damaged
+    assert json.loads(kept[".json"].read_text(encoding="utf-8"))["station_name"] == "Named since"
+    assert "hunter2" in kept["-secrets.json"].read_text()
     backup.prune(station)
-    assert kept.exists()
-    os.utime(kept, (time.time() - 31 * 86400,) * 2)
+    assert damaged_files(station).keys() == {".db", ".json", "-secrets.json"}
+    for path in kept.values():
+        path.rename(path.with_name(path.name.replace(path.name[16:31], backup._stamp(MONTH_AGO))))
     backup.prune(station)
-    assert not kept.exists()
+    assert damaged_files(station) == {}
+
+
+MONTH_AGO = round((time.time() - 31 * 86400) * 1000)
+
+
+def damaged_files(data: DataDir) -> dict[str, object]:
+    """The damaged files that were kept, by what follows the moment in their names."""
+    return {p.name[31:]: p for p in data.backups.glob("wrennie-damaged-*")}
+
+
+@pytest.mark.parametrize("which", ["wrennie.json", "secrets.json"])
+@pytest.mark.parametrize("held", [b"", b'{"revision":', b"\x00" * 512, b"[]"])
+def test_a_backup_takes_the_place_of_damaged_settings(station, which, held):
+    """Wrennie doesn't start on settings that were cut short, and a restore used to stop at them too."""
+    file = station.root / which
+    path = backup.make(station, "daily")
+    had = events(station)
+    with contextlib.closing(connect(station.db_path)) as con:
+        con.execute("DELETE FROM events WHERE id % 2 = 0")
+        con.commit()
+    since = events(station)
+    file.write_bytes(held)
+    if which == "wrennie.json":
+        with pytest.raises(backup.BackupError, match="settings file is damaged"):
+            backup.make(station, "manual")
+    replaced = backup.restore(station, path)
+    assert events(station) == had and station.load().station_name == "Maple Lane"
+    assert (
+        SecretStore(station.root).load()
+        == ({} if which == "secrets.json" else {"sources": {"Roof": {"password": "hunter2"}}})
+        or not station.load().sources
+    )
+    # The file that couldn't be read is kept as it was, and the rest is a backup like any other.
+    (kept,) = damaged_files(station).values()
+    assert kept.read_bytes() == held
+    assert which not in backup.check(replaced, station)["files"]
+    backup.restore(station, replaced, now_ms=NOW)
+    assert events(station) == since and station.load().station_name == "Maple Lane"
+
+
+def _refuse(monkeypatch, *names: str) -> None:
+    """No second name and no copy of these files can be made."""
+    link, copy = os.link, backup.shutil.copy2
+
+    def no_link(src, dst, **more):
+        if os.path.basename(src) in names or "every" in names:
+            raise OSError(1, "Operation not permitted")
+        return link(src, dst, **more)
+
+    def no_copy(src, dst, **more):
+        if os.path.basename(src) in names and "damaged" in os.path.basename(dst):
+            raise OSError(5, "Input/output error")
+        return copy(src, dst, **more)
+
+    monkeypatch.setattr(os, "link", no_link)
+    monkeypatch.setattr(backup.shutil, "copy2", no_copy)
+
+
+@pytest.mark.parametrize("which", ["wrennie.db", "wrennie.db-wal", "wrennie.json", "secrets.json"])
+def test_what_cant_be_kept_isnt_replaced(station, which, monkeypatch):
+    path = backup.make(station, "daily")
+    spoil(station, "beginning")
+
+    def damaged(*_, **__):  # (one that can't be read leaves what was written last beside it)
+        station.db_path.with_name("wrennie.db-wal").write_bytes(b"what was written last")
+        raise backup.Damaged
+
+    monkeypatch.setattr(backup, "make", damaged)
+    before = {p.name: p.read_bytes() for p in station.root.iterdir() if p.is_file()}
+    _refuse(monkeypatch, which)
+    backup.mark(station, path.name)
+    assert backup.apply_staged(station) is None
+    said = backup.problem(station)["message"]
+    assert "so nothing was changed (Input/output error)" in said
+    after = {p.name: p.read_bytes() for p in station.root.iterdir() if p.is_file()}
+    assert {n: after.get(n) for n in before} == before and damaged_files(station) == {}
+
+
+def test_a_disk_without_second_names_gets_a_copy(station, monkeypatch):
+    path = backup.make(station, "daily")
+    spoil(station, "beginning")
+    damaged = station.db_path.read_bytes()
+    _refuse(monkeypatch, "every")
+    backup.restore(station, path)
+    assert damaged_files(station)[".db"].read_bytes() == damaged and events(station) > 0
+
+
+def _trouble(monkeypatch, code: int) -> None:
+    """Copying the station's own database runs into this trouble with the disk."""
+    from wrennie import store
+
+    real = store.connect
+
+    class Con:
+        def __init__(self, con) -> None:
+            self.con = con
+
+        def execute(self, sql, *args):
+            if sql.startswith("VACUUM INTO"):
+                error = sqlite3.OperationalError("disk I/O error")
+                error.sqlite_errorcode = code
+                raise error
+            return self.con.execute(sql, *args)
+
+        def close(self) -> None:
+            self.con.close()
+
+    monkeypatch.setattr(store, "connect", lambda *a, **k: Con(real(*a, **k)))
+
+
+def test_trouble_writing_a_backup_doesnt_make_the_database_a_damaged_one(station, monkeypatch):
+    path = backup.make(station, "daily")
+    had = events(station)
+    _trouble(monkeypatch, sqlite3.SQLITE_IOERR_WRITE)
+    with pytest.raises(backup.BackupError, match="storage reported an error") as told:
+        backup.make(station, "update")
+    assert not isinstance(told.value, backup.Damaged)
+    backup.mark(station, path.name)
+    assert backup.apply_staged(station) is None
+    assert "storage reported an error" in backup.problem(station)["message"]
+    assert events(station) == had and damaged_files(station) == {}
+
+
+def test_a_database_that_cant_be_read_off_the_disk_is_a_damaged_one(station, monkeypatch):
+    path = backup.make(station, "daily")
+    _trouble(monkeypatch, sqlite3.SQLITE_IOERR_READ)
+    backup.restore(station, path)
+    assert ".db" in damaged_files(station)
+
+
+def test_damaged_files_are_kept_once_a_try_and_never_lost_to_the_next(station, monkeypatch):
+    path = backup.make(station, "daily")
+    spoil(station, "beginning")
+    first = station.db_path.read_bytes()
+    with monkeypatch.context() as patch:  # (tries that fail after it was kept)
+        patch.setattr(backup, "put_back", lambda *a, **k: (_ for _ in ()).throw(OSError("full")))
+        for _ in range(3):
+            with pytest.raises(OSError, match="full"):
+                backup.restore(station, path)
+            assert len(list(station.backups.glob("wrennie-damaged-*.db"))) == 1
+    backup.restore(station, path)
+    # What was restored is damaged in its turn, and another restore takes its place, the same second.
+    spoil(station, "part")
+    second = station.db_path.read_bytes()
+    backup.restore(station, path)
+    kept = [p.read_bytes() for p in station.backups.glob("wrennie-damaged-*.db")]
+    assert sorted(kept) == sorted([first, second])
 
 
 def test_who_has_a_damaged_database_open_is_asked_of_the_system(tmp_path):

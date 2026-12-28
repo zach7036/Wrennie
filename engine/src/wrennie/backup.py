@@ -14,9 +14,10 @@ on the station as it was, and why is kept (``restore-problem``) for the Backups 
 what was sent. It is tried again only when asked for: a restart weeks later must not put the station
 back to an old day by itself. One cut short by a power cut is finished at the next start.
 
-A station's database can be damaged (a memory card that is wearing out, a power cut at the wrong
-moment), and that is when a backup is needed most. No backup can be made of a damaged one, so a
-restore keeps a copy of the file as it is (``DAMAGED``) and goes on.
+A station's database, settings or passwords can be damaged (a memory card that is wearing out, a
+power cut at the wrong moment), and that is when a backup is needed most. What is damaged can't go
+into a backup, so a restore keeps the file as it is (``DAMAGED``) and goes on. If it can't be kept
+either, nothing is replaced.
 
 A backup sent from someone's device is checked the same way and kept beside the others (the last
 two). Then it is offered (``restore-offered``): the Backups page says what is in it and what it is
@@ -49,6 +50,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import __version__, asroot
+from .config import SECRETS_FILE
 from .settings import DataDir
 
 KEEP = {"daily": 3, "weekly": 2, "update": 2, "migration": 2, "manual": 5, "restore": 2, "upload": 2}
@@ -61,11 +63,20 @@ OFFERED = "restore-offered"  # a backup that was sent and checked, and that nobo
 PROBLEM = "restore-problem"  # the restore that couldn't be done at the last start, and why
 FULL = "full"  # what PENDING holds when it is the staged full backup that is to be restored
 SPARE = 100 * 1024**2
-DAMAGED = "wrennie-damaged.db"  # the damaged database that the last restore replaced, as it was
+DAMAGED = "wrennie-damaged-"  # damaged files that a restore replaced, as they were, by when that was
+DAMAGED_AT = re.compile(rf"^{DAMAGED}(\d{{8}}-\d{{6}})")
 DAMAGED_KEPT_S = 30 * 86400
-# What SQLite says of a file that isn't whole: malformed, not a database, or not to be read off the disk
-# (and rows its own indexes no longer agree with).
-NOT_WHOLE = (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_CONSTRAINT)
+# What SQLite says of a file that isn't whole: malformed, or not a database (and rows its own indexes no
+# longer agree with)...
+NOT_WHOLE = (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_CONSTRAINT)
+# ...and of one that can't be read off the disk. (Any other trouble with the disk can be the copy's as
+# well as the database's: it says nothing of whether the database is whole.)
+NOT_READ = (
+    sqlite3.SQLITE_IOERR_READ,
+    sqlite3.SQLITE_IOERR_SHORT_READ,
+    sqlite3.SQLITE_IOERR_DATA,
+    sqlite3.SQLITE_IOERR_CORRUPTFS,
+)
 
 
 DECIDING = threading.RLock()  # held while someone's choice is carried out, or another backup takes its place
@@ -96,6 +107,10 @@ def _stamp(now_ms: int | None = None) -> str:
     return moment.strftime("%Y%m%d-%H%M%S")
 
 
+def _moment(stamp: str) -> dt.datetime:
+    return dt.datetime.strptime(stamp, "%Y%m%d-%H%M%S").replace(tzinfo=dt.UTC)
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with open(path, "rb") as fh:
@@ -112,7 +127,7 @@ def listing(data: DataDir) -> list[dict]:
     for path in data.backups.iterdir():
         match = NAME.match(path.name)
         if match:
-            created = dt.datetime.strptime(match[2], "%Y%m%d-%H%M%S").replace(tzinfo=dt.UTC)
+            created = _moment(match[2])
             reason = match[1]
         elif MIGRATION_COPY.match(path.name):
             created = dt.datetime.fromtimestamp(path.stat().st_mtime, dt.UTC)
@@ -149,8 +164,12 @@ def prune(data: DataDir, *, using: str | None = None) -> list[str]:
     """Remove backups beyond what's kept for each reason; returns the names removed. One that is to
     be restored stays, however old: at the next start, after a try that failed, or right now
     (``using``)."""
-    for path in data.backups.glob(DAMAGED + "*"):  # (a month is long enough to look into it)
-        if time.time() - path.stat().st_mtime > DAMAGED_KEPT_S:
+    for path in data.backups.glob(DAMAGED.rstrip("-") + "*"):  # (a month is long enough to look into it)
+        # (From when it was replaced, which its name says: the file itself may be from long before. The
+        # first of them had no day in their name.)
+        named = DAMAGED_AT.match(path.name)
+        since = _moment(named[1]).timestamp() if named else path.stat().st_mtime
+        if time.time() - since > DAMAGED_KEPT_S:
             path.unlink(missing_ok=True)
     wanted = {using, pending(data), (problem(data) or {}).get("name"), (offered(data) or {}).get("name")}
     removed = []
@@ -170,6 +189,20 @@ def copied(path: Path, folder: Path) -> Path:
     return Path(shutil.copy2(path, folder / path.name))
 
 
+def _held(path: Path) -> dict | None:
+    """What a small file (settings, passwords) holds; None when it is damaged and can't be read."""
+    try:
+        held = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return held if isinstance(held, dict) else None
+
+
+def _damaged(data: DataDir) -> list[Path]:
+    """Which of the station's settings and passwords are there, and can't be read."""
+    return [p for p in (data.settings_path, data.root / SECRETS_FILE) if p.exists() and _held(p) is None]
+
+
 def make(
     data: DataDir,
     reason: str = "manual",
@@ -180,7 +213,8 @@ def make(
 ) -> Path:
     """Back the station up now. Raises BackupError when there isn't room (``Damaged`` when what is
     to be backed up is itself damaged). ``using`` is a backup that is being restored, which the
-    tidying afterwards leaves alone."""
+    tidying afterwards leaves alone. The one made before a restore leaves out settings and passwords
+    that are damaged (``keep_what_was`` keeps those as they are)."""
     from .store import connect, schema_version
 
     if reason not in KEEP:
@@ -208,15 +242,27 @@ def make(
             finally:
                 con.close()
         except sqlite3.DatabaseError as exc:
-            if (getattr(exc, "sqlite_errorcode", None) or 0) & 0xFF not in NOT_WHOLE:
-                raise
-            log.error("the database is damaged: %s", exc)
-            raise Damaged from exc
+            code = getattr(exc, "sqlite_errorcode", None) or 0
+            if code & 0xFF in NOT_WHOLE or code in NOT_READ:
+                log.error("the database is damaged: %s", exc)
+                raise Damaged from exc
+            if code & 0xFF == sqlite3.SQLITE_IOERR:
+                raise BackupError(
+                    f"The backup couldn’t be made because the station’s storage reported an error ({exc}). "
+                    "The memory card or drive may be failing."
+                ) from exc
+            raise
         files = {"wrennie.db": copy}
-        if data.settings_path.exists():
+        left_out = _damaged(data)
+        if data.settings_path in left_out and reason != "restore":
+            raise BackupError(
+                "Wrennie’s settings file is damaged, so it can’t be backed up or updated. Restore the newest "
+                "backup from before this happened (Settings → Backups)."
+            )
+        if data.settings_path.exists() and data.settings_path not in left_out:
             files["wrennie.json"] = copied(data.settings_path, work_dir)
-        secrets_file = data.root / "secrets.json"
-        if secrets and secrets_file.exists():
+        secrets_file = data.root / SECRETS_FILE
+        if secrets and secrets_file.exists() and (reason != "restore" or secrets_file not in left_out):
             files["secrets.json"] = copied(secrets_file, work_dir)
         manifest = {
             "wrennie": __version__,
@@ -361,25 +407,64 @@ def _alive(pid: int) -> bool:
     return True
 
 
-def keep_what_was(data: DataDir, *, now_ms: int | None = None, using: str | None = None) -> Path | None:
-    """What a restore is about to replace: a backup of it, or a copy of the file as it is when it is
-    damaged. (It is a second name for the same file, which takes no room and no reading of a disk that
-    may be failing; ``put_back`` then only takes the first name away.) Raises BackupError when there is
-    no room for a backup, and nothing is replaced then. None: the damaged file couldn't be kept."""
+def keep_what_was(data: DataDir, *, now_ms: int | None = None, using: str | None = None) -> Path:
+    """What a restore is about to replace: a backup of it, with whatever is damaged kept beside it as
+    the file it is. (No backup can be made of a damaged database: all of it is kept that way then.)
+    Raises BackupError when it can't be kept, for want of room or whatever else, and nothing is
+    replaced then."""
+    damaged = _damaged(data)
     try:
-        return make(data, "restore", secrets=True, now_ms=now_ms, using=using)
+        kept = make(data, "restore", secrets=True, now_ms=now_ms, using=using)
     except Damaged:
-        kept = data.backups / DAMAGED
-        log.warning("the damaged database can't be backed up: it is kept as it is, and the restore goes on")
-        for suffix in ("-wal", ""):
-            path, to = (p.with_name(p.name + suffix) for p in (data.db_path, kept))
+        wal = data.db_path.with_name(data.db_path.name + "-wal")
+        return _keep_as_it_is(data, [data.db_path, wal, data.settings_path, data.root / SECRETS_FILE], now_ms)
+    if damaged:
+        _keep_as_it_is(data, damaged, now_ms)
+    return kept
+
+
+def _keep_as_it_is(data: DataDir, files: list[Path], now_ms: int | None) -> Path:
+    """Keep these files among the backups, damaged as they may be, under names of their own that say
+    when. Returns the first. Each is a second name for the same file, which takes no room and no
+    reading of a disk that may be failing (``put_back`` then only takes the first name away), or a
+    copy where the disk can't do that."""
+    data.backups.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _forget_earlier_try(data)
+    moment = now_ms or time.time() * 1000
+    while any(data.backups.glob(f"{DAMAGED}{_stamp(moment)}*")):
+        moment += 1000
+    made: list[Path] = []
+    try:
+        for file in files:
+            if not file.exists():
+                continue
+            rest = file.name.removeprefix("wrennie")  # (.db, .db-wal, .json, and -secrets.json)
+            to = data.backups / (DAMAGED + _stamp(moment) + (rest if rest[0] == "." else f"-{rest}"))
+            made.append(to)
             try:
-                to.unlink(missing_ok=True)
-                if path.exists():
-                    os.link(path, to)
-            except OSError as exc:
-                log.warning("%s couldn't be kept: %s", path.name, exc)
-        return kept if kept.exists() else None
+                os.link(file, to)
+            except OSError:
+                shutil.copy2(file, to)
+            log.warning("%s is kept as it is, in %s", file.name, to.name)
+    except OSError as exc:
+        for to in made:
+            to.unlink(missing_ok=True)
+        raise BackupError(
+            "Wrennie’s current data is damaged, and a copy of it couldn’t be saved first, so nothing was "
+            f"changed ({exc.strerror or exc}). The memory card or drive may be failing."
+        ) from exc
+    return made[0]
+
+
+def _forget_earlier_try(data: DataDir) -> None:
+    """A restore that couldn't be done, tried again, keeps the same database again: once is enough."""
+    for kept in data.backups.glob(f"{DAMAGED}*.db"):
+        try:
+            if data.db_path.exists() and os.path.samefile(kept, data.db_path):
+                for path in data.backups.glob(kept.name.removesuffix(".db") + "*"):
+                    path.unlink(missing_ok=True)
+        except OSError as exc:
+            log.warning("%s couldn't be looked at: %s", kept.name, exc)
 
 
 def restore(
@@ -479,7 +564,7 @@ def put_back(
         restored = json.loads((work / "wrennie.json").read_text(encoding="utf-8"))
         ready = work / "wrennie.json.ready"  # (written before anything moves: a full disk shows here)
         if data.settings_path.exists():  # so an open Settings page sees the change, not a stale save
-            current = json.loads(data.settings_path.read_text(encoding="utf-8"))
+            current = _held(data.settings_path) or {}  # (damaged ones say nothing)
             restored["revision"] = max(current.get("revision", 0), restored.get("revision", 0)) + 1
         ready.write_text(json.dumps(restored, indent=2) + "\n", encoding="utf-8")
         if data.settings_path.exists():
