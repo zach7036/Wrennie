@@ -105,10 +105,12 @@ test('Sound check: marking recordings by ear, one at a time, each answer taken b
 	await page.keyboard.press('c');
 	await expect(card.locator('.done')).toContainText('That’s fine. Nothing changes.');
 	await page.keyboard.press('z');
-	await expect(question).toContainText(first.common_name);
+	// (Asked of the station until it is so: the page still shows the question and the number from before
+	// the answer for a moment, on a slow computer for longer than it takes to get here.)
+	await expect.poll(async () => (await get(page, '/api/v2/sound-check')).left, { message: 'every answer was taken back', timeout: 15_000 }).toBe(before.left);
 	await page.unroute('**/api/v2/sound-check/results');
+	await expect(question).toContainText(first.common_name);
 	await expect(marked).toHaveText(`${n} of 150 marked`);
-	expect((await get(page, '/api/v2/sound-check')).left, 'every answer was taken back').toBe(before.left);
 });
 
 test('Sound check: its labels on Recordings and on a detection’s page, which still counts', async ({ page }) => {
