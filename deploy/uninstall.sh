@@ -18,6 +18,7 @@
 #          and --data DIR (where Wrennie is; unless given, where its service says, or else
 #          /opt/wrennie and /var/lib/wrennie)
 set -euo pipefail
+export LC_ALL=C.UTF-8  # (what other commands say is read here, in English)
 
 # -- the app already here, by its name
 # What its owner knows it as: "BirdNET-Pi Enhanced" when it is that version of BirdNET-Pi (it has
@@ -54,7 +55,7 @@ ask() {  # ask "question" -> 0 for yes
   [[ $YES == 1 ]] && return 0
   local answer
   read -r -p "$(called "$1") [y/N] " answer </dev/tty || return 1
-  [[ $answer =~ ^[Yy]$ ]]
+  [[ $answer =~ ^[Yy]([Ee][Ss])?$ ]]
 }
 size() {  # size FOLDER -> what it takes of the disk, in MB (0 when that can't be told)
   local mb

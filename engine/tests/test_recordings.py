@@ -760,6 +760,60 @@ def test_lowering_the_pitch_keeps_the_speed():
     assert len(lower_pitch(high[:100], RATE, -12)) == 100  # too short to work on: left as it is
 
 
+def test_another_sound_as_wav_too(yard):
+    """What is kept of a dog or an engine plays where a bird's does: a browser that can't play what
+    the station saves asks for WAV."""
+    y = yard
+    path = y.con.execute(CLIP, (y.cardinals[1],)).fetchone()[0]
+    kept = "sounds/dog.flac"
+    (y.data.clips / "sounds").mkdir()
+    (y.data.clips / kept).write_bytes((y.data.clips / path).read_bytes())
+    sound = y.con.execute(
+        "INSERT INTO other_sounds (label, source_id, start_utc_ms, end_utc_ms, local_date, local_hour, max_conf,"
+        " hits, clip_path, clip_codec) SELECT 'Dog', source_id, start_utc_ms, end_utc_ms, local_date, local_hour,"
+        " 0.8, 1, ?, 'flac' FROM events WHERE id = ?",
+        (kept, y.cardinals[1]),
+    ).lastrowid
+    y.con.commit()
+    client = client_for(y, "viewer")
+    saved = client.get(f"/api/v2/sounds/{sound}/clip")
+    assert saved.status_code == 200 and saved.headers["content-type"] == "audio/flac"
+    assert saved.content == (y.data.clips / kept).read_bytes()
+    wav = client.get(f"/api/v2/sounds/{sound}/clip", params={"format": "wav"})
+    assert wav.headers["content-type"].startswith("audio/wav")
+    assert peak_hz(sf.read(io.BytesIO(wav.content), dtype="float32")[0]) == pytest.approx(4000, rel=0.01)
+    assert wav.headers["etag"] != saved.headers["etag"]
+    assert client.get(f"/api/v2/sounds/{sound}/clip", params={"format": "ogg"}).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "common, plain, whole",
+    [
+        ("Northern Cardinal", "Northern-Cardinal", None),
+        ("Mésange charbonnière", "Mesange-charbonniere", "M%C3%A9sange-charbonni%C3%A8re"),
+        ("Зяблик", "bird", "%D0%97%D1%8F%D0%B1%D0%BB%D0%B8%D0%BA"),
+        ("白头鹎", "bird", "%E7%99%BD%E5%A4%B4%E9%B9%8E"),
+        ("Dzięcioł duży", "Dziecio-duzy", "Dzi%C4%99cio%C5%82-du%C5%BCy"),
+    ],
+)
+def test_a_download_named_in_any_language(yard, common, plain, whole):
+    """The station's bird names can be in any of BirdNET's languages. A header can't, and the
+    download of a bird with other letters in its name used to fail."""
+    y = yard
+    event = y.cardinals[1]
+    y.con.execute(
+        "UPDATE species SET common_name = ? WHERE id = (SELECT species_id FROM events WHERE id = ?)",
+        (common, event),
+    )
+    y.con.commit()
+    got = client_for(y, "viewer").get(f"/api/v2/clips/{event}", params={"format": "wav", "download": True})
+    assert got.status_code == 200
+    header = f'attachment; filename="{day(-1)}_061200_{plain}_97.wav"'
+    if whole:
+        header += f"; filename*=UTF-8''{day(-1)}_061200_{whole}_97.wav"
+    assert got.headers["content-disposition"] == header
+
+
 def test_a_recording_in_other_forms(yard):
     y = yard
     client = client_for(y, "viewer")

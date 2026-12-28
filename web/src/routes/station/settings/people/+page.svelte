@@ -4,6 +4,7 @@
 	import SettingGroup from '$components/SettingGroup.svelte';
 	import ShowMore, { capped, overLimit } from '$components/ShowMore.svelte';
 	import { api, ApiError, type ApiToken, type AuditEntry, type Person, type Role, type ShareLink } from '$lib/api';
+	import { copyText } from '$lib/copy';
 	import { ago, dayMonth } from '$lib/format';
 	import { settingsEditor } from '$lib/settings.svelte';
 	import { station } from '$lib/station.svelte';
@@ -100,13 +101,14 @@
 		});
 	}
 
-	async function copy(text: string) {
-		try {
-			await navigator.clipboard.writeText(text);
-		} catch {
-			/* the text is on screen to copy by hand */
-		}
+	/** What was copied last, or couldn't be: said on the button that was pressed, or under it. */
+	let copied = $state<{ what: 'link' | 'display' | 'token'; done: boolean } | null>(null);
+	async function copy(what: 'link' | 'display' | 'token', text: string) {
+		const now = { what, done: await copyText(text) };
+		copied = now;
+		if (now.done) setTimeout(() => copied?.what === what && copied.done && (copied = null), 2500);
 	}
+	const isCopied = (what: string) => !!copied?.done && copied.what === what;
 
 	const ACTIONS: Record<string, string> = {
 		setup: 'set up the station',
@@ -217,7 +219,7 @@
 	{/if}
 </SettingGroup>
 
-<SettingGroup title="Share links" titleId="links-title" lead="A link lets anyone who has it look around the station, without an account. Turn it off any time.">
+<SettingGroup title="Share links" titleId="links-title" lead="Anyone with a link can open your station without an account. They can see your birds, charts, photo and front page note, and play your recordings. They could also work out roughly where your station is. They can’t see your settings or your notes about birds. You can turn a link off at any time.">
 	{#if madeLink}
 		<div class="block"><div class="made">
 			<span class="label">Here’s the link. Copy it now, because it won’t be shown again.</span>
@@ -229,12 +231,16 @@
 				</span>
 			{/if}
 			<div class="row-actions">
-				<button class="btn btn-ink" type="button" onclick={() => copy(madeLink!)}>Copy link</button>
-				<button class="btn btn-line" type="button" id="display-link" onclick={() => copy(`${madeLink}?to=display`)} title="The same link, but it opens as a full-screen display for a TV or a tablet on the wall">
-					Copy it for a wall display
+				<button class="btn btn-ink" type="button" onclick={() => copy('link', madeLink!)}>{isCopied('link') ? 'Copied' : 'Copy link'}</button>
+				<button class="btn btn-line" type="button" id="display-link" onclick={() => copy('display', `${madeLink}?to=display`)} title="The same link, but it opens as a full-screen display for a TV or a tablet on the wall">
+					{isCopied('display') ? 'Copied' : 'Copy it for a wall display'}
 				</button>
-				<button class="btn btn-line" type="button" onclick={() => (madeLink = null)}>Done</button>
+				<button class="btn btn-line" type="button" onclick={() => ((madeLink = null), (copied = null))}>Done</button>
 			</div>
+			<span class="hint" role="status">
+				{#if copied?.done === false && copied.what === 'link'}It couldn’t be copied. Select the link above and copy it.{:else if copied?.done === false && copied.what === 'display'}It
+					couldn’t be copied. Select the link above, copy it, and add ?to=display to the end.{/if}
+			</span>
 		</div></div>
 	{/if}
 	<ul class="list">
@@ -282,9 +288,10 @@
 			<span class="label">Copy the token now: it won’t be shown again.</span>
 			<code>{madeToken}</code>
 			<div class="row-actions">
-				<button class="btn btn-ink" type="button" onclick={() => copy(madeToken!)}>Copy token</button>
-				<button class="btn btn-line" type="button" onclick={() => (madeToken = null)}>Done</button>
+				<button class="btn btn-ink" type="button" onclick={() => copy('token', madeToken!)}>{isCopied('token') ? 'Copied' : 'Copy token'}</button>
+				<button class="btn btn-line" type="button" onclick={() => ((madeToken = null), (copied = null))}>Done</button>
 			</div>
+			<span class="hint" role="status">{copied?.done === false && copied.what === 'token' ? 'It couldn’t be copied. Select the token above and copy it.' : ''}</span>
 		</div></div>
 	{/if}
 	<ul class="list">

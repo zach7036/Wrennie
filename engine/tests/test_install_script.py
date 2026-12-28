@@ -339,6 +339,86 @@ called "Let BirdNET-Pi delete them? BirdNET-Pi Enhanced (BirdNET-Pi) is still Bi
     ]
 
 
+@pytest.mark.skipif(sys.platform == "win32" or shutil.which("bash") is None, reason="needs bash")
+def test_yes_can_be_typed_whole(tmp_path):
+    """The questions, with what a person might type at them."""
+    for script in (INSTALLER, (DEPLOY / "uninstall.sh").read_text(encoding="utf-8")):
+        rule = re.search(r"\[\[ \$answer =~ (\S+) \]\]", script).group(1)
+        for answer, taken in (
+            ("y", 0),
+            ("Y", 0),
+            ("yes", 0),
+            ("Yes", 0),
+            ("YES", 0),
+            ("", 1),
+            ("n", 1),
+            ("yep", 1),
+        ):
+            done = subprocess.run(["bash", "-c", f'answer="$1"; [[ $answer =~ {rule} ]]', "bash", answer])
+            assert done.returncode == taken, answer
+
+
+HISTORY = INSTALLER[
+    INSTALLER.index("HISTORY_CAME=0 NO_HISTORY=0") : INSTALLER.index("# BirdNET itself: down")
+]
+
+
+@pytest.mark.skipif(sys.platform == "win32" or shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize(
+    "move, yes, answer, reads, came",
+    [
+        (1, 1, "n", "true", "1 0"),
+        (0, 0, "y", "true", "1 0"),
+        (1, 1, "n", "false", "0 1"),  # run for someone: --yes says yes to the plan, which had its history
+        (1, 0, "n", "false", "0 1"),
+        (1, 0, "y", "false", "0 0"),  # moved without it, as its owner chose
+        (0, 0, "y", "false", "0 1"),
+    ],
+)
+def test_a_history_that_cant_be_read_doesnt_stop_the_installer(tmp_path, move, yes, answer, reads, came):
+    """A damaged birds.db used to end it there, however often it was run."""
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "birds.db").write_text("")
+    script = f"""set -euo pipefail
+IMPORT=1 HISTORY_ROOM=1 ALREADY=0 SYSTEMD=0 MOVE={move} YES={yes} BNP_HOME="$1" TZ_NAME=UTC DATA=d BNP_CONF=c BNP_RECS=
+READER=(env) WRENNIE={reads}
+progress() {{ :; }}
+note() {{ echo "$*"; }}
+ask() {{ echo "ASKED $1"; [[ {answer} == y ]]; }}
+{HISTORY}
+echo "$HISTORY_CAME $NO_HISTORY"
+"""
+    done = subprocess.run(["bash", "-c", script, "bash", str(tmp_path)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    lines = done.stdout.splitlines()
+    assert lines[-1] == came
+    assert ("couldn't be brought over" in done.stdout) is (reads == "false")
+    assert ("without its history?" in done.stdout) is (move == 1 and yes == 0 and reads == "false")
+
+
+def test_a_station_isnt_moved_without_its_history():
+    """Nobody is moved to an app that shows none of their birds unless they said so."""
+    doing = INSTALLER[DOING:]
+    stays = doing.index("elif [[ $MOVE == 1 && $NO_HISTORY == 1 ]]; then")
+    assert stays < doing.index('say "Moving the station to Wrennie"')
+    assert "SAID=" in doing[stays : stays + 200]  # (told to whatever runs this, as every reason is)
+
+
+def test_what_other_commands_say_is_read_in_english():
+    """On a Pi set to German, arecord lists "Karte 1", not "card 1", and no microphone was found."""
+    for script in (INSTALLER, (DEPLOY / "uninstall.sh").read_text(encoding="utf-8")):
+        assert script.index("\nexport LC_ALL=C.UTF-8") < script.index("\n}\n")
+
+
+def test_software_that_couldnt_be_installed_is_said():
+    """A list of packages that couldn't be refreshed used to skip installing them without a word."""
+    at = INSTALLER.index('apt-get "${APT[@]}" update')
+    needs = INSTALLER[at : INSTALLER.index("\nfi", at)]
+    assert "update &&" not in needs and needs.index("|| note") < needs.index("install -y") < needs.index(
+        "|| fail"
+    )
+
+
 def test_what_sharing_the_disk_costs_is_one_figure():
     """What BirdNET-Pi will delete is what Wrennie takes (with its history, read from a copy), less
     the room that is free beyond what BirdNET-Pi keeps: said as one figure in the plan, and given

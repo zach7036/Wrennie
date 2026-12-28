@@ -14,7 +14,16 @@ import sqlite3
 from zoneinfo import ZoneInfo
 
 from ..timeutil import day_bounds_utc_ms, from_utc_ms
-from .queries import COUNTED, COUNTED_ALREADY, VISIT_GAP_MS, _clip_url, event_dict, group_visits, yes_sql
+from .queries import (
+    COUNTED,
+    COUNTED_ALREADY,
+    OPEN_METEO,
+    VISIT_GAP_MS,
+    _clip_url,
+    event_dict,
+    group_visits,
+    yes_sql,
+)
 
 SORTS = ("newest", "oldest", "clearest")
 ANSWERS = ("any", "yes", "no", "waiting", "counted", "not_bird")
@@ -285,7 +294,8 @@ def detection(
             ),
         ).fetchone()
     weather = con.execute(
-        "SELECT temp_c, condition_code, is_day, wind_ms FROM weather_hourly WHERE local_date = ? AND local_hour = ?",
+        f"SELECT temp_c, condition_code, is_day, wind_ms, {OPEN_METEO} FROM weather_hourly "
+        "WHERE local_date = ? AND local_hour = ?",
         (row["local_date"], row["local_hour"]),
     ).fetchone()
     notes = [

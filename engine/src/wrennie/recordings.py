@@ -28,9 +28,11 @@ import shutil
 import sqlite3
 import threading
 import time
+import unicodedata
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -530,6 +532,18 @@ def download_name(row: sqlite3.Row, tz: ZoneInfo, suffix: str) -> str:
     while "--" in bird:
         bird = bird.replace("--", "-")
     return f"{when:%Y-%m-%d_%H%M%S}_{bird or 'bird'}_{round(row['max_conf'] * 100)}{suffix}"
+
+
+def attachment(name: str) -> str:
+    """The header that names a download. A header holds only plain letters, so a name with others in
+    it (Зяблик, 白头鹎, Dzięcioł) is sent the way made for that, beside a plain one for the few
+    programs that don't know it."""
+    if name.isascii():
+        return f'attachment; filename="{name}"'
+    plain = "".join(c for c in unicodedata.normalize("NFKD", name) if c.isascii())
+    while "__" in plain:
+        plain = plain.replace("__", "_bird_")
+    return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='')}"
 
 
 # -- several at once ---------------------------------------------------------------------------------

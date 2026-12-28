@@ -112,7 +112,7 @@ async def mp3_stream(
                 if data:
                     yield data
         finally:
-            encoder.close()
+            await asyncio.to_thread(encoder.close)  # (it waits for a block still being encoded)
     finally:
         listening(-1)
 

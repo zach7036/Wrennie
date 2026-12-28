@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import struct
 import urllib.error
+import zlib
 
 import pytest
 
@@ -13,6 +15,7 @@ from tests.conftest import likely_here, signed_in
 from tests.test_notify import NOW, TODAY, TZ, Station, at, day
 from wrennie import picture
 from wrennie.api import create_app
+from wrennie.bare import bare
 from wrennie.config import SecretStore, SettingsRejected, SettingsStore, public_settings
 from wrennie.notify.news import classify
 from wrennie.settings import FrontPage
@@ -24,8 +27,31 @@ JAY = ("Cyanocitta cristata", "Blue Jay")
 THRUSH = ("Hylocichla mustelina", "Wood Thrush")
 MAGPIE = ("Pica pica", "Eurasian Magpie")
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
-JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
+
+def chunk(kind: bytes, body: bytes = b"") -> bytes:
+    """A piece of a PNG."""
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+
+def piece(kind: int, body: bytes) -> bytes:
+    """A piece of a JPEG."""
+    return bytes((0xFF, kind)) + struct.pack(">H", len(body) + 2) + body
+
+
+def notes(way_up: int) -> bytes:
+    """What a phone writes in a photo: which way up it was held, and where it was."""
+    where = b"N\x00\x00\x00 41.9999 W 87.9999"
+    return (
+        b"MM\x00\x2a"
+        + struct.pack(">IHHHIHHHHIII", 8, 2, 0x0112, 3, 1, way_up, 0, 0x8825, 4, 1, 38, 0)
+        + where
+    )
+
+
+SCAN = piece(0xDA, b"\x01\x01\x00\x00\x3f\x00") + b"drawn \xff\x00 here \xff\xd0 too"
+JFIF = piece(0xE0, b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00")
+PNG = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", bytes(13)) + chunk(b"IDAT", b"drawn") + chunk(b"IEND")
+JPEG = b"\xff\xd8" + JFIF + SCAN + b"\xff\xd9"
 
 
 # -- pictures ---------------------------------------------------------------------------------------
@@ -51,6 +77,45 @@ def test_only_pictures_are_pictures(tmp_path):
         picture.save_upload(s.data, JPEG + b"\x00" * picture.MAX_BYTES)
     assert picture.uploaded(s.data).read_bytes() == JPEG  # what was refused changed nothing
     assert picture.remove_upload(s.data) and picture.uploaded(s.data) is None
+
+
+def test_a_photo_doesnt_say_where_it_was_taken(tmp_path):
+    exif = b"Exif\x00\x00"
+    photo = b"\xff\xd8" + JFIF + piece(0xE1, exif + notes(1)) + piece(0xFE, b"87.9999") + SCAN + b"\xff\xd9"
+    assert bare(photo) == JPEG
+    # A second picture or a video some phones add after the first has notes of its own.
+    assert bare(photo + b"\xff\xd8" + piece(0xE1, exif + notes(1)) + SCAN + b"\xff\xd9") == JPEG
+    # Which way up it was held is kept (or it would lie on its side), and only that.
+    turned = bare(photo.replace(exif + notes(1), exif + notes(6)))
+    assert b"87.9999" not in turned and len(turned) == len(JPEG) + 36
+    assert struct.unpack("<H", turned[len(JFIF) + 2 + 4 + 6 + 18 :][:2]) == (6,)
+    assert bare(turned) == turned
+
+    png = PNG[:-12] + chunk(b"tEXt", b"where\x0087.9999") + chunk(b"eXIf", notes(1)) + PNG[-12:]
+    assert bare(png) == PNG
+    webp = b"WEBPVP8X" + struct.pack("<I", 10) + b"\x0c" + bytes(9)
+    webp += b"VP8 \x05\x00\x00\x00drawn\x00" + b"EXIF" + struct.pack("<I", len(notes(1))) + notes(1)
+    assert bare(b"RIFF" + struct.pack("<I", len(webp)) + webp) == (
+        b"RIFF"
+        + struct.pack("<I", 36)
+        + b"WEBPVP8X\x0a\x00\x00\x00"
+        + bytes(10)
+        + b"VP8 \x05\x00\x00\x00drawn\x00"
+    )
+    gif = b"GIF89a" + bytes(7)
+    drawn = b"\x2c" + bytes(9) + b"\x02\x03abc\x00"
+    assert bare(gif + b"\x21\xfe\x0787.9999\x00" + drawn + b"\x3b and more") == gif + drawn + b"\x3b"
+
+    s = Station(tmp_path)
+    picture.save_upload(s.data, photo)
+    assert picture.uploaded(s.data).read_bytes() == JPEG
+    # One that is there already, from an earlier version, is shown without its notes too.
+    picture.uploaded(s.data).write_bytes(photo)
+    assert picture.photo(s.data) == (JPEG, "image/jpeg")
+    assert picture.still("http://cam/", None, None, lambda *_: photo) == (JPEG, "image/jpeg")
+    with pytest.raises(picture.PictureError, match="It may be damaged"):
+        picture.save_upload(s.data, photo[:30])
+    assert picture.photo(s.data) == (JPEG, "image/jpeg")
 
 
 class Clock:
@@ -302,7 +367,14 @@ def test_the_front_page_in_the_app(tmp_path):
         (TODAY,),
     )
     weather = member.get("/api/v2/station").json()["weather"]  # 8:41: the last hour's stands in
-    assert weather == {"temp_c": 14.5, "condition_code": 2, "is_day": 1, "wind_ms": 3.0, "own": False}
+    assert weather == {
+        "temp_c": 14.5,
+        "condition_code": 2,
+        "is_day": 1,
+        "wind_ms": 3.0,
+        "own": False,
+        "open_meteo": 1,  # (so the app names them beside it)
+    }
 
 
 def test_what_is_left_to_set_up(tmp_path):

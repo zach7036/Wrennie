@@ -8,6 +8,7 @@ format conversion and resampling happen in fast native code.
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import subprocess
@@ -17,7 +18,10 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import soundcards
 from .files import read_mono
+
+log = logging.getLogger(__name__)
 
 # When a capture tool is missing, what to do about it.
 MISSING_TOOL = {
@@ -118,6 +122,7 @@ class ProcessSource(AudioSource):
         self.channels = 1
         self.pick = 0
         self.address: str | None = None  # a stream's, never said: a camera's may hold its password
+        self.device: str | None = None  # a microphone's, as it is set
         self._proc: subprocess.Popen[bytes] | None = None
         self._stderr_tail: list[str] = []
         self._lock = threading.Lock()
@@ -148,7 +153,7 @@ class ProcessSource(AudioSource):
             ],
             sample_rate,
         )
-        source.kind = "alsa"
+        source.kind, source.device = "alsa", device
         if one_side:
             source.channels, source.pick = 2, int(channel == "right")
         return source
@@ -208,9 +213,19 @@ class ProcessSource(AudioSource):
         tool = find_tool(self.command[0])
         if tool is None:
             raise SourceError(MISSING_TOOL.get(self.command[0], f"{self.command[0]} is not installed"))
+        if self.device == soundcards.DEFAULT:
+            # (Looked up each time it starts: a microphone may be plugged in while the station runs.)
+            at = self.command.index("-D") + 1
+            before, self.command[at] = self.command[at], soundcards.behind_default()
+            if self.command[at] != before:
+                log.info("%s: no microphone was chosen, so it listens to %s", self.name, self.command[at])
         with self._lock:
             self._proc = subprocess.Popen(
-                [tool, *self.command[1:]], stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0
+                [tool, *self.command[1:]],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                bufsize=0,
+                env=soundcards.in_english(),  # (why it stopped is said in plain words: ``audio.probe``)
             )
         threading.Thread(target=self._drain_stderr, name=f"{self.name}-stderr", daemon=True).start()
 

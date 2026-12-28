@@ -4,6 +4,7 @@ asked for from the app done at the next start."""
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import io
 import json
@@ -15,7 +16,7 @@ from collections import namedtuple
 import pytest
 
 from tests.conftest import signed_in
-from wrennie import backup, checkup
+from wrennie import backup, checkup, cli
 from wrennie.api import create_app
 from wrennie.config import SecretStore
 from wrennie.demo import seed_demo
@@ -89,6 +90,58 @@ def test_restore_puts_the_station_back_and_keeps_what_it_replaced(station):
     assert replaced is not None and "restore" in replaced.name
     assert station.load().revision == 8  # past the newer settings, so no page saves over it by mistake
     assert backup.check(replaced, station)["secrets"] is True  # nothing is lost by restoring
+
+
+def spoil(data: DataDir, how: str) -> None:
+    """Damage the station's database as a failing memory card does: a part of it, or its beginning."""
+    with contextlib.closing(connect(data.db_path)) as con:
+        con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    with open(data.db_path, "r+b") as fh:
+        if how == "beginning":
+            fh.write(b"\x00" * 4096)
+        else:
+            fh.seek(data.db_path.stat().st_size // 3)
+            fh.write(b"\xa5" * 400_000)
+
+
+@pytest.mark.parametrize("how", ["part", "beginning"])
+@pytest.mark.parametrize("by", ["app", "command"])
+def test_a_backup_takes_the_place_of_a_damaged_database(station, how, by, capsys):
+    path = backup.make(station, "daily")
+    had = events(station)
+    spoil(station, how)
+    damaged = station.db_path.read_bytes()
+    with pytest.raises(backup.BackupError, match="Wrennie’s database is damaged"):
+        backup.make(station, "update")
+    assert backup.running(station) is False
+    if by == "command":
+        assert cli.main(["backup", "restore", path.name, "--yes", "--data", str(station.root)]) == 0
+        assert "kept in wrennie-damaged.db." in capsys.readouterr().out
+    else:
+        backup.mark(station, path.name)
+    con, _ = open_store(station, starting=True)  # Wrennie comes up on what was restored
+    con.close()
+    assert backup.problem(station) is None and events(station) == had
+    kept = station.backups / backup.DAMAGED
+    assert kept.read_bytes() == damaged  # (for someone who can mend it)
+    backup.prune(station)
+    assert kept.exists()
+    os.utime(kept, (time.time() - 31 * 86400,) * 2)
+    backup.prune(station)
+    assert not kept.exists()
+
+
+def test_who_has_a_damaged_database_open_is_asked_of_the_system(tmp_path):
+    database = tmp_path / "wrennie.db"
+    database.write_bytes(b"")
+    fds = tmp_path / "proc" / "77" / "fd"
+    fds.mkdir(parents=True)
+    assert not backup._held_open(database, tmp_path / "proc")
+    try:
+        (fds / "9").symlink_to(database)
+    except OSError:
+        pytest.skip("no links here without being an administrator")
+    assert backup._held_open(database, tmp_path / "proc")
 
 
 def test_backups_are_kept_in_sensible_numbers(station):

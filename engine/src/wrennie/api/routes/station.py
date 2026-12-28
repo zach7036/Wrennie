@@ -34,7 +34,7 @@ def _weather_now(con: sqlite3.Connection, moment: dt.datetime) -> dict | None:
     for back in range(3):
         t = moment - dt.timedelta(hours=back)
         row = con.execute(
-            "SELECT temp_c, condition_code, is_day, wind_ms, source, own FROM weather_hourly "
+            f"SELECT temp_c, condition_code, is_day, wind_ms, own, {q.OPEN_METEO} FROM weather_hourly "
             "WHERE local_date = ? AND local_hour = ?",
             (t.date().isoformat(), t.hour),
         ).fetchone()
@@ -45,6 +45,7 @@ def _weather_now(con: sqlite3.Connection, moment: dt.datetime) -> dict | None:
                 "is_day": row["is_day"],
                 "wind_ms": row["wind_ms"],
                 "own": bool(row["own"]),
+                "open_meteo": row["open_meteo"],
             }
     return None
 
@@ -94,13 +95,11 @@ def station_picture(ctx: App) -> Response:
     (asked for at most once a minute, by the station, whoever is looking)."""
     front = ctx.settings.front_page
     if front.picture == "upload":
-        found = picture.uploaded(ctx.data)
-        body = found.read_bytes() if found is not None else b""
-        kind = picture.kind_of(body)
-        if kind is None:
+        shown = picture.photo(ctx.data)
+        if shown is None:
             raise HTTPException(404, "The station has no picture.")
         return Response(
-            body, media_type=kind[1], headers={"Cache-Control": "private, max-age=300", **AS_SAID}
+            shown[0], media_type=shown[1], headers={"Cache-Control": "private, max-age=300", **AS_SAID}
         )
     if front.picture == "camera":
         login = ctx.settings_store.secrets.camera()

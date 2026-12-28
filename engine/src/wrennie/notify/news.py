@@ -29,17 +29,45 @@ USED_TO = 10
 UNUSUAL = ("first_ever", "rare", "unusual_here", "back")
 
 
+LISTENED_HOURS = 4  # a day the station listened on at all, for telling who was away
+
+
+def away_since(con: sqlite3.Connection, today: dt.date, back_after_days: int = BACK_AFTER_DAYS) -> str:
+    """The day a bird must have been last heard before, to be "back" today: ``back_after_days`` ago,
+    and earlier by every day since on which the station didn't listen. After two weeks without power
+    it was the station that was away, not every bird. (A day from before Wrennie kept count of its
+    listening is one it listened on if any bird was heard.) Empty when it hasn't listened that long."""
+    span = back_after_days + 7
+    while True:
+        first = (today - dt.timedelta(days=span)).isoformat()
+        listened = con.execute(
+            "SELECT local_date FROM (SELECT local_date, local_hour FROM listening_hourly "
+            "WHERE local_date >= ?1 AND local_date < ?2 AND seconds >= 1800 GROUP BY local_date, local_hour) "
+            "GROUP BY local_date HAVING count(*) >= ?3 "
+            "UNION SELECT DISTINCT local_date FROM daily_species d WHERE local_date >= ?1 AND local_date < ?2 "
+            "AND NOT EXISTS (SELECT 1 FROM listening_hourly l WHERE l.local_date = d.local_date) "
+            "ORDER BY local_date DESC LIMIT ?4",
+            (first, today.isoformat(), LISTENED_HOURS, back_after_days - 1),
+        ).fetchall()
+        if len(listened) >= back_after_days - 1:
+            return listened[-1][0]
+        if span > 366 * 20:
+            return ""
+        span *= 5
+
+
 def arrival(
-    before: str | None, today: dt.date, back_after_days: int = BACK_AFTER_DAYS
+    before: str | None, today: dt.date, back_after_days: int = BACK_AFTER_DAYS, since: str | None = None
 ) -> tuple[str | None, int | None]:
     """How a bird's first detection today stands against its history: ('first_ever', None),
     ('back', days away) or (None, days since last heard). A bird's first song of a calendar year
     is not news of its own: each January nearly every bird would
-    be. One heard again after time away is "back", whichever year it was last heard in."""
+    be. One heard again after time away is "back", whichever year it was last heard in, unless it
+    was the station that was away meanwhile (``since``, from ``away_since``)."""
     if before is None:
         return "first_ever", None
     gap = (today - dt.date.fromisoformat(before)).days
-    if gap >= back_after_days:
+    if gap >= back_after_days and (since is None or before < since):
         return "back", gap
     return None, gap
 
@@ -138,7 +166,12 @@ def classify(con: sqlite3.Connection, event_id: int, counting: Counting | None =
     ).fetchone()
     first_today = earlier is None
     today = dt.date.fromisoformat(date)
-    kind, days_away = arrival(last_heard_before(con, species_id, date), today, counting.back_after_days)
+    kind, days_away = arrival(
+        last_heard_before(con, species_id, date),
+        today,
+        counting.back_after_days,
+        away_since(con, today, counting.back_after_days),
+    )
     if not first_today:
         kind = "repeat"  # the first of the day carried the news
     elif kind != "first_ever":

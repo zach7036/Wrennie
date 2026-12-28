@@ -39,7 +39,10 @@ A station moved by the installer is read twice: its history first, while BirdNET
 listening, and once Wrennie has taken over, what BirdNET-Pi heard in between (``catch_up``). That
 second reading takes minutes' worth of detections, beside a station that listens and writes: it
 reads the days since the last one brought in, and settles and counts again only the birds it
-brings. What Wrennie heard itself in those minutes, and counted, is not brought in again.
+brings.
+
+Where the two listened side by side, whether for those minutes or for weeks, a visit Wrennie heard
+itself, and counted, is not brought in as well: it would count twice.
 
 A second pass applies what the whole history says of each bird, as the live engine does (see
 ``detect.events.settle``): nothing counts of a bird its owner has said is never here. A recording
@@ -191,7 +194,7 @@ class ImportReport:
     weather_skipped: int = 0
     duplicates: int = 0  # rows BirdNET-Pi had twice
     came_since: int = 0  # (``catch_up``) detections brought in that weren't here yet
-    both_heard: int = 0  # (``catch_up``) visits left out because Wrennie heard and counted them itself
+    both_heard: int = 0  # visits left out because Wrennie heard and counted them itself
     other_sounds: int = 0  # sounds that aren't birds, noted apart
     sounds_left_out: int = 0  # sounds that aren't birds, not kept (voices, or the station doesn't note them)
     orphans: int = 0  # answers, notes and preferences about detections or birds that aren't there any more
@@ -510,7 +513,6 @@ def catch_up(
         gap_ms=round(gap_seconds * 1000),
         adopt=None,
         other_sounds=False,
-        catching_up=True,
         say=lambda _msg: None,
         step=lambda _phase, _done, _total: None,
     )
@@ -740,7 +742,6 @@ class _Run:
         adopt: Path | None,
         other_sounds: bool,
         rejudge: bool = False,
-        catching_up: bool = False,
         say: Callable[[str], None],
         step: Callable[[str, int, int], None],
     ) -> None:
@@ -749,7 +750,6 @@ class _Run:
         self.adopt = adopt
         self.notes_sounds = other_sounds
         self.rejudge = rejudge  # judge the history by the station's rule alone, not as BirdNET-Pi counted it
-        self.catching_up = catching_up  # only what came since the last time, beside a station that runs
         self.say, self.step = say, step
         # BirdNET-Pi's names for birds the station's model names otherwise, and those it has none for.
         # BirdNET+ V3.0's are worked out from its makers' own taxonomy (``models/birdnet3_names.json``).
@@ -775,6 +775,7 @@ class _Run:
         self.hidden = 0
         self.last_sens: float | None = None
         self.fresh = True  # nothing was ever brought in before: nothing to look up
+        self.own_from: int | None = None  # when Wrennie first heard something here itself
         self.open: dict[tuple, _Pending] = {}
         self.batch: list[_Pending] = []
 
@@ -813,6 +814,9 @@ class _Run:
         )
         if not self.fresh:
             self._follow_renames()
+        self.own_from = self.con.execute(
+            "SELECT min(start_utc_ms) FROM events WHERE origin != 'import'"
+        ).fetchone()[0]
 
     def _read_renames(self, src: sqlite3.Connection) -> None:
         """The recordings a person gave another bird (BirdNET-Pi Enhanced keeps each change, with
@@ -1101,7 +1105,7 @@ class _Run:
                 gone = {c.file: deleted[c.file] for c in ev.chunks if c.file in deleted}
                 if here or gone:
                     self._again(ev, here, gone)
-                elif self.catching_up and ev.kind == "heard" and self._heard_here(ev):
+                elif ev.kind == "heard" and self._heard_here(ev):
                     self._leave(ev)
                 else:
                     self._new(ev)
@@ -1134,6 +1138,8 @@ class _Run:
     def _heard_here(self, ev: _Pending) -> bool:
         """Whether Wrennie heard this visit itself, listening beside BirdNET-Pi, and counted it (or a
         person has answered for it): it would count twice."""
+        if self.own_from is None or ev.end_ms + BOTH_HEARD_MS < self.own_from:
+            return False  # (before Wrennie heard anything here, as nearly all of a history is)
         species_id = self.known_species(ev.sci)
         return species_id is not None and (
             self.con.execute(
@@ -2049,6 +2055,12 @@ def in_words(report: ImportReport) -> list[str]:
         + (f", with {_listing(came)}" if came else "")
         + "."
     ]
+    if report.both_heard:
+        one = report.both_heard == 1
+        lines.append(
+            f"{_some(report.both_heard, 'visit', 'visits')} that Wrennie had already heard and counted "
+            f"{'was' if one else 'were'} left out, so nothing counts twice."
+        )
     if report.already_imported:
         lines.append(
             f"{_some(report.already_imported, 'visit was', 'visits were')} already here, so nothing was added twice."

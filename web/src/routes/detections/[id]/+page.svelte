@@ -11,6 +11,7 @@
 	import BirdPicker from '$components/BirdPicker.svelte';
 	import DeleteChoice from '$components/DeleteChoice.svelte';
 	import Icon, { type IconName } from '$components/Icon.svelte';
+	import WeatherCredit from '$components/WeatherCredit.svelte';
 	import Meter from '$components/Meter.svelte';
 	import PlayButton from '$components/PlayButton.svelte';
 	import Spectrogram from '$components/Spectrogram.svelte';
@@ -137,7 +138,7 @@
 
 	const facts = $derived.by(() => {
 		if (!d || !e) return [];
-		const out: { k: string; v: string }[] = [];
+		const out: { k: string; v: string; theirs?: boolean }[] = [];
 		out.push({ k: 'When', v: `${weekdayDate(e.start_utc_ms, tz)}, ${timeSeconds(e.start_utc_ms, tz)}` });
 		out.push({
 			k: 'How sure',
@@ -157,7 +158,8 @@
 			const sky = weatherWord(d.weather.condition_code);
 			out.push({
 				k: 'Weather then',
-				v: `${degrees(d.weather.temp_c)}${tempUnit()}${sky ? `, ${sky.toLowerCase()}` : ''}${d.weather.wind_ms !== null ? `, wind ${windSpeed(d.weather.wind_ms)}` : ''}`
+				v: `${degrees(d.weather.temp_c)}${tempUnit()}${sky ? `, ${sky.toLowerCase()}` : ''}${d.weather.wind_ms !== null ? `, wind ${windSpeed(d.weather.wind_ms)}` : ''}`,
+				theirs: !!d.weather.open_meteo
 			});
 		}
 		return out;
@@ -604,7 +606,7 @@
 					</div>
 				{/if}
 				<dl class="kv facts">
-					{#each facts as f (f.k)}<div><dt>{f.k}</dt><dd>{f.v}</dd></div>{/each}
+					{#each facts as f (f.k)}<div><dt>{f.k}</dt><dd>{f.v}{#if f.theirs}<br /><WeatherCredit word="Weather by" />{/if}</dd></div>{/each}
 				</dl>
 			</section>
 			{#if d.reviews.length > (stands ? 1 : 0)}

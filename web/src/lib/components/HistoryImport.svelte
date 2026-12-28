@@ -200,9 +200,14 @@
 						{#if report.clips_linked}{plural(report.clips_linked, 'recording')} came with them.{/if}
 						{#if report.already_imported}{number(report.already_imported)} were already here.{/if}
 					{:else}
-						There was nothing new to bring over. All {number(report.already_imported ?? 0)} visits were already here.
+						There was nothing new to bring over.
+						{#if report.already_imported}{plural(report.already_imported, 'visit was', 'visits were')} already here.{/if}
 						{#if report.clips_linked}{plural(report.clips_linked, 'recording')} {report.clips_linked === 1 ? 'was' : 'were'} added to
 						them.{/if}
+					{/if}
+					{#if report.both_heard}
+						{plural(report.both_heard, 'visit')} that Wrennie had already heard and counted {report.both_heard === 1 ? 'was' : 'were'}
+						left out, so nothing counts twice.
 					{/if}
 				</span>
 			</p>

@@ -265,9 +265,12 @@ def summaries(
     station: str,
     counting: Counting | None = None,
     place: tuple[float | None, float | None] = (None, None),
+    *,
+    day: dt.date | None = None,
 ) -> int:
-    """Queue today's summary (and on Sundays, the week's report) for targets that want them."""
-    today = from_utc_ms(now_ms, tz).date()
+    """Queue today's summary (and on Sundays, the week's report) for targets that want them, or those
+    of ``day``."""
+    today = day or from_utc_ms(now_ms, tz).date()
     queued = 0
     daily = weekly = None
     for target in targets:
@@ -743,11 +746,20 @@ def send_test(data, target: Target, station: str, tz: ZoneInfo, **channel_kwargs
     send(target, "test", compose.test_message(station), 0)
 
 
-def queue_summaries(data, *, now_ms: int) -> str:
-    """The evening job: queue the day's summary (and on Sundays the week's report) for delivery."""
+def last_evening(now_ms: int, tz: ZoneInfo, at: tuple[int, int]) -> dt.date:
+    """The day whose evening, from this hour and minute, was the last to begin."""
+    now = from_utc_ms(now_ms, tz)
+    return now.date() - dt.timedelta(days=int((now.hour, now.minute) < at))
+
+
+def queue_summaries(data, *, now_ms: int, at: tuple[int, int]) -> str:
+    """The evening job: queue the day's summary (and on Sundays the week's report) for delivery. A
+    station that was off that evening does it when it is on again: it is then still that day's
+    summary, never one of the few hours since midnight."""
     from ..store import connect
 
     settings = data.load()
+    tz = ZoneInfo(settings.location.timezone)
     con = connect(data.db_path)
     try:
         targets = Targets(con, SecretStore(data.root)).all()
@@ -755,10 +767,11 @@ def queue_summaries(data, *, now_ms: int) -> str:
             con,
             targets,
             now_ms,
-            ZoneInfo(settings.location.timezone),
+            tz,
             settings.station_name,
             settings.counting,
             (settings.location.latitude, settings.location.longitude),
+            day=last_evening(now_ms, tz, at),
         )
     finally:
         con.close()

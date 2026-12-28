@@ -19,6 +19,14 @@
 	let decoder: OfflineAudioContext | null = null;
 	let menus = 0;
 
+	/**
+	 * Whether this browser can't play recordings as the station saves them (Opus: Safari learned it in
+	 * 2025, and an older iPhone or iPad never will). Known from the first that played as WAV instead;
+	 * the station then makes every one for it.
+	 */
+	let needsWav = false;
+	const asWav = (url: string) => (/[?&]format=/.test(url) ? url : `${url}${url.includes('?') ? '&' : '?'}format=wav`);
+
 	/** Spectrogram as a grid of intensities 0-1: columns over time, rows from low to high frequency. */
 	function spectrogram(samples: Float32Array, rate: number, columns: number, maxHz: number) {
 		const size = 1024;
@@ -135,10 +143,10 @@
 		// (Another recording may be asked for while this one is on its way: then this one is dropped.)
 		const still = () => loadedSrc === url;
 		pending = (async () => {
-			try {
-				problem = null;
-				const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_FOR_MS) });
-				if (!still()) return;
+			/** The recording's sound, from this address. Null: there is none, and why has been said. */
+			const sound = async (address: string): Promise<ArrayBuffer | null> => {
+				const res = await fetch(address, { signal: AbortSignal.timeout(FETCH_FOR_MS) });
+				if (!still()) return null;
 				if (!res.ok) {
 					phase = res.status === 404 || res.status === 410 ? 'missing' : 'error';
 					// (Said in words where the station says why; a recording simply gone needs none.)
@@ -146,10 +154,25 @@
 						const detail = await res.json().then((b) => (typeof b?.detail === 'string' ? b.detail : null), () => null);
 						if (still() && detail && !/no longer on disk|no clip/i.test(detail)) problem = detail;
 					}
-					return;
+					return null;
 				}
+				return res.arrayBuffer();
+			};
+			try {
+				problem = null;
 				decoder ??= new OfflineAudioContext(1, 1, 48000);
-				const decoded = await decoder.decodeAudioData(await res.arrayBuffer());
+				const saved = await sound(needsWav ? asWav(url) : url);
+				if (!saved || !still()) return;
+				let decoded: AudioBuffer;
+				try {
+					decoded = await decoder.decodeAudioData(saved);
+				} catch (e) {
+					if (needsWav || !still()) throw e;
+					const wav = await sound(asWav(url));
+					if (!wav || !still()) return;
+					decoded = await decoder.decodeAudioData(wav);
+					needsWav = true;
+				}
 				if (!still()) return;
 				buffer = decoded;
 				duration = buffer.duration;

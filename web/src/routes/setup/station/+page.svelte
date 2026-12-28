@@ -4,6 +4,7 @@
 	import PlaceFields from '$components/PlaceFields.svelte';
 	import SettingsWaiting from '$components/SettingsWaiting.svelte';
 	import WizardShell from '$components/WizardShell.svelte';
+	import { degrees } from '$lib/place';
 	import { settingsEditor } from '$lib/settings.svelte';
 
 	let name = $state('');
@@ -24,13 +25,14 @@
 	const open = () => settingsEditor.open(fill);
 	onMount(() => void open());
 
-	const num = (v: string) => (v.trim() === '' ? null : Number(v));
+	let place = $state<{ ready(): boolean } | null>(null);
 	const placed = $derived(latitude.trim() !== '' && longitude.trim() !== '');
 
 	async function next() {
+		if (!place?.ready()) return;
 		const ok = await settingsEditor.save((d) => {
 			d.station_name = name.trim() || d.station_name;
-			d.location = { latitude: num(latitude), longitude: num(longitude), timezone };
+			d.location = { latitude: degrees(latitude, 'latitude') ?? null, longitude: degrees(longitude, 'longitude') ?? null, timezone };
 		});
 		// (What the place is used for, the weather record among it, is chosen on the next step.)
 		if (ok) await goto('/setup/choices');
@@ -51,7 +53,7 @@
 			{#if error('station_name')}<span class="form-error">{error('station_name')}</span>{/if}
 		</label>
 		<h2>Location</h2>
-		<PlaceFields bind:latitude bind:longitude bind:timezone {error} />
+		<PlaceFields bind:this={place} bind:latitude bind:longitude bind:timezone {error} />
 		{#if !placed}
 			<p class="note">You can set the location later, but until then Wrennie won’t know when sunrise is or which birds live nearby.</p>
 		{/if}

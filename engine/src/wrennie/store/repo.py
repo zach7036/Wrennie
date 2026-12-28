@@ -56,6 +56,7 @@ LONGEST_MS = 86_400_000  # a song goes on for hours at the most: how far back on
 COUNTED_ONCE = "counted.once"  # the detections moved before that was so have been gone through
 # Counters in ``meta`` that others watch for changes:
 RULES_VERSION = "rules.version"  # which birds count (the listening engine reloads its rules)
+SETTLING = "likely.settling."  # (and a bird's id) its marks are being changed (``Repository.remark``)
 INSIGHTS_BASIS = "insights.basis"  # the station's place or its birds' names (Insights are worked out again)
 _VERDICT_STATUS = {"yes": "verified", "no": "rejected"}
 # Why a "no" can be, beyond "it isn't that bird". "not_wild": it is that bird's sound, but not a wild
@@ -1406,7 +1407,9 @@ class Repository:
         over from a BirdNET-Pi), and settle them by what they are now. One that only its mark held
         back is clear by itself once that is gone. A bird with very many is gone through some
         thousands at a time; stopped half-way, the marks it has are right and the rest are done when
-        it is looked at again."""
+        it is looked at again. Until its days are counted up afresh at the end, the bird is noted as
+        owed that (``unsettled``): with its marks all in place, nothing else would tell."""
+        owed = f"{SETTLING}{species_id}"
         self.con.execute(
             "CREATE TEMP TABLE IF NOT EXISTS remarks (week INTEGER, flags TEXT, imported INTEGER, now TEXT, "
             "free INTEGER, PRIMARY KEY (week, flags, imported)) WITHOUT ROWID"
@@ -1420,7 +1423,7 @@ class Repository:
             ],
         )
         clear = f"(m.free AND (hits >= ? OR max_conf >= ? OR instr(events.flags, '{BIRDNETPI_WORD}') > 0))"
-        starts = [
+        starts = moves and [
             r[0]
             for r in self.con.execute(
                 "SELECT start_utc_ms FROM (SELECT start_utc_ms, row_number() OVER (ORDER BY start_utc_ms) AS n "
@@ -1428,6 +1431,8 @@ class Repository:
                 (species_id, STEP_ROWS),
             )
         ]
+        with self.transaction():
+            self.set_meta(owed, "1")
         for k, start in enumerate(starts):
             until = starts[k + 1] if k + 1 < len(starts) else 1 << 62
             if k:
@@ -1447,7 +1452,13 @@ class Repository:
                 species_id, min_conf, min_hits=min_hits, single_hit_conf=single_hit_conf, rollups=False
             )
             self._recompute_species(species_id)
+            self.con.execute("DELETE FROM meta WHERE key = ?", (owed,))
         return done
+
+    def unsettled(self) -> set[int]:
+        """The birds ``remark`` was stopped in the middle of, so their days aren't counted up yet."""
+        keys = self.con.execute("SELECT key FROM meta WHERE key GLOB ?", (SETTLING + "*",)).fetchall()
+        return {int(k[0].removeprefix(SETTLING)) for k in keys}
 
     def give_history(self, species_id: int, sci_name: str, common_name: str | None) -> bool:
         """Make the history brought over for one bird another's (``wrennie.likely.lives_here``): the

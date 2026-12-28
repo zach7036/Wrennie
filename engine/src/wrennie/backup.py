@@ -14,6 +14,10 @@ on the station as it was, and why is kept (``restore-problem``) for the Backups 
 what was sent. It is tried again only when asked for: a restart weeks later must not put the station
 back to an old day by itself. One cut short by a power cut is finished at the next start.
 
+A station's database can be damaged (a memory card that is wearing out, a power cut at the wrong
+moment), and that is when a backup is needed most. No backup can be made of a damaged one, so a
+restore keeps a copy of the file as it is (``DAMAGED``) and goes on.
+
 A backup sent from someone's device is checked the same way and kept beside the others (the last
 two). Then it is offered (``restore-offered``): the Backups page says what is in it and what it is
 missing, and nothing is restored, whenever Wrennie restarts, until someone says so. The full backup,
@@ -57,6 +61,11 @@ OFFERED = "restore-offered"  # a backup that was sent and checked, and that nobo
 PROBLEM = "restore-problem"  # the restore that couldn't be done at the last start, and why
 FULL = "full"  # what PENDING holds when it is the staged full backup that is to be restored
 SPARE = 100 * 1024**2
+DAMAGED = "wrennie-damaged.db"  # the damaged database that the last restore replaced, as it was
+DAMAGED_KEPT_S = 30 * 86400
+# What SQLite says of a file that isn't whole: malformed, not a database, or not to be read off the disk
+# (and rows its own indexes no longer agree with).
+NOT_WHOLE = (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_CONSTRAINT)
 
 
 DECIDING = threading.RLock()  # held while someone's choice is carried out, or another backup takes its place
@@ -66,6 +75,16 @@ log = logging.getLogger("wrennie.backup")
 
 class BackupError(RuntimeError):
     """Why a backup or restore didn't happen, in plain words."""
+
+
+class Damaged(BackupError):
+    """There can be no backup of the station's database: it is damaged itself."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Wrennie’s database is damaged, so it can’t be backed up or updated. Restore the newest "
+            "backup from before this happened (Settings → Backups)."
+        )
 
 
 class OtherBackup(BackupError):
@@ -130,6 +149,9 @@ def prune(data: DataDir, *, using: str | None = None) -> list[str]:
     """Remove backups beyond what's kept for each reason; returns the names removed. One that is to
     be restored stays, however old: at the next start, after a try that failed, or right now
     (``using``)."""
+    for path in data.backups.glob(DAMAGED + "*"):  # (a month is long enough to look into it)
+        if time.time() - path.stat().st_mtime > DAMAGED_KEPT_S:
+            path.unlink(missing_ok=True)
     wanted = {using, pending(data), (problem(data) or {}).get("name"), (offered(data) or {}).get("name")}
     removed = []
     seen: dict[str, int] = {}
@@ -156,8 +178,9 @@ def make(
     now_ms: int | None = None,
     using: str | None = None,
 ) -> Path:
-    """Back the station up now. Raises BackupError when there isn't room. ``using`` is a backup that
-    is being restored, which the tidying afterwards leaves alone."""
+    """Back the station up now. Raises BackupError when there isn't room (``Damaged`` when what is
+    to be backed up is itself damaged). ``using`` is a backup that is being restored, which the
+    tidying afterwards leaves alone."""
     from .store import connect, schema_version
 
     if reason not in KEEP:
@@ -177,12 +200,18 @@ def make(
     with tempfile.TemporaryDirectory(dir=data.backups, prefix=".work-") as work:
         work_dir = Path(work)
         copy = work_dir / "wrennie.db"
-        con = connect(data.db_path)
         try:
-            con.execute("VACUUM INTO ?", (str(copy),))
-            schema = schema_version(con)
-        finally:
-            con.close()
+            con = connect(data.db_path)
+            try:
+                con.execute("VACUUM INTO ?", (str(copy),))
+                schema = schema_version(con)
+            finally:
+                con.close()
+        except sqlite3.DatabaseError as exc:
+            if (getattr(exc, "sqlite_errorcode", None) or 0) & 0xFF not in NOT_WHOLE:
+                raise
+            log.error("the database is damaged: %s", exc)
+            raise Damaged from exc
         files = {"wrennie.db": copy}
         if data.settings_path.exists():
             files["wrennie.json"] = copied(data.settings_path, work_dir)
@@ -285,7 +314,10 @@ def running(data: DataDir, now_ms: int | None = None) -> bool:
 
     if not data.db_path.exists():
         return False
-    con = connect(data.db_path)
+    try:
+        con = connect(data.db_path)
+    except sqlite3.DatabaseError:  # (a damaged one says nothing of who uses it)
+        return _held_open(data.db_path)
     try:
         if not active(con, now_ms if now_ms is not None else round(time.time() * 1000)):
             return False
@@ -294,10 +326,26 @@ def running(data: DataDir, now_ms: int | None = None) -> bool:
         if pid == os.getpid():
             return False  # the last run's lease, under the number this process has now (in a container, always 1)
         return not isinstance(pid, int) or _alive(pid)
-    except (sqlite3.Error, ValueError, AttributeError):
+    except sqlite3.DatabaseError:
+        return _held_open(data.db_path)
+    except (ValueError, AttributeError):
         return False
     finally:
         con.close()
+
+
+def _held_open(path: Path, proc: Path = Path("/proc")) -> bool:
+    """Whether another process has this file open, where the system tells (Linux does)."""
+    wanted = os.path.realpath(path)
+    for process in proc.glob("[0-9]*"):
+        if process.name == str(os.getpid()):
+            continue
+        try:
+            if any(os.readlink(fd) == wanted for fd in (process / "fd").iterdir()):
+                return True
+        except OSError:
+            continue  # it has ended, or is someone else's
+    return False
 
 
 def _alive(pid: int) -> bool:
@@ -313,6 +361,27 @@ def _alive(pid: int) -> bool:
     return True
 
 
+def keep_what_was(data: DataDir, *, now_ms: int | None = None, using: str | None = None) -> Path | None:
+    """What a restore is about to replace: a backup of it, or a copy of the file as it is when it is
+    damaged. (It is a second name for the same file, which takes no room and no reading of a disk that
+    may be failing; ``put_back`` then only takes the first name away.) Raises BackupError when there is
+    no room for a backup, and nothing is replaced then. None: the damaged file couldn't be kept."""
+    try:
+        return make(data, "restore", secrets=True, now_ms=now_ms, using=using)
+    except Damaged:
+        kept = data.backups / DAMAGED
+        log.warning("the damaged database can't be backed up: it is kept as it is, and the restore goes on")
+        for suffix in ("-wal", ""):
+            path, to = (p.with_name(p.name + suffix) for p in (data.db_path, kept))
+            try:
+                to.unlink(missing_ok=True)
+                if path.exists():
+                    os.link(path, to)
+            except OSError as exc:
+                log.warning("%s couldn't be kept: %s", path.name, exc)
+        return kept if kept.exists() else None
+
+
 def restore(
     data: DataDir,
     path: Path,
@@ -321,14 +390,14 @@ def restore(
     resumed: bool = False,
     moving: Callable[[], None] = lambda: None,
 ) -> Path | None:
-    """Put the station back as it was in ``path``. Only while Wrennie is stopped. Returns the backup
-    made of what was replaced (None for an empty station). ``moving`` is called just before the
+    """Put the station back as it was in ``path``. Only while Wrennie is stopped. Returns what was
+    replaced (``keep_what_was``; None for an empty station). ``moving`` is called just before the
     station's own files are touched; ``resumed`` finishes one that was cut short after that, whose
     copy of what it replaces is made already."""
     manifest = check(path, data)
     before = None
     if data.db_path.exists() and not resumed:
-        before = make(data, "restore", secrets=True, now_ms=now_ms, using=path.name)
+        before = keep_what_was(data, now_ms=now_ms, using=path.name)
     with tarfile.open(path, "r:gz") as tar, tempfile.TemporaryDirectory(dir=data.root) as work:
         for name in manifest["files"]:
             tar.extract(name, work, filter="data")

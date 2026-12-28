@@ -11,8 +11,10 @@ from __future__ import annotations
 import asyncio
 import json
 import sqlite3
+import threading
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
+from typing import TypeVar
 
 from ..store import connect
 from ..store import queries as q
@@ -21,6 +23,7 @@ POLL_S = 1.0
 KEEPALIVE_S = 15.0
 QUEUE_SIZE = 256
 BATCH = 200
+T = TypeVar("T")
 
 
 def read_after(con: sqlite3.Connection, after_id: int, limit: int = BATCH) -> list[tuple[int, str]]:
@@ -42,6 +45,41 @@ def sse_messages(con: sqlite3.Connection, after_id: int, limit: int = 50) -> tup
 
 def _newest(con: sqlite3.Connection) -> int:
     return con.execute("SELECT coalesce(max(id), 0) FROM events").fetchone()[0]
+
+
+class _Reader:
+    """The database as one stream reads it: opened at its first read, and each read on a thread, so
+    nothing else waits. It is closed only once no read is under way. A page can be left at any moment,
+    which cancels its stream but not a read that has begun, and a connection closed while it is being
+    read takes the whole program down with it, listening included."""
+
+    def __init__(self, db_path: Path) -> None:
+        self._db_path = db_path
+        self._con: sqlite3.Connection | None = None
+        self._closed = False
+        self._lock = threading.Lock()
+
+    async def read(self, work: Callable[..., T], *args) -> T:
+        """What ``work(con, *args)`` finds."""
+        return await asyncio.to_thread(self._read, work, *args)
+
+    async def close(self) -> None:
+        await asyncio.to_thread(self._close)
+
+    def _read(self, work: Callable[..., T], *args) -> T:
+        with self._lock:
+            if self._closed:
+                raise sqlite3.ProgrammingError("this stream has ended")
+            if self._con is None:
+                self._con = connect(self._db_path)
+            return work(self._con, *args)
+
+    def _close(self) -> None:
+        with self._lock:
+            self._closed = True
+            con, self._con = self._con, None
+            if con is not None:
+                con.close()
 
 
 class LiveFeed:
@@ -79,12 +117,12 @@ class LiveFeed:
                 pass
 
     async def _run(self) -> None:
-        con = await asyncio.to_thread(connect, self.db_path)
+        db = _Reader(self.db_path)
         try:
-            self.high_water = await asyncio.to_thread(_newest, con)
+            self.high_water = await db.read(_newest)
             while True:
                 if self._subscribers:
-                    rows = await asyncio.to_thread(read_after, con, self.high_water)
+                    rows = await db.read(read_after, self.high_water)
                     for msg_id, message in rows:
                         for queue in list(self._subscribers):
                             self._offer(queue, (msg_id, message))
@@ -92,7 +130,7 @@ class LiveFeed:
                     if len(rows) == BATCH:
                         continue  # more waiting
                 else:  # nobody listening: keep up cheaply, so a newcomer isn't sent the backlog
-                    self.high_water = await asyncio.to_thread(_newest, con)
+                    self.high_water = await db.read(_newest)
                 assert self._wake is not None
                 try:
                     await asyncio.wait_for(self._wake.wait(), self.poll_s)
@@ -100,7 +138,7 @@ class LiveFeed:
                     pass
                 self._wake.clear()
         finally:
-            await asyncio.to_thread(con.close)
+            await db.close()
 
     @staticmethod
     def _offer(queue: asyncio.Queue, item: tuple[int | None, str]) -> None:
@@ -119,18 +157,17 @@ class LiveFeed:
         queue: asyncio.Queue = asyncio.Queue(QUEUE_SIZE)
         self._subscribers.add(queue)  # before deciding where to start, so nothing newer is missed
         self._ensure_running()
-        con: sqlite3.Connection | None = None
+        db = _Reader(self.db_path)
         try:
             yield "retry: 3000\n\n"
-            con = await asyncio.to_thread(connect, self.db_path)
             if last_event_id and last_event_id.isdigit():  # a reconnect: catch up from where it was
                 sent = int(last_event_id)
-                while rows := await asyncio.to_thread(read_after, con, sent):
+                while rows := await db.read(read_after, sent):
                     for msg_id, message in rows:
                         yield message
                         sent = msg_id
             else:
-                sent = await asyncio.to_thread(_newest, con)
+                sent = await db.read(_newest)
             first = True
             quiet = 0.0
             while not await disconnected():
@@ -144,21 +181,19 @@ class LiveFeed:
                     continue
                 if msg_id is None:
                     return
-                if first and con is not None and msg_id > sent:
+                if first and msg_id > sent:
                     # The reader may have moved on while this page was joining: fill any gap once.
-                    for gap_id, gap in await asyncio.to_thread(read_after, con, sent):
+                    for gap_id, gap in await db.read(read_after, sent):
                         if gap_id >= msg_id:
                             break
                         yield gap
                         sent = gap_id
                 if first:
                     first = False
-                    await asyncio.to_thread(con.close)  # only needed until the first live message
-                    con = None
+                    await db.close()  # only needed until the first live message
                 if msg_id > sent:
                     yield message
                     sent, quiet = msg_id, 0.0
         finally:
             self._subscribers.discard(queue)
-            if con is not None:
-                await asyncio.to_thread(con.close)
+            await db.close()

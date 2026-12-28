@@ -492,7 +492,7 @@ Reviewed false positives are excluded through one shared query layer, so every p
   began with, but not the recordings a full restore would have replaced in between. So the updater
   refuses while `restore-pending` is there (asked again just before it changes over), the app and
   the nightly job don't ask for one, and no restore can be chosen while one is being installed
-  (`releases.underway`; for half an hour at most, so a power cut in the middle doesn't block it for good).
+  (`releases.underway`; for two hours at most, and never past a restart of the computer, so a power cut in the middle doesn't block it).
 
 ## API and live updates
 
@@ -1713,7 +1713,8 @@ and says what came back, or what is wrong, in plain words, and keeps nothing.
 - The updater (`wrennie/update.py`, run as root by `wrennie-update.service` when the app leaves an
   update request) checks the signature and files, installs beside the running release, backs the
   station up, switches `current` in one step, restarts, and waits three minutes for the new version to
-  answer healthy; if it doesn't, it **goes back automatically**, restoring the backup too since a
+  answer healthy (up to fifteen for one that is seen to be running, but hasn't answered yet: a long
+  history can take that long to bring up to date); if it doesn't, it **goes back automatically**, restoring the backup too since a
   migration may have changed the database. Where a microphone or camera was giving sound just before,
   healthy means getting sound from one of them again: any sound, so a quiet yard is no trouble, and
   one that works is enough. When the version it went back to gets no sound either, the update wasn't
@@ -1732,8 +1733,9 @@ and says what came back, or what is wrong, in plain words, and keeps nothing.
   admins, with what's new, until it is installed or put aside ("Not now", for that version in that
   browser). "Install updates automatically" is on as a station comes (and for a station that
   moves over, whose owner is told when the old app had it off); with it, the nightly look
-  leaves the same request the Update button does, never for a version that already failed on this
-  station. Looking can be turned off altogether (Settings → Advanced → Updates).
+  leaves the same request the Update button does, once the version has been out for a day (a release
+  that turns out to be wrong can then be taken back before every station has it), and never for a
+  version that already failed on this station. Looking can be turned off altogether (Settings → Advanced → Updates).
 - **The units come with the code** (`engine/src/wrennie/units`). The installer and every update have
   the release write its own systemd units, keeping the station's folders, port and user, so a unit
   that changed or is new arrives with the version that needs it (going back writes the old ones).

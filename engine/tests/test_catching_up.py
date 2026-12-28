@@ -14,7 +14,7 @@ import pytest
 from tests.conftest import likely_here
 from tests.test_importer import make_simple
 from wrennie import cli
-from wrennie.importers.birdnetpi import catch_up, caught_up_in_words, import_birdnetpi
+from wrennie.importers.birdnetpi import catch_up, caught_up_in_words, import_birdnetpi, in_words
 from wrennie.jobs.runner import POKE_PREFIX
 from wrennie.models.base import ModelInfo
 from wrennie.settings import DataDir
@@ -167,6 +167,41 @@ def test_what_both_heard_in_those_minutes_counts_once(repo, tmp_path):
             "GROUP BY 1 ORDER BY 1"
         ).fetchall()
         assert [tuple(c) for c in counted] == [("Barred Owl", 1), ("Blue Jay", 3), ("Carolina Wren", 1)]
+
+
+@pytest.mark.parametrize("before", [True, False])
+def test_weeks_of_listening_side_by_side_count_once(repo, tmp_path, before):
+    """The whole history is brought in after Wrennie has listened beside BirdNET-Pi: for the first
+    time, or once more."""
+    path = tmp_path / "birds.db"
+    make_simple(path, [("2026-09-20", "06:00:00", *JAY, 0.9, 1.0, "before.mp3")])
+    if before:
+        import_birdnetpi(path, repo, TZ)
+    heard_here(repo, JAY, "06:10:08")
+    heard_here(repo, OWL, "06:11:00", status="unconfirmed")
+    add(
+        path,
+        [
+            ("2026-09-26", "06:10:00", *JAY, 0.9, 1.0, "day before.mp3"),
+            ("2026-09-27", "06:10:00", *JAY, 0.9, 1.0, "both.mp3"),
+            ("2026-09-27", "06:11:00", *OWL, 0.9, 1.0, "owl.mp3"),
+            ("2026-09-27", "09:00:00", *JAY, 0.9, 1.0, "later.mp3"),
+        ],
+    )
+    report = import_birdnetpi(path, repo, TZ)
+    assert report.both_heard == 1
+    assert "1 visit that Wrennie had already heard and counted was left out, so nothing counts twice." in (
+        in_words(report)
+    )
+    counted = dict(
+        repo.con.execute(
+            "SELECT s.common_name, sum(d.events) FROM daily_species d JOIN species s ON s.id = d.species_id "
+            "GROUP BY 1"
+        ).fetchall()
+    )
+    assert counted == {"Barred Owl": 1, "Blue Jay": 4}
+    again = import_birdnetpi(path, repo, TZ)
+    assert (again.events, again.both_heard) == (0, 0)
 
 
 def test_it_is_done_beside_a_station_that_runs(tmp_path, capsys):

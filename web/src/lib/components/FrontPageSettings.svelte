@@ -172,7 +172,7 @@
 				{#if saved?.picture === 'upload'}
 					<button class="btn btn-quiet sm" type="button" onclick={removePhoto} disabled={busy}><Icon name="trash" size={14} />Remove it</button>
 				{/if}
-				<span class="hint">A JPEG, PNG or WebP picture, up to 8 MB. It’s saved to the station as soon as you choose it.</span>
+				<span class="hint">A JPEG, PNG or WebP picture, up to 8 MB. It’s saved to the station as soon as you choose it, without the location your phone may have stored in it.</span>
 			</div>
 		{:else if front.picture === 'camera'}
 			<label class="field">

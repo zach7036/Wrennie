@@ -21,7 +21,7 @@ from wrennie.config import SecretStore
 from wrennie.models.base import ModelInfo
 from wrennie.notify import channels, compose, delivery
 from wrennie.notify.channels import ChannelError
-from wrennie.notify.news import arrival, classify, wanted
+from wrennie.notify.news import arrival, away_since, classify, wanted
 from wrennie.notify.targets import TargetRejected, Targets
 from wrennie.settings import Appearance, DataDir, Location, Settings
 from wrennie.store import Repository, connect, migrate
@@ -110,6 +110,38 @@ def test_a_first_song_of_the_year_is_not_news_of_its_own():
     assert arrival("2026-12-10", new_year) == ("back", 22)
     assert arrival("2026-10-02", dt.date(2027, 4, 20)) == ("back", 200)
     assert arrival(None, new_year) == ("first_ever", None)
+
+
+def test_a_bird_isnt_back_when_it_was_the_station_that_was_away(station):
+    """Two weeks without power: every bird would be back from them. A bird that was away longer than
+    the station listened for is."""
+    import datetime as dt
+
+    s = station
+    today = dt.date.fromisoformat(TODAY)
+    # (It listened every day so far: fourteen days are fourteen days.)
+    assert away_since(s.con, today, 14) == day(-13)
+    s.con.execute("DELETE FROM daily_species WHERE local_date > ?", (day(-15),))
+    assert away_since(s.con, today, 14) == day(-27)
+    cardinal = classify(s.con, s.heard("Cardinalis cardinalis", "Northern Cardinal", at(TODAY, "06:40")))
+    assert (cardinal.kind, cardinal.days_away) == ("first_of_day", 15)
+    # The wren left five days before the station did: too few to say it was the wren that was away.
+    wren = classify(s.con, s.heard("Thryothorus ludovicianus", "Carolina Wren", at(TODAY, "06:30")))
+    assert (wren.kind, wren.days_away) == ("first_of_day", 20)
+    # One that had gone long before is.
+    assert arrival(day(-28), today, 14, away_since(s.con, today, 14)) == ("back", 28)
+    # Where Wrennie kept count of its listening, that says it: a day of ten minutes isn't one, and a
+    # day it listened through and heard nothing is.
+    for d in range(-14, 0):
+        for hour in range(24):
+            s.con.execute(
+                "INSERT INTO listening_hourly VALUES (?, ?, ?, ?)",
+                (day(d), hour, s.source, 600 if d < -7 and hour == 5 else 3600 if d >= -7 else 0),
+            )
+    assert away_since(s.con, today, 14) == day(-20)
+    # A station that hasn't listened that long has no bird to welcome back.
+    s.con.execute("DELETE FROM daily_species")
+    assert away_since(s.con, today, 14) == ""
 
 
 def test_what_counts_as_news(station):
@@ -477,6 +509,30 @@ def test_the_days_summary(station):
     t.add("webhook", "Phone", now_ms=NOW, daily_summary=True, secret={"url": "https://hooks.example/a"})
     assert delivery.summaries(s.con, t.all(), NOW, TZ, "Oak Hill") == 1
     assert delivery.summaries(s.con, t.all(), NOW, TZ, "Oak Hill") == 0  # once a day
+
+
+def test_an_evening_the_station_was_off_for_keeps_its_own_summary(station):
+    """It is on again the next morning: the summary that comes is of the day it was for, and the new
+    day's is still to come."""
+    s = station
+    s.heard("Setophaga petechia", "Yellow Warbler", at(TODAY, "06:10"))
+    s.heard("Cardinalis cardinalis", "Northern Cardinal", at(day(-1), "05:58"))
+    t = s.targets()
+    t.add("webhook", "Phone", now_ms=NOW, daily_summary=True, secret={"url": "https://hooks.example/a"})
+
+    def queue(clock):
+        delivery.queue_summaries(s.data, now_ms=at(TODAY, clock), at=(20, 30))
+        return [
+            json.loads(r[0])
+            for r in s.con.execute("SELECT payload FROM outbox WHERE kind = 'summary' ORDER BY id")
+        ]
+
+    (late,) = queue("07:15")
+    assert late["title"] == "Oak Hill on Sunday" and late["path"] == f"/journal/{day(-1)}"
+    assert "Yellow Warbler" not in late["body"]
+    assert len(queue("20:29")) == 1  # (it has been sent)
+    assert [m["title"] for m in queue("20:30")] == ["Oak Hill on Sunday", "Oak Hill on Monday"]
+    assert len(queue("23:59")) == 2
 
 
 def test_alerts_read_the_stations_way(station):

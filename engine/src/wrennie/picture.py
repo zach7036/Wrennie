@@ -7,7 +7,8 @@ phones asks the camera once; when the camera doesn't answer, the last still is s
 minutes more rather than a hole.
 
 Whatever arrives is judged by what its bytes are, never by what it calls itself: only a JPEG, PNG,
-WebP or GIF of a sensible size is ever stored or passed on.
+WebP or GIF of a sensible size is ever stored or passed on, and without what is written beside the
+picture: a phone's photo says where it was taken (``bare.py``).
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import PRODUCT
+from .bare import NotWhole, bare
 from .settings import DataDir
 from .weather import _StayPut
 
@@ -73,6 +75,10 @@ def uploaded(data: DataDir) -> Path | None:
 def save_upload(data: DataDir, body: bytes) -> dict:
     """Keep ``body`` as the station's photo (replacing the one before)."""
     extension, media = _checked(body)
+    try:
+        body = bare(body)
+    except NotWhole as exc:
+        raise PictureError("That picture can’t be read. It may be damaged. Choose another one.") from exc
     folder = data.root / "media"
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"{NAME}.{extension}"
@@ -83,6 +89,18 @@ def save_upload(data: DataDir, body: bytes) -> dict:
             old.unlink(missing_ok=True)
     part.replace(target)
     return {"bytes": len(body), "type": media}
+
+
+def photo(data: DataDir) -> tuple[bytes, str] | None:
+    """The uploaded photo, for showing: (bytes, media type). (One kept by an earlier version, or that
+    came with a backup of one, still has its notes in the file.)"""
+    found = uploaded(data)
+    try:
+        body = bare(found.read_bytes()) if found is not None else b""
+    except (NotWhole, OSError):
+        return None
+    kind = kind_of(body)
+    return (body, kind[1]) if kind else None
 
 
 def remove_upload(data: DataDir) -> bool:
@@ -156,11 +174,15 @@ def still(url: str, username: str | None, password: str | None, fetcher: Fetch =
     except Exception as exc:
         raise PictureError(_plain(exc)) from exc
     try:
-        return data, _checked(data)[1]
+        media = _checked(data)[1]
     except PictureError as exc:
         if kind_of(data) is None:
             raise PictureError(VIDEO) from exc
         raise
+    try:
+        return bare(data), media
+    except NotWhole:  # (a camera that puts its pictures together its own way: a browser may show it)
+        return data, media
 
 
 class Camera:

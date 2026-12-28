@@ -16,10 +16,13 @@
 
 	let {
 		showing = $bindable(false),
+		answer = $bindable('waiting'),
 		level = 3
 	}: {
 		/** The station has moved, so there is something to say here. */
 		showing?: boolean;
+		/** Whether the station has said if it moved: 'waiting' at first, 'late' when it didn't answer (it is asked again). */
+		answer?: 'waiting' | 'late' | 'here';
 		/** The heading level of the parts. */
 		level?: 2 | 3 | 4;
 	} = $props();
@@ -28,20 +31,26 @@
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	let left = false;
 
 	async function look() {
 		try {
 			came = await api.moved();
 			showing = came.moved;
+			answer = 'here';
 		} catch {
-			came = null;
+			if (!came) answer = 'late';
 		}
+		if (left) return;
 		clearTimeout(timer);
-		if (came?.moved && came.bringing) timer = setTimeout(look, 4000); // (its history is still coming in)
+		if (!came || (came.moved && came.bringing)) timer = setTimeout(look, 4000); // (its history is still coming in)
 	}
 	onMount(() => {
 		look();
-		return () => clearTimeout(timer);
+		return () => {
+			left = true;
+			clearTimeout(timer);
+		};
 	});
 
 	async function settle() {

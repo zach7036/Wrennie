@@ -612,6 +612,10 @@ def cmd_models(args: argparse.Namespace) -> int:
     return 0
 
 
+def _yes(question: str) -> bool:
+    return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+
+
 def cmd_backup(args: argparse.Namespace) -> int:
     """Back the station up now (``wrennie backup``), list its backups, or restore one."""
     from . import backup
@@ -640,17 +644,12 @@ def cmd_backup(args: argparse.Namespace) -> int:
             manifest = backup.check(path, data)
             if not args.yes:
                 print(f"This puts back {manifest.get('station')!r} as it was at {manifest['created']} (UTC).")
-                if (
-                    input("Replace the station's database and settings with it? [y/N] ").strip().lower()
-                    != "y"
-                ):
+                if not _yes("Replace the station's database and settings with it?"):
                     return 1
             before = backup.restore(data, path)
         except backup.BackupError as exc:
             raise SystemExit(str(exc)) from exc
-        print(
-            f"Restored. What it replaced is kept in {before.name if before else 'nothing (the station was empty)'}."
-        )
+        print("Restored." + (f" What it replaced is kept in {before.name}." if before else ""))
         return 0
     try:
         path = backup.make(data, args.reason, secrets=args.secrets)
@@ -674,20 +673,15 @@ def _restore_everything(data: DataDir, path: Path, yes: bool) -> int:
             )
             for line in fullbackup.shortfall(held):
                 print(line)
-            if (
-                input("Replace the station's database, settings and recordings with it? [y/N] ")
-                .strip()
-                .lower()
-                != "y"
-            ):
+            if not _yes("Replace the station's database, settings and recordings with it?"):
                 fullbackup.discard(data)
                 return 1
         before = fullbackup.apply(data)
     except backup.BackupError as exc:
         raise SystemExit(str(exc)) from exc
     print(
-        "Restored, recordings and all. The database and settings it replaced are kept in "
-        f"{before.name if before else 'nothing (the station was empty)'}."
+        "Restored, recordings and all."
+        + (f" The database and settings it replaced are kept in {before.name}." if before else "")
     )
     return 0
 

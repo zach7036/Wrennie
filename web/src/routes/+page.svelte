@@ -4,6 +4,7 @@
 	import HourBars from '$components/HourBars.svelte';
 	import HourGrid from '$components/HourGrid.svelte';
 	import Icon from '$components/Icon.svelte';
+	import WeatherCredit from '$components/WeatherCredit.svelte';
 	import DayChart from '$components/DayChart.svelte';
 	import DaySpark from '$components/DaySpark.svelte';
 	import Meter from '$components/Meter.svelte';
@@ -700,9 +701,15 @@
 			</div>
 		{/if}
 	</section>
+
+	{#if weatherNow && station.info?.weather?.open_meteo}<p class="weather-from"><WeatherCredit /></p>{/if}
 {/if}
 
 <style>
+	.weather-from {
+		margin: 20px 0 0;
+		line-height: 1.4;
+	}
 	.loading {
 		display: grid;
 		gap: 20px;

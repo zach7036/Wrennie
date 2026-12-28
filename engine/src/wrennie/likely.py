@@ -36,7 +36,7 @@ import logging
 import math
 import sqlite3
 import time
-from collections.abc import Collection
+from collections.abc import Set as AbstractSet
 from typing import TYPE_CHECKING, Literal
 
 from .timeutil import birdnet_week
@@ -232,7 +232,7 @@ def look_again(
     evidence: dict,
     *,
     judge: Literal["all", "history", "waiting"] = "all",
-    birds: Collection[int] | None = None,
+    birds: AbstractSet[int] | None = None,
 ) -> int:
     """Mark what was heard here by how likely its bird was in the week it was heard, and settle what
     that changes. ``judge`` is what can stop counting for being only possible then: anything (the
@@ -252,13 +252,14 @@ def look_again(
     always = {
         r[0] for r in con.execute("SELECT species_id FROM species_prefs WHERE rule IN ('always', 'only')")
     }
+    owed = repo.unsettled()  # (the station restarted while one was gone through)
     counts_from, aside_under = lines
     first = min(counts_from, LIKELY)  # what went before isn't held to a stricter line than usual
     week = week_sql("local_date")
     for species_id, sci in con.execute(
         "SELECT id, sci_name FROM species WHERE kind = 'bird' ORDER BY id"
     ).fetchall():
-        if birds is not None and species_id not in birds:
+        if birds is not None and species_id not in birds | owed:
             continue
         free = species_id in always or sci not in placed
         here = chances.get(sci, {})
@@ -279,7 +280,7 @@ def look_again(
                 now = ""  # it counted when it was heard: it still does
             if now != had:
                 moves.append((w, flags, marked(flags, now), bool(imported)))
-        if moves:
+        if moves or species_id in owed:
             repo.remark(species_id, moves, **evidence)
             changed += 1
     return changed
@@ -318,7 +319,7 @@ def run(data: DataDir) -> str:
         ]
         now = {"numbers": numbers, "lines": list(settings.detection.lines), "always": always}
         before = json.loads(repo.get_meta(LOOKED) or "{}")
-        if before == now:
+        if before == now and not repo.unsettled():
             return "nothing has changed"
         began = time.monotonic()
         judge = "waiting" if before.get("numbers") == numbers else "all"

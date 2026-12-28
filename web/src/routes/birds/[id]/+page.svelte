@@ -13,6 +13,7 @@
 	import { choices } from '$lib/address.svelte';
 	import { api, ApiError, type BirdEvent, type BirdVisit, type SpeciesDetail } from '$lib/api';
 	import { dismissable } from '$lib/dismiss';
+	import { copyText } from '$lib/copy';
 	import { confidenceWord, dayWord, fixed, hourLabel, isoDay, localMinutes, number, plural, shiftDate, shortDate, time } from '$lib/format';
 	import { hourSpan, tips } from '$lib/tip';
 	import { insights, type BirdInsights } from '$lib/insights';
@@ -175,15 +176,14 @@
 	async function share() {
 		if (!d) return;
 		const url = location.href;
-		try {
-			if (navigator.share) await navigator.share({ title: d.species.common_name, url });
-			else {
-				await navigator.clipboard.writeText(url);
-				say('Link copied');
+		// (A station opened over plain http gets neither a share sheet nor a clipboard from the browser.)
+		if (navigator.share) {
+			try {
+				await navigator.share({ title: d.species.common_name, url });
+			} catch {
+				/* the viewer closed the share sheet */
 			}
-		} catch {
-			/* the viewer closed the share sheet */
-		}
+		} else say((await copyText(url)) ? 'Link copied' : 'The link couldn’t be copied. Copy it from your browser’s address bar.');
 	}
 
 	async function addNote(e: SubmitEvent) {
@@ -778,7 +778,7 @@
 				<figure class="note-item">
 					<blockquote>{n.body}</blockquote>
 					<figcaption>
-						<span class="mono">{shortDate(n.local_date ?? new Date(n.created_utc_ms).toISOString().slice(0, 10))}</span>
+						<span class="mono">{shortDate(n.local_date ?? isoDay(n.created_utc_ms, tz))}</span>
 						{#if auth.can('member')}
 							<button class="del" class:armed={confirmDelete === n.id} onclick={() => deleteNote(n.id)} aria-label={confirmDelete === n.id ? 'Confirm: delete this note' : 'Delete this note'}>
 								<Icon name="trash" size={14} />{#if confirmDelete === n.id}Delete?{/if}

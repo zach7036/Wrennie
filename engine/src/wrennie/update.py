@@ -12,7 +12,9 @@ manifest of their SHA-256s) signed with the project's SSH key. An update:
    come with the code: ``wrennie/units``), and restarts Wrennie (which migrates the database on start);
 5. waits up to three minutes for the new version to answer as healthy: on a station that was
    listening before, to be listening again; and where a microphone or camera was giving sound just
-   before, to get sound from one again (any sound: it needn't be a bird);
+   before, to get sound from one again (any sound: it needn't be a bird). One that doesn't answer
+   yet, but keeps running without stopping, is given up to a quarter of an hour: years of history
+   on a slow memory card can take that long to bring up to date;
 6. if it doesn't, points ``current`` back, restores the backup made in step 3 (a migration may
    have changed the database) and restarts the old version. When what was missing was sound, it then
    waits for the old version to get some. If that doesn't either, the microphone was unplugged
@@ -50,6 +52,8 @@ NAMESPACE = "wrennie-release"  # what release signatures are made for (ssh-keyge
 # address and a file name, so it can be nothing else.
 VERSION = re.compile(r"latest|\d{1,5}\.\d{1,5}\.\d{1,5}")
 HEALTH_WAIT_S = 180  # (BirdNET's model alone takes a slow memory card a good part of a minute to read)
+STARTING_WAIT_S = 900  # as long as a version may take to answer at all, while it is seen to be at work
+STEADY_S = 60  # it is at work, not stopping and starting over, once it has run on for this long
 UP = ("ok", "paused", "waiting", "idle")  # what /health says of a station that came up well
 AT_WORK = ("ok", "paused")  # and of one that listens, or holds off because it was told to
 SOUND_MS = 60_000  # a microphone that works gave sound this recently (it does so all the time)
@@ -298,17 +302,36 @@ def wait_healthy(
     paused): one that is up, but gets none, is silent."""
     well = AT_WORK if at_work else UP
     came = "down"
-    deadline = time.monotonic() + HEALTH_WAIT_S
+    began = time.monotonic()
+    deadline, answered = began + HEALTH_WAIT_S, False
+    process, running_since = "", began
     while True:
         body = system.health(layout.port)
+        if body and not answered:
+            answered = True  # (it has as long from here to come up well, however long that took)
+            deadline = time.monotonic() + HEALTH_WAIT_S
+        if not answered and (now := _process(system, layout.service)) != process:
+            process, running_since = now, time.monotonic()
         if body and body.get("version") == version and body.get("status") in well:
             # (A version from before 1.0.0 doesn't say when it last had sound, so it isn't asked for it.)
             if heard_after is None or "heard_utc_ms" not in body or (body["heard_utc_ms"] or 0) > heard_after:
                 return "well"
             came = "silent"
-        if time.monotonic() >= deadline:
+        now_s = time.monotonic()
+        at_it = not answered and process and now_s - running_since >= STEADY_S
+        if now_s >= deadline and not (at_it and now_s < began + STARTING_WAIT_S):
             return came
         system.sleep(3)
+
+
+def _process(system: System, service: str) -> str:
+    """The number of the service's process, or nothing when it doesn't run (it changes each time the
+    service starts over)."""
+    done = system.run(
+        ["systemctl", "show", service, "-p", "MainPID", "--value"], capture_output=True, text=True
+    )
+    said = (done.stdout or "").strip()
+    return said if said.isdecimal() and said != "0" else ""
 
 
 def restore_waits(data: Path) -> bool:

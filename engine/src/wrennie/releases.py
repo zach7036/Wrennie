@@ -6,7 +6,9 @@ carries nothing about the station, and can be turned off (Settings → Advanced)
 kept in ``meta`` for the app to show: "an update is available", quietly, to the people who run the
 station.
 
-With "Install updates automatically" on, a newer release is installed that night by the same
+With "Install updates automatically" on, a newer release is installed at night, once it has been out
+for a day (``HOLD_S``): should something be wrong with it, there is time to take it back before it
+reaches every station at once. (Whoever wants it sooner presses Update now.) It goes by the same
 steps as an update asked for by hand (``wrennie/update.py``): signature checked, a backup first,
 and back to the old version if the new one doesn't start well, or gets no sound from a microphone
 that worked. A version that already failed here isn't tried again on its own. While a backup waits to
@@ -15,6 +17,7 @@ be restored no update is installed, and while one is being installed no restore 
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import sqlite3
@@ -29,7 +32,8 @@ from .update import RELEASES, newest_release, parts, restore_waits
 
 KEY = "update.latest"
 URL = RELEASES
-LONGEST_S = 30 * 60  # as long as an update may take (TimeoutStartSec in wrennie-update.service)
+HOLD_S = 24 * 3600  # how long a release has been out before a station installs it unasked
+LONGEST_S = 2 * 3600  # as long as an update may take (TimeoutStartSec in wrennie-update.service)
 Opener = Callable[..., object]
 
 
@@ -131,10 +135,30 @@ def failed_here(data: DataDir, version: str) -> bool:
     )
 
 
+def held(found: dict, now_ms: int) -> bool:
+    """Whether the newest release came out less than a day ago, so it isn't installed unasked yet.
+    (One whose day can't be read isn't held, and neither is one from a time this clock is far from.)"""
+    try:
+        out = dt.datetime.fromisoformat(found["published"]).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return False
+    return abs(now_ms / 1000 - out) < HOLD_S
+
+
+def _started() -> float:
+    """When this computer started, where it says so (a moment long ago otherwise)."""
+    try:
+        with open("/proc/uptime", encoding="ascii") as fh:
+            return time.time() - float(fh.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return 0.0
+
+
 def underway(data: DataDir) -> bool:
     """Whether an update has been asked for or is being installed. (Not one that a power cut stopped:
-    after half an hour, the longest the updater may take, it is over whatever its status says.)"""
-    now = time.time()
+    what was going on before the computer started is over, whatever its status says, and so is one
+    from longer ago than the updater may take.)"""
+    now, started = time.time(), _started()
     try:
         if abs(now - (data.root / "update-request").stat().st_mtime) < LONGEST_S:
             return True
@@ -145,6 +169,7 @@ def underway(data: DataDir) -> bool:
         return (
             status.get("state") in ("downloading", "installing")
             and abs(now - status["at_utc_ms"] / 1000) < LONGEST_S
+            and status["at_utc_ms"] / 1000 > started
         )
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
@@ -158,9 +183,10 @@ def run(data: DataDir, *, now_ms: int | None = None, opener: Opener | None = Non
     settings = data.load()
     if not settings.updates.check:
         return "not looking for updates"
+    now_ms = now_ms if now_ms is not None else round(time.time() * 1000)
     con = connect(data.db_path)
     try:
-        found = check(con, now_ms=now_ms if now_ms is not None else round(time.time() * 1000), opener=opener)
+        found = check(con, now_ms=now_ms, opener=opener)
     finally:
         con.close()
     if found.get("error"):
@@ -176,6 +202,8 @@ def run(data: DataDir, *, now_ms: int | None = None, opener: Opener | None = Non
         return f"Wrennie {version} is out (this station wasn't set up with the installer, so it can't update itself)"
     if failed_here(data, version):
         return f"Wrennie {version} is out, but it didn't work here before, so it won't be installed automatically"
+    if held(found, now_ms):
+        return f"Wrennie {version} is out, and will be installed once it has been out for a day"
     if restore_waits(data.root):
         return f"Wrennie {version} is out, and will be installed once the restore that is waiting is done or canceled"
     request = data.root / "update-request"

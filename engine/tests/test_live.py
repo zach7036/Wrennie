@@ -7,6 +7,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import threading
+import time
 
 import numpy as np
 import pytest
@@ -122,6 +124,33 @@ def test_the_microphone_becomes_mp3_as_it_arrives():
     src = microphone(tone(3000, 1))
     data = asyncio.run(_first(mp3_stream(src, 0, once(), counted.append)))
     assert data[0] == 0xFF and counted == [1, -1]
+
+
+def test_a_listener_who_hangs_up_mid_block_waits_for_it(monkeypatch):
+    """The encoder was closed under a block still being encoded, which took the whole program down."""
+    if not mp3.available():
+        pytest.skip("this machine's sound library can't write MP3")
+    encoder = mp3.Mp3Stream(RATE)
+    order, begun, real = [], threading.Event(), encoder._file
+
+    class Slow:
+        def write(self, samples):
+            begun.set()
+            time.sleep(0.2)
+            real.write(samples)
+            order.append("encoded")
+
+        def close(self):
+            order.append("closed")
+            real.close()
+
+    encoder._file = Slow()
+    thread = threading.Thread(target=encoder.encode, args=(tone(3000, 0.25),))
+    thread.start()
+    assert begun.wait(5)
+    encoder.close()
+    thread.join()
+    assert order == ["encoded", "closed"]
 
 
 def test_the_listening_address_opens_one_stream_and_nothing_else(tmp_path):

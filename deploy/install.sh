@@ -53,6 +53,7 @@
 #
 # To remove Wrennie again: sudo bash /opt/wrennie/uninstall.sh
 set -euo pipefail
+export LC_ALL=C.UTF-8  # (what other commands say is read here, in English: arecord says "Karte" for "card" in German)
 
 ROOT=/opt/wrennie
 DATA=/var/lib/wrennie
@@ -226,7 +227,7 @@ ask() {  # ask "question" -> 0 for yes
   [[ $YES == 1 ]] && return 0
   local answer
   read -r -p "$(called "$1") [y/N] " answer </dev/tty || return 1
-  [[ $answer =~ ^[Yy]$ ]]
+  [[ $answer =~ ^[Yy]([Ee][Ss])?$ ]]
 }
 
 while [[ $# -gt 0 ]]; do
@@ -786,7 +787,10 @@ if [[ ${#NEED_APT[@]} -gt 0 ]]; then
   note "This can take a few minutes."
   # A download that stalls is tried again, and a computer busy with updates of its own is waited for.
   APT=(-qq -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o DPkg::Lock::Timeout=300)
-  apt-get "${APT[@]}" update && DEBIAN_FRONTEND=noninteractive apt-get "${APT[@]}" install -y "${NEED_APT[@]}"
+  apt-get "${APT[@]}" update \
+    || note "The list of packages couldn't be refreshed (why is said above), so the one from before is used."
+  DEBIAN_FRONTEND=noninteractive apt-get "${APT[@]}" install -y "${NEED_APT[@]}" \
+    || fail "these couldn't be installed from Debian: ${NEED_APT[*]} (why is said above). Check that this computer is on the internet, then run this again."
 fi
 
 if ! id "$USER_NAME" >/dev/null 2>&1; then
@@ -950,7 +954,7 @@ if [[ -n $BNP_HOME && -f $BNP_HOME/scripts/birds.db ]] \
   && ! as_reader head -c 1 "$BNP_HOME/scripts/birds.db" >/dev/null 2>&1; then
   READER=(env)
 fi
-HISTORY_CAME=0
+HISTORY_CAME=0 NO_HISTORY=0
 if [[ $IMPORT == 1 && $HISTORY_ROOM == 1 && $ALREADY == 0 && -n $BNP_HOME && -f $BNP_HOME/scripts/birds.db ]]; then
   # (Moving the station, it comes with the rest: the plan said so, and was agreed to.)
   if [[ $MOVE == 1 ]] || ask "Bring in BirdNET-Pi's history now? (it reads a copy; BirdNET-Pi carries on)"; then
@@ -963,9 +967,20 @@ if [[ $IMPORT == 1 && $HISTORY_ROOM == 1 && $ALREADY == 0 && -n $BNP_HOME && -f 
     # (Its recordings are linked where they are, to be played from there; nothing of them is copied or
     # moved. Its settings say which model it ran and how its recordings were cut; its times are this
     # computer's.)
-    "${READER[@]}" "$WRENNIE" import-birdnetpi --db "$BNP_HOME/scripts/birds.db" --computer-zone --tz "$TZ_NAME" \
-      --data "$DATA" --conf "$BNP_CONF" ${BNP_RECS:+--clips "$BNP_RECS"}
-    HISTORY_CAME=1
+    if "${READER[@]}" "$WRENNIE" import-birdnetpi --db "$BNP_HOME/scripts/birds.db" --computer-zone --tz "$TZ_NAME" \
+      --data "$DATA" --conf "$BNP_CONF" ${BNP_RECS:+--clips "$BNP_RECS"}; then
+      HISTORY_CAME=1
+    else
+      # (Its database is damaged, say. Installing goes on all the same: nothing here depends on it,
+      # and stopping would be the end of it, however often this is run.)
+      NO_HISTORY=1
+      note "BirdNET-Pi's history couldn't be brought over (why is said above). Its file wasn't changed, and you"
+      note "  can try again in Wrennie: Settings → Advanced → Coming from BirdNET-Pi."
+      # A station doesn't move without its history unless its owner says so, which --yes doesn't.
+      if [[ $MOVE == 1 && $YES == 0 ]] && ask "Move this station to Wrennie anyway, without its history?"; then
+        NO_HISTORY=0
+      fi
+    fi
   fi
 fi
 # BirdNET itself: downloaded now, so the station can name birds as soon as it is opened. (Its files
@@ -1031,6 +1046,11 @@ if [[ $MOVE == 1 && $MODEL_HERE == 0 ]]; then
   say "Not moving the station yet"
   note "BirdNET couldn't be downloaded, and without it Wrennie can't name a bird: BirdNET-Pi goes on"
   note "  running the station. Run this again, or download it in Wrennie and switch over there."
+elif [[ $MOVE == 1 && $NO_HISTORY == 1 ]]; then
+  SAID="BirdNET-Pi's history couldn't be brought over, so BirdNET-Pi goes on running the station. Try the history again in Wrennie (Settings → Advanced). To move without it, switch over there."
+  say "Not moving the station yet"
+  note "BirdNET-Pi's history couldn't be brought over, so BirdNET-Pi goes on running the station. To move"
+  note "  without the history, switch over in Wrennie."
 elif [[ $MOVE == 1 ]]; then
   say "Moving the station to Wrennie"
   progress running takeover

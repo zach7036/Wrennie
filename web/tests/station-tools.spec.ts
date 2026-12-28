@@ -244,6 +244,14 @@ test('An update that was undone: why, and whether it is tried again', async ({ p
 	await expect(said).toContainText('That one didn’t get any sound either, so the update isn’t the cause.');
 	await expect(said).toContainText('The station will install it tonight.');
 
+	// One that came out today is installed once it has been out for a day; pressing Update now doesn't wait.
+	state = { ...state, held: true };
+	await page.reload();
+	await expect(notice).toContainText('will install the new one overnight, once it has been out for a day.');
+	await expect(said).toContainText('The station will install it overnight, once it has been out for a day.');
+	await expect(notice.getByRole('button', { name: 'Update now' })).toBeEnabled();
+	state = { ...state, held: false };
+
 	// A backup waits to be restored: that is finished or canceled first, and pressing anyway says so.
 	state = { ...state, status: null, restore_waits: true };
 	const why = 'You chose to restore a backup, and it’s waiting for Wrennie to restart. Finish or cancel the restore in Settings → Backups, then update.';

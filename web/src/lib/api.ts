@@ -57,7 +57,7 @@ export interface Station {
 	/** The station's picture: a photo, or a still from its camera. `version` changes when the picture does. */
 	picture: { kind: 'upload' | 'camera'; caption: string; version: number } | null;
 	/** The weather this hour, when the station keeps a record of it (`own`: read by its own sensors). */
-	weather: { temp_c: number | null; condition_code: number | null; is_day: number | null; wind_ms: number | null; own: boolean } | null;
+	weather: { temp_c: number | null; condition_code: number | null; is_day: number | null; wind_ms: number | null; own: boolean; open_meteo?: number } | null;
 }
 
 /**
@@ -481,7 +481,8 @@ export interface DayJournal {
 	sun: SunTimes | null;
 	summary: { species: number; events: number; visits: number; first_utc_ms: number | null; last_utc_ms: number | null };
 	lanes: { species_id: number; sci_name: string; common_name: string; events: number; visits: Visit[] }[];
-	weather: { hour: number; temp_c: number | null; condition_code: number | null; is_day: number | null; wind_ms: number | null }[];
+	/** (`open_meteo`: some of that hour's is theirs, so they are named beside it.) */
+	weather: { hour: number; temp_c: number | null; condition_code: number | null; is_day: number | null; wind_ms: number | null; open_meteo?: number }[];
 	/** Sounds that aren't birds noted that day, most often first (empty unless the station notes them). */
 	sounds: OtherSound[];
 	/** Birds heard clearly that day and set aside, because they were unlikely here that week: not in `lanes`. */
@@ -1303,6 +1304,7 @@ export interface HistoryImport {
 		notes?: number;
 		weather_hours?: number;
 		already_imported?: number;
+		both_heard?: number;
 		clips_linked?: number;
 		clips_missing?: number;
 		seconds?: number;
@@ -1573,7 +1575,7 @@ export interface DetectionPage {
 	} | null;
 	previous_id: number | null;
 	next_id: number | null;
-	weather: { temp_c: number | null; condition_code: number | null; is_day: number | null; wind_ms: number | null } | null;
+	weather: { temp_c: number | null; condition_code: number | null; is_day: number | null; wind_ms: number | null; open_meteo?: number } | null;
 	notes: Note[];
 	formats: string[];
 	/** What the sound check made of it: null when it is off, or hasn't listened to it. */
@@ -1738,6 +1740,8 @@ export interface UpdateState {
 	automatic: boolean;
 	/** The newest version was tried here and didn't work, so it isn't installed again on its own. */
 	failed_here?: boolean;
+	/** The newest version came out less than a day ago, so it isn't installed automatically yet. */
+	held?: boolean;
 }
 
 /** What starting over would remove (and, afterwards, what it did). */

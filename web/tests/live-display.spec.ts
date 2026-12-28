@@ -283,6 +283,12 @@ test('Display: the station on a wall, opened from the app or straight from a sha
 	await tv.goto(`${made.path}?to=display`);
 	await expect(tv).toHaveURL(/\/display$/);
 	await expect(tv.locator('.display .where')).toHaveText(station.name);
+
+	// In the app, whoever opened the link is told whether the station is listening.
+	const state = (await (await tv.request.get('/api/v2/health')).json()).status;
+	await tv.goto('/');
+	const menu = tv.locator('nav .station-state');
+	if (await menu.isVisible()) await expect(menu).toHaveText(state === 'ok' ? 'Listening' : state === 'paused' ? 'Paused' : 'Not listening');
 	await wall.close();
 });
 
@@ -294,6 +300,8 @@ test('People & sharing: a new share link can be copied for a wall display', asyn
 	await links.getByRole('button', { name: 'Make a link' }).click();
 	await expect(links.getByRole('button', { name: 'Copy it for a wall display' })).toBeVisible();
 	await expect(links.locator('.made code')).toHaveText(/\/share\//);
+	// What a link shows is said before one is made.
+	await expect(links).toContainText('They can see your birds, charts, photo and front page note, and play your recordings.');
 });
 
 // A bird's name stands over the sound it was given for. A microphone is made up for the page: twenty

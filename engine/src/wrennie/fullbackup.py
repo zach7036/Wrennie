@@ -594,7 +594,7 @@ def apply(
     disk rarely has room for both). When it can't be done the station is as it was, and what was
     staged stays. ``moving`` and ``resumed`` are as in ``backup.restore``: of one that was cut short,
     what is still in the staging folder is what is still to be moved."""
-    from .backup import make, put_back
+    from .backup import keep_what_was, put_back
 
     staging = data.root / STAGING
     held = staged(data)
@@ -604,7 +604,7 @@ def apply(
     before = None
     if not resumed:
         if data.db_path.exists():
-            before = make(data, "restore", secrets=True, now_ms=now_ms)
+            before = keep_what_was(data, now_ms=now_ms)
         for folder in FOLDERS:  # (one the backup has nothing in is empty on the station after it)
             (staging / folder).mkdir(exist_ok=True)
     names = [n for n in ("wrennie.db", "wrennie.json", "secrets.json") if (staging / n).exists()]

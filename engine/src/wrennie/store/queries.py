@@ -22,13 +22,19 @@ from zoneinfo import ZoneInfo
 
 from .. import fmt, likely
 from ..likely import POSSIBLE, UNLIKELY
-from ..notify.news import RARE_MIN_HISTORY, arrival, unusual_here
+from ..notify.news import RARE_MIN_HISTORY, arrival, away_since, unusual_here
 from ..settings import Counting, Detection
 from ..sun import sun_json
 from ..timeutil import birdnet_week, day_bounds_utc_ms, from_utc_ms
 
 COUNTED = "('confirmed', 'verified')"
 # Review needs something to listen to: it asks only about detections whose recording was kept.
+# Whether any of an hour's weather is Open-Meteo's (what the station's own sensors read isn't, and a
+# demo's is made up): it is shown with their name.
+OPEN_METEO = (
+    "(source != 'demo' AND ((temp_c IS NOT NULL AND NOT instr(own, 'temp')) OR (condition_code IS NOT NULL "
+    "AND NOT instr(own, 'sky')) OR (wind_ms IS NOT NULL AND NOT instr(own, 'wind')))) AS open_meteo"
+)
 _LISTENABLE = "EXISTS (SELECT 1 FROM clips c WHERE c.event_id = e.id)"
 # The answer that stands for a detection is the latest one nobody took back (``r`` is the review).
 # The detections a person has answered, and no others: said the way the index events_reviewed is,
@@ -442,6 +448,7 @@ def now_summary(
     day_start, day_end = day_bounds_utc_ms(today, tz)
     quarters, quarters_of = _day_quarters(day_start, day_end, rows)
     prior = _prior_dates(con, list(by_species), today_s)
+    since = away_since(con, today, counting.back_after_days)
     sun = sun_json(today, latitude, longitude, tz)
     species = []
     stories = []
@@ -475,7 +482,7 @@ def now_summary(
         badge = None
         before = prior[sid]
         first = evs[0]
-        standing, gap = arrival(before, today, counting.back_after_days)  # the same rule the alerts use
+        standing, gap = arrival(before, today, counting.back_after_days, since)  # as the alerts have it
         if standing == "first_ever":
             badge = "new"
             stories.append(
@@ -1380,8 +1387,8 @@ def day_journal(
     weather = [
         dict(r)
         for r in con.execute(
-            "SELECT local_hour AS hour, temp_c, condition_code, is_day, wind_ms FROM weather_hourly "
-            "WHERE local_date = ? ORDER BY local_hour",
+            f"SELECT local_hour AS hour, temp_c, condition_code, is_day, wind_ms, {OPEN_METEO} "
+            "FROM weather_hourly WHERE local_date = ? ORDER BY local_hour",
             (local_date,),
         )
     ]

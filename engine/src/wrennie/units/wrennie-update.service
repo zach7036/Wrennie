@@ -4,6 +4,7 @@ Description=Wrennie: update (and undo if it goes wrong)
 [Service]
 Type=oneshot
 # Signed releases only; a backup first; back to the old version and its database if the new one
-# doesn't come up healthy within three minutes (wrennie/update.py).
+# doesn't come up healthy (wrennie/update.py). The time is for a slow connection as well: a version
+# may bring hundreds of megabytes, and one cut short here is undone by nobody.
 ExecStart=@ROOT@/current/venv/bin/python -m wrennie.update --request @DATA@/update-request --root @ROOT@ --data @DATA@
-TimeoutStartSec=30min
+TimeoutStartSec=2h

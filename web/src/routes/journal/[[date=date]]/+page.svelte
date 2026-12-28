@@ -5,6 +5,7 @@
 	import BirdArt from '$components/BirdArt.svelte';
 	import HourBars from '$components/HourBars.svelte';
 	import Icon from '$components/Icon.svelte';
+	import WeatherCredit from '$components/WeatherCredit.svelte';
 	import Meter from '$components/Meter.svelte';
 	import PlayButton from '$components/PlayButton.svelte';
 	import { choices } from '$lib/address.svelte';
@@ -874,6 +875,7 @@
 				<span class="swatches" aria-hidden="true"><i class="h1"></i><i class="h2"></i><i class="h3"></i></span>
 				<span>more</span>
 				{#if view.unrecorded}<span class="swatches" aria-hidden="true"><i class="hollow"></i></span><span>no recording kept</span>{/if}
+				{#if (day?.weather ?? []).some((w) => w.open_meteo)}<span class="weather-from"><WeatherCredit word="Weather by" /></span>{/if}
 			</p>
 		</div>
 		<div class="tl-scroll" bind:this={scroller} onfocusin={clearOfNames}>
@@ -1469,6 +1471,9 @@
 		margin-left: auto;
 		font-size: 12.5px;
 		color: var(--ink-3);
+	}
+	.weather-from {
+		margin-left: 8px;
 	}
 	.swatches {
 		display: inline-flex;

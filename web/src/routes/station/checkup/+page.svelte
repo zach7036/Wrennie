@@ -144,8 +144,8 @@
 			<h2 class="section-title" id="diagnostics">Asking someone for help?</h2>
 			<p>
 				A diagnostics file holds this check-up, the versions, what the computer is doing, the settings and the latest logs. It has no
-				detections, recordings, passwords or tokens, and nothing that says where the station is. Its logs can name birds and your
-				microphones.
+				detections, recordings, passwords or tokens. The station’s name, note and location are left out, but its time zone is included. Its
+				logs can name birds and your microphones.
 			</p>
 			<span class="actions">
 				<a class="btn btn-line" href="/api/v2/diagnostics.zip" download><Icon name="download" size={16} />Download a diagnostics file</a>

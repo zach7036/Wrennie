@@ -17,6 +17,7 @@
 	import { onMount, untrack } from 'svelte';
 	import BirdArt from '$components/BirdArt.svelte';
 	import Icon from '$components/Icon.svelte';
+	import WeatherCredit from '$components/WeatherCredit.svelte';
 	import LiveSpectrogram from '$components/LiveSpectrogram.svelte';
 	import Meter from '$components/Meter.svelte';
 	import Wordmark from '$components/Wordmark.svelte';
@@ -386,6 +387,7 @@
 		<span class="right">
 			<span class="clock mono">{time(clock, tz)}</span>
 			<span class="day">{dayLine}</span>
+			{#if weather?.open_meteo && weather.temp_c !== null}<span class="weather-from"><WeatherCredit word="Weather by" /></span>{/if}
 		</span>
 	</header>
 
@@ -639,6 +641,9 @@
 	.day {
 		font-size: clamp(13px, 1.27vw, 27px);
 		color: var(--ink-2);
+	}
+	.weather-from {
+		line-height: 1.2;
 	}
 
 	main {

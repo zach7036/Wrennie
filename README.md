@@ -86,9 +86,10 @@ On BirdNET-Pi Enhanced v2.9.0 or newer, you don't need a terminal. Use its **Mov
 
 ## Updates
 
-Wrennie checks for a new version every night. It can install updates automatically, or just tell you
-about them. Before installing one, it checks Wrennie's signature and makes a backup. If the new version
-doesn't start properly or gets no sound from your microphone, the station goes back to the old one.
+Wrennie checks for a new version every night. It can install updates automatically, once they've been
+out for a day, or just tell you about them. Before installing one, it checks Wrennie's signature and
+makes a backup. If the new version doesn't start properly or gets no sound from your microphone, the
+station goes back to the old one.
 
 ## Privacy
 
@@ -107,6 +108,8 @@ doesn't start properly or gets no sound from your microphone, the station goes b
   doesn't include your location, addresses or passwords. Please report security problems
   [privately](SECURITY.md).
 - [Ask a question or suggest something](../../discussions).
+- If the app doesn't open anymore, you can
+  [restore a backup from a terminal](deploy/README.md#restoring-a-backup-by-hand).
 - To remove Wrennie, run `sudo bash /opt/wrennie/uninstall.sh`. It asks first, and it keeps your
   station's data unless you choose to delete it.
 

@@ -47,7 +47,8 @@
 	const heard = $derived(
 		activity.visits.slice(0, lines).map((v) => ({ ...v, ongoing: listening && activity.stationNow - v.end_utc_ms <= activity.gapMs }))
 	);
-	const warn = $derived(station.engine === 'degraded' || station.engine === 'waiting');
+	// (A share link's visitor is told whether it listens, not what is wrong with it.)
+	const warn = $derived(auth.can('viewer') && (station.engine === 'degraded' || station.engine === 'waiting'));
 	const weather = $derived(station.info?.weather ?? null);
 	const stateText = $derived(
 		!live.connected
@@ -60,13 +61,15 @@
 						: station.pause?.by === 'none'
 							? 'Not listening'
 							: 'Paused'
-					: station.engine === 'degraded'
-						? 'Needs a look'
-						: station.engine === 'waiting'
-							? 'Waiting for BirdNET'
-							: station.engine
-								? 'Not listening'
-								: 'Checking…'
+					: station.engine && !auth.can('viewer')
+						? 'Not listening'
+						: station.engine === 'degraded'
+							? 'Needs a look'
+							: station.engine === 'waiting'
+								? 'Waiting for BirdNET'
+								: station.engine
+									? 'Not listening'
+									: 'Checking…'
 	);
 </script>
 

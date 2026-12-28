@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime as dt
 
+from ..notify.news import away_since
 from .context import Ctx, iso, parse
 
 PERIODS = ("week", "month", "year")
@@ -147,8 +148,9 @@ def report(ctx: Ctx, period: str, day: dt.date) -> dict:
         if not earlier:
             new.append({**ref, "date": in_period})
         else:
-            away = (parse(in_period) - parse(earlier[-1])).days
-            if away >= ctx.counting.back_after_days:
+            returned, back_after = parse(in_period), ctx.counting.back_after_days
+            away = (returned - parse(earlier[-1])).days
+            if away >= back_after and earlier[-1] < away_since(ctx.con, returned, back_after):
                 back.append({**ref, "date": in_period, "days_away": away})
         birds.append(
             {

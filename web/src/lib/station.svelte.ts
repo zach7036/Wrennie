@@ -63,7 +63,7 @@ class StationState {
 	}
 
 	async refreshHealth() {
-		if (!auth.can('viewer')) return; // a share link's visitor sees the station, not its workings
+		// (Anyone may ask whether it listens; the details come only to people with an account.)
 		try {
 			this.sawHealth(await api.health());
 		} catch {

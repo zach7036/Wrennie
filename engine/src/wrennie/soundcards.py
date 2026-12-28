@@ -1,0 +1,76 @@
+"""The sound cards a microphone can be on, and which one to listen to when nobody chose."""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+from collections.abc import Callable
+from pathlib import Path
+
+Run = Callable[..., subprocess.CompletedProcess]
+
+DEFAULT = "default"
+MICROPHONE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:=,._-]{0,99}$")  # as a Source's device may be
+_CARD = re.compile(r"^card (\d+): (\S+) \[(.*?)\], device (\d+): ")
+
+
+def in_english() -> dict[str, str]:
+    """The environment to run a command in whose words are read here: on a computer set to German,
+    ``arecord -l`` says "Karte 1" where it says "card 1" in English."""
+    return {**os.environ, "LC_ALL": "C"}
+
+
+def cards(run: Run = subprocess.run) -> list[dict]:
+    """The sound cards here that can record, as ``arecord -l`` lists them (which opens none of them:
+    whatever is recording carries on). Each as Wrennie would listen to it (``plughw:CARD=…,DEV=…``),
+    with the name the card gives itself, and its number and name as ALSA has them; cards plugged in
+    over USB first."""
+    try:
+        done = run(["arecord", "-l"], capture_output=True, text=True, timeout=10, env=in_english())
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    found = []
+    for line in (done.stdout or "").splitlines():
+        if (m := _CARD.match(line)) is None:
+            continue
+        device = f"plughw:CARD={m.group(2)},DEV={m.group(4)}"
+        if MICROPHONE.fullmatch(device) and all(f["device"] != device for f in found):
+            found.append(
+                {
+                    "device": device,
+                    "name": m.group(3).strip() or m.group(2),
+                    "card": m.group(1),
+                    "id": m.group(2),
+                    "dev": m.group(4),
+                }
+            )
+    return sorted(found, key=lambda f: "usb" not in f["name"].lower())
+
+
+def behind_default(run: Run = subprocess.run, *, etc: Path = Path("/etc"), home: Path | None = None) -> str:
+    """The device to record from where the setting is "default", which is what a station has until
+    someone chooses a microphone.
+
+    ALSA's own default is the computer's first sound card. On a Raspberry Pi that is usually HDMI or
+    the headphone socket, which can't record, so a USB microphone would never be heard. The default
+    is kept wherever it can work: when the first card records, and when someone has said on this
+    computer what its default is (``asound.conf``). Otherwise it is the first card that records, one
+    plugged in over USB before any other; and still the default when there is none, so that what is
+    wrong is said as ever.
+
+    PipeWire, on a Raspberry Pi with a desktop, makes itself everyone's default, but only answers
+    whoever is signed in at the screen: a service asks the card itself."""
+    for conf in (etc / "asound.conf", (home or Path.home()) / ".asoundrc"):
+        try:
+            if DEFAULT in conf.read_text(encoding="utf-8", errors="replace"):
+                return DEFAULT
+        except OSError:
+            continue
+    found = cards(run)
+    first = next((f for f in found if (f["card"], f["dev"]) == ("0", "0")), None)
+    pipewire = (etc / "alsa" / "conf.d" / "99-pipewire-default.conf").exists()
+    if first is not None and (not pipewire or os.environ.get("XDG_RUNTIME_DIR")):
+        return DEFAULT
+    chosen = first or (found[0] if found else None)
+    return chosen["device"] if chosen else DEFAULT

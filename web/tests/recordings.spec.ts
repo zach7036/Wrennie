@@ -313,3 +313,62 @@ test('a bird’s page pins a recording and lists its recent visits', async ({ pa
 	await same.locator('button.pin').click();
 	await expect(same.locator('button.pin')).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('a browser that can’t play Opus is given the recording as WAV', async ({ page }) => {
+	// An older iPhone or iPad, or Safari from before 2025: it refuses what a station saves its recordings as.
+	await page.addInitScript(() => {
+		const real = OfflineAudioContext.prototype.decodeAudioData;
+		OfflineAudioContext.prototype.decodeAudioData = function (this: OfflineAudioContext, data: ArrayBuffer) {
+			const kind = String.fromCharCode(...new Uint8Array(data.slice(0, 4)));
+			return kind === 'RIFF' ? real.call(this, data) : Promise.reject(new DOMException('Decoding failed', 'EncodingError'));
+		};
+	});
+	const asked: string[] = [];
+	page.on('request', (r) => r.url().includes('/api/v2/clips/') && asked.push(r.url().split('/api/v2/clips/')[1]));
+	await page.goto(`/detections/${items[0].id}`);
+	const player = page.getByRole('main').locator('.spec').first();
+	await player.scrollIntoViewIfNeeded(); // (a phone fetches it when it comes into view)
+	await expect.poll(() => asked.some((a) => a.includes('format=wav')), { timeout: 15_000 }).toBeTruthy();
+	await player.getByRole('button', { name: /^Play / }).click();
+	await expect(player.getByRole('button', { name: /^Pause / })).toBeVisible();
+	// Once it is known, the station isn't asked for the other first.
+	const before = asked.length;
+	await page.getByRole('main').getByRole('link', { name: items[0].common_name }).first().click();
+	await expect(page).toHaveURL(/\/birds\/\d+/);
+	await settled(page);
+	expect(asked.slice(before).filter((a) => !a.includes('format=wav'))).toEqual([]);
+});
+
+test('sharing and copying at an address without https', async ({ page }) => {
+	// A station's own address at home is plain http, where a browser gives a page neither a share
+	// sheet nor its clipboard.
+	await page.addInitScript(() => {
+		Object.defineProperty(window, 'isSecureContext', { value: false });
+		Object.defineProperty(navigator, 'share', { value: undefined });
+		Object.defineProperty(navigator, 'clipboard', { value: undefined });
+		(window as any).copied = [];
+		document.execCommand = (what: string) => {
+			if (what === 'copy') (window as any).copied.push((document.activeElement as HTMLTextAreaElement).value);
+			return true;
+		};
+	});
+	const copied = () => page.evaluate(() => (window as any).copied as string[]);
+	await page.goto(`/birds/${items[0].species_id}`);
+	await page.getByRole('button', { name: `Share ${items[0].common_name}` }).click();
+	await expect(page.getByText('Link copied')).toBeVisible();
+	expect((await copied())[0]).toContain(`/birds/${items[0].species_id}`);
+
+	await page.goto('/station/settings/people');
+	await page.route('**/api/v2/tokens', (route) => (route.request().method() === 'POST' ? route.fulfill({ json: { id: 1, token: 'made-up-token' } }) : route.continue()));
+	const tokens = page.getByRole('region', { name: 'Tokens for other programs' });
+	await tokens.getByLabel('What it’s for').fill('A test’s program');
+	await tokens.getByRole('button', { name: 'Make a token' }).click();
+	await tokens.getByRole('button', { name: 'Copy token' }).click();
+	await expect(tokens.getByRole('button', { name: 'Copied' })).toBeVisible();
+	expect(await copied()).toContain('made-up-token');
+	// A browser that won't copy at all says what to do.
+	await page.evaluate(() => (document.execCommand = () => false));
+	await expect(tokens.getByRole('button', { name: 'Copy token' })).toBeVisible();
+	await tokens.getByRole('button', { name: 'Copy token' }).click();
+	await expect(tokens.getByRole('status')).toHaveText('It couldn’t be copied. Select the token above and copy it.');
+});

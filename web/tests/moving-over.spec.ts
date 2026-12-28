@@ -630,8 +630,15 @@ test('A station that has moved: its welcome says what came over, and what didn�
 	const switched = { beside: true, available: true, switched: true, under_way: false, doing: null, microphones: [], own: ['Microphone'], model: 'birdnet-3.0', last: null, port: 8390, port_80: true };
 	await page.route('**/api/v2/switch', (route) => route.fulfill({ json: switched }));
 
+	// Until the station has answered, nobody is told that it didn't move: it is asked again.
+	let away = 1;
+	await page.route('**/api/v2/import/birdnetpi/moved', (route) => (away-- > 0 ? route.fulfill({ status: 503, json: { detail: 'Starting' } }) : route.fallback()));
+
 	// No steps to go through: where things stand, then what's switched on, and the way in.
 	await page.goto('/setup/moved');
+	await expect(page.getByText('The station hasn’t answered yet. This list will appear as soon as it does.')).toBeVisible();
+	await expect(page.getByText('didn’t move from another app')).toBeHidden();
+	await expect(page.getByText('Everything it heard')).toBeVisible({ timeout: 15_000 });
 	await settled(page);
 	await expect(page.getByRole('heading', { level: 1, name: 'Your station has moved to Wrennie' })).toBeVisible();
 	await expect(page.getByRole('navigation', { name: 'Setting up' })).toBeHidden();

@@ -173,6 +173,25 @@ def test_the_background_job_goes_through_it_once(yard):
     assert likely.run(y.data) == "nothing has changed"
 
 
+@pytest.mark.parametrize("stopped_in", ["resettle", "_recompute_species"])
+def test_a_restart_in_the_middle_of_a_bird_leaves_no_count_wrong(yard, monkeypatch, stopped_in):
+    y = yard
+    wren = [y.clear(WREN, day(d)) for d in (-5, -1)]
+    likely_here(y.repo, {WREN: 0.3})
+
+    def stop(*_args, **_kwargs):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as m, pytest.raises(KeyboardInterrupt):
+        m.setattr(type(y.repo), stopped_in, stop)
+        y.look()
+    # Its detections have their marks by now, so nothing about them says there is more to do.
+    assert [y.of(e)[1] for e in wren] == ["less_likely"] * 2 and y.days(WREN) == 2
+    assert "1 birds changed" in likely.run(y.data)
+    assert [y.of(e) for e in wren] == [("unconfirmed", "less_likely")] * 2 and y.days(WREN) == 0
+    assert y.repo.unsettled() == set() and likely.run(y.data) == "nothing has changed"
+
+
 def test_a_yes_covers_the_time_of_year_or_the_whole_year(yard):
     """A yes to a bird that was set aside counts it for the weeks around it; of a bird that is never
     likely here, whatever the season, a yes covers the year."""

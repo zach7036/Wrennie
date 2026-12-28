@@ -1249,6 +1249,17 @@ def test_looking_for_a_newer_version(tmp_path, monkeypatch):
     s.data.save(by_hand)
     assert job() == "Wrennie 99.1.0 is out" and hub.asked == 1 and not request.exists()
 
+    # Asked to install by itself, it waits until the release has been out for a day.
+    assert settings.updates.automatic is True
+    s.data.save(settings)
+    monkeypatch.setenv("WRENNIE_INSTALL_ROOT", "/opt/wrennie")
+    out = releases.dt.datetime.fromisoformat("2026-10-01T12:00:00Z").timestamp() * 1000
+    for hours, says in ((1, "once it has been out for a day"), (23.9, "for a day"), (24, "asked for")):
+        assert says in releases.run(s.data, now_ms=round(out + hours * 3_600_000)), hours
+        assert request.exists() is (hours == 24)
+    request.unlink()
+    assert not releases.held({"published": None}, NOW) and not releases.held({}, NOW)
+
     # Asked to install by itself (as a station comes): only a station the installer set up does,
     # and never a version that already failed here.
     assert settings.updates.automatic is True
@@ -1438,12 +1449,16 @@ def test_station_tools_in_the_app(tmp_path, monkeypatch):
     s.data.save(
         settings.model_copy(
             update={
+                "station_name": "12 Elm Street",
                 "sources": [
                     Source(name="Roof", kind="stream", url="rtsp://roof.example.net/audio"),
                     Source(name="Gate", kind="stream", url="http://gate.example.net/hunter2/live"),
                 ],
                 "front_page": FrontPage(
-                    picture="camera", camera_url="http://yard.example.net/snap?usr=a&pwd=hunter3"
+                    picture="camera",
+                    camera_url="http://yard.example.net/snap?usr=a&pwd=hunter3",
+                    note="The feeder at 12 Elm Street is filled on Sundays.",
+                    caption="From the porch, Elm Street",
                 ),
                 "web_address": "http://oak-hill.example.net:8390",
                 "revision": settings.revision + 1,
@@ -1457,6 +1472,7 @@ def test_station_tools_in_the_app(tmp_path, monkeypatch):
     with open(s.data.logs / "wrennie.log", "a", encoding="utf-8") as old:
         old.write("2026-09-28 08:00:00 WARNING wrennie: http://gate.example.net/hunter2/live: refused\n")
         old.write("2026-09-28 08:00:01 WARNING wrennie: gate.example.net didn't answer\n")
+        old.write("2026-09-28 08:00:02 INFO wrennie: 12 Elm Street is up\n")
     got = admin.get("/api/v2/diagnostics.zip")
     assert got.status_code == 200 and got.headers["content-type"] == "application/zip"
     bundle = zipfile.ZipFile(io.BytesIO(got.content))
@@ -1479,6 +1495,7 @@ def test_station_tools_in_the_app(tmp_path, monkeypatch):
         "hunter",
         "oak-hill.example.net",
         "long-lived-secret",
+        "Elm Street",  # (what its owner wrote: the station's name, its note and the picture's caption)
     ):
         assert private not in everything, private
     about = bundle.read("about.txt").decode()

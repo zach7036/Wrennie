@@ -10,6 +10,7 @@
 	import { oldApp } from '$lib/oldapp';
 
 	let moved = $state(false);
+	let answer = $state<'waiting' | 'late' | 'here'>('waiting');
 	const old = $derived(oldApp());
 </script>
 
@@ -20,8 +21,12 @@
 	title="Your station has moved to Wrennie"
 	lead="Wrennie now runs your station and is already listening. Here’s what came over from {old}, and the few things that didn’t. You don’t have to set anything up, and you can change it all later in Settings."
 >
-	<CameOver bind:showing={moved} level={2} />
-	{#if !moved}
+	<CameOver bind:showing={moved} bind:answer level={2} />
+	{#if answer !== 'here'}
+		<p class="note" role="status">
+			{answer === 'late' ? 'The station hasn’t answered yet. This list will appear as soon as it does.' : 'Getting the list of what came over…'}
+		</p>
+	{:else if !moved}
 		<!-- (Opened on a station that hasn't moved: the steps are the way to set it up.) -->
 		<p class="note">This station didn’t move from another app, so there’s nothing to show here. <a href="/setup/station">Set it up step by step</a>.</p>
 	{/if}

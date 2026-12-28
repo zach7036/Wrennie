@@ -257,6 +257,9 @@ def notify(data: DataDir) -> Callable[[], str]:
     return run
 
 
+SUMMARY_AT = (20, 30)  # when the day's summary is written, by the station's clock
+
+
 def summaries(data: DataDir) -> Callable[[], str]:
     """Queue the day's summary (and on Sundays the week's report) for the targets that want them."""
 
@@ -265,7 +268,7 @@ def summaries(data: DataDir) -> Callable[[], str]:
 
         from ..notify import delivery
 
-        return delivery.queue_summaries(data, now_ms=round(time.time() * 1000))
+        return delivery.queue_summaries(data, now_ms=round(time.time() * 1000), at=SUMMARY_AT)
 
     return run
 
@@ -389,7 +392,7 @@ def default_jobs(data: DataDir, *, in_process: bool = False) -> list[Job]:
         Job("likely", likely(data), every_s=LIKELY_EVERY_S),
         Job("space", space(data), every_s=SPACE_EVERY_S),
         Job("birdnet_pi", birdnet_pi(data), every_s=BIRDNET_PI_EVERY_S, enabled=_beside),
-        Job("summaries", summaries(data), daily_at=(20, 30)),
+        Job("summaries", summaries(data), daily_at=SUMMARY_AT),
         # The first time through a station's recordings can take hours: on a thread of its own, so
         # nothing else waits for it.
         Job("sound_check", sound_check(data), every_s=SOUND_CHECK_EVERY_S, thread="sound"),

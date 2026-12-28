@@ -8,6 +8,8 @@ nobody is.
 
 from __future__ import annotations
 
+import threading
+
 import numpy as np
 import soundfile as sf
 
@@ -52,9 +54,13 @@ class _Sink:
 
 
 class Mp3Stream:
-    """An MP3 encoder fed a block at a time: ``encode`` gives back whatever frames are finished."""
+    """An MP3 encoder fed a block at a time: ``encode`` gives back whatever frames are finished.
+
+    It is closed only once no block is being encoded. A listener can hang up while one still is, on a
+    thread of its own, and an encoder taken away in the middle of its work takes the program with it."""
 
     def __init__(self, sample_rate: int) -> None:
+        self._lock = threading.Lock()
         self._sink = _Sink()
         self._file = sf.SoundFile(
             self._sink,
@@ -68,11 +74,13 @@ class Mp3Stream:
         )
 
     def encode(self, samples: np.ndarray) -> bytes:
-        self._file.write(np.clip(np.asarray(samples, dtype=np.float32).reshape(-1), -1.0, 1.0))
-        return self._sink.take()
+        with self._lock:
+            self._file.write(np.clip(np.asarray(samples, dtype=np.float32).reshape(-1), -1.0, 1.0))
+            return self._sink.take()
 
     def close(self) -> None:
-        try:
-            self._file.close()
-        except Exception:  # a stream nobody is listening to any more: there is nobody to tell
-            pass
+        with self._lock:
+            try:
+                self._file.close()
+            except Exception:  # a stream nobody is listening to any more: there is nobody to tell
+                pass

@@ -9,8 +9,9 @@ using it in a business or a paid product or service) needs its owner's permissio
 Required Notice: Copyright 2026 Zach Waddle (https://zach7036.github.io/wrennie/)
 
 Wrennie works with the material below, which belongs to others and keeps its own license. None of
-the models, photos or weather data are part of this repository: a station fetches them itself, and
-only after its owner turns them on or agrees to the download.
+the models, photos or weather data are part of this repository: a station fetches them itself. The
+models are downloaded while Wrennie is installed, or once its owner agrees to the download. Photos and
+weather are on when a station is new, and its owner can turn them off at any time.
 
 
 BirdNET+ V3.0 (bird identification)
@@ -49,9 +50,11 @@ appears in Wrennie only to say which model a station runs.
 
 Bird photos
 -----------
-When turned on, a station fetches bird photos from Wikipedia and Wikimedia Commons, keeping only
-freely licensed ones (CC0, public domain, CC BY, CC BY-SA). Each photo's author, license and source
-page are stored with it and shown wherever it appears. The photos keep their own licenses.
+Unless its owner turns this off, a station fetches bird photos from Wikipedia and Wikimedia Commons,
+keeping only freely licensed ones (CC0, public domain, CC BY, CC BY-SA). Each photo's author, license
+and source page are stored with it and shown on that bird's page. The app shows the same photo in
+smaller sizes elsewhere, and can add it to an alert, without the credit beside it. The photos keep
+their own licenses.
 
 
 A few words about each bird
@@ -64,8 +67,14 @@ end of a sentence, with "From Wikipedia · CC BY-SA 4.0" and a link to the artic
 text keeps its own license.
 
 
+The picture of a wren on the sign-in page
+-----------------------------------------
+web/static/img/wren.jpg is Zach Waddle's own picture, under the same license as Wrennie.
+
+
 Weather
 -------
+Unless its owner turns this off, a station fetches the weather at its location every hour.
 Weather data by Open-Meteo.com (https://open-meteo.com/), licensed under Creative Commons
 Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/ .
 History imported from BirdNET-Pi Enhanced carries weather that came from Open-Meteo too.

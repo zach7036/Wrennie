@@ -1,4 +1,6 @@
 import datetime as dt
+import shutil
+import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
@@ -486,6 +488,56 @@ def test_the_live_feed_hands_each_new_detection_to_every_page(station, tmp_path)
     con.close()
     assert a == b == [new_id]
     assert c == [first_id - 1, first_id, new_id]
+
+
+def test_a_page_left_while_its_stream_is_reading_ends_the_read_first(station, tmp_path, monkeypatch):
+    """Leaving a page cancels its stream but not a read already begun. The database was closed under
+    that read, which now and then took the whole program down, listening included."""
+    import asyncio
+    import threading
+    import time
+
+    from wrennie.api import livefeed
+
+    shutil.copyfile(station.db_path, tmp_path / "wrennie.db")
+    order, begun = [], threading.Event()
+
+    class Watched(sqlite3.Connection):
+        def close(self):
+            order.append("closed")
+            super().close()
+
+    def opened(path):
+        return sqlite3.connect(path, check_same_thread=False, factory=Watched)
+
+    def slow(con):
+        begun.set()
+        time.sleep(0.3)
+        order.append("read")
+        return con.execute("SELECT coalesce(max(id), 0) FROM events").fetchone()[0]
+
+    monkeypatch.setattr(livefeed, "connect", opened)
+    monkeypatch.setattr(livefeed, "_newest", slow)
+
+    async def scenario():
+        feed = livefeed.LiveFeed(tmp_path / "wrennie.db")
+        monkeypatch.setattr(feed, "_ensure_running", lambda: None)  # (the page's own reading alone)
+
+        async def here():
+            return False
+
+        async def page():
+            async for _ in feed.stream(here, None):
+                pass
+
+        task = asyncio.create_task(page())
+        assert await asyncio.to_thread(begun.wait, 5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(scenario())  # (which waits for the threads it began)
+    assert order == ["read", "closed"]
 
 
 def test_the_birds_weeks_and_night_birds_agree_with_the_long_way_round(client, station):

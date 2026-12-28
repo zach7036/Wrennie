@@ -49,7 +49,7 @@
 				<label class="field">
 					<span class="label">Device</span>
 					<input bind:value={row.device} spellcheck="false" placeholder="default" />
-					<span class="hint">Use “default” or a name like plughw:CARD=Device. The command arecord -L lists them.</span>
+					<span class="hint">Keep “default” to use the connected microphone, or enter a name like plughw:CARD=Device. The command arecord -L lists them.</span>
 				</label>
 			{:else}
 				<label class="field">

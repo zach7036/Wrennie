@@ -385,7 +385,7 @@
 			line = `Wrennie ${latest.version} is out.`;
 			if (!s.installed) line += ' This station wasn’t set up with Wrennie’s installer, so you’ll need to update it the way you installed it.';
 			else if (s.restore_waits) line += ' You chose to restore a backup, so finish or cancel the restore in Settings → Backups first.';
-			else if (s.automatic && !s.failed_here) line += ' The station will install it tonight.';
+			else if (s.automatic && !s.failed_here) line += s.held ? ' The station will install it overnight, once it has been out for a day.' : ' The station will install it tonight.';
 		} else if (latest.error && latest.checked_utc_ms)
 			line = `The station couldn’t check for updates ${whenWord(latest.checked_utc_ms)}. ${latest.error} It will try again tonight.`;
 		else if (latest.none_out && latest.checked_utc_ms) line = `No updates yet. No release has been published (checked ${whenWord(latest.checked_utc_ms)}).`;
@@ -839,7 +839,7 @@
 		<div class="notice" role="status">
 			<span class="notice-text">
 				<strong>Wrennie {station.newer} is out.</strong>
-				This station runs {software.version}{software.installed && software.automatic && !software.failed_here && !software.restore_waits ? ', and will install the new one tonight' : ''}.
+				This station runs {software.version}{software.installed && software.automatic && !software.failed_here && !software.restore_waits ? (software.held ? ', and will install the new one overnight, once it has been out for a day' : ', and will install the new one tonight') : ''}.
 			</span>
 			<span class="notice-actions">
 				{#if software.latest.url}

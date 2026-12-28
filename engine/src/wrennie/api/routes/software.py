@@ -48,6 +48,8 @@ def _state(ctx: AppContext, con) -> dict:
         "automatic": ctx.settings.updates.automatic,
         # Whether that version was tried here and didn't work: it isn't installed again on its own.
         "failed_here": releases.failed_here(ctx.data, latest.get("version") or ""),
+        # It came out less than a day ago: it isn't installed unasked before then.
+        "held": releases.held(latest, ctx.clock()),
         # A backup is waiting to be restored at the next start: no update until that is done or canceled.
         "restore_waits": restore_waits(ctx.data.root),
     }

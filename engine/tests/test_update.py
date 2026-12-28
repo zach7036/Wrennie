@@ -274,13 +274,18 @@ def test_a_microphone_that_gave_nothing_before_an_update_isnt_asked_for_sound_af
     assert _update(tmp_path, installed, machine)["state"] == "done"
 
 
+def no_word(command, **_how):
+    """A system that says nothing of its services."""
+    return subprocess.CompletedProcess(command, 0, "", "")
+
+
 def test_how_a_version_came_up(installed, monkeypatch):
     """What the wait makes of each answer (on any system: nothing is installed here)."""
     now = round(time.time() * 1000)
 
     def came(body, **how):
         return update.wait_healthy(
-            installed, System(run=None, sleep=lambda _s: None, health=lambda _p: body), "0.2.0", **how
+            installed, System(run=no_word, sleep=lambda _s: None, health=lambda _p: body), "0.2.0", **how
         )
 
     up = {"status": "ok", "version": "0.2.0"}
@@ -299,8 +304,61 @@ def test_how_a_version_came_up(installed, monkeypatch):
     # A camera that takes a while: it is waited for, not judged by the first answer.
     monkeypatch.setattr(update, "HEALTH_WAIT_S", 60)
     answers = iter([None, {**up, "heard_utc_ms": None}, {**up, "heard_utc_ms": now + 5}])
-    system = System(run=None, sleep=lambda _s: None, health=lambda _p: next(answers))
+    system = System(run=no_word, sleep=lambda _s: None, health=lambda _p: next(answers))
     assert update.wait_healthy(installed, system, "0.2.0", **asked) == "well"
+
+
+@pytest.mark.parametrize(
+    "answers_after, restarts_every, came, by",
+    [
+        (700, None, "well", 710),  # years of history are brought up to date first
+        (None, None, "down", 910),  # at work, but never answering: there is an end to it
+        (None, 20, "down", 190),  # it stops and starts over: that is known in three minutes
+        (400, 300, "down", 310),  # it had long enough, and then it stopped
+    ],
+)
+def test_a_version_that_is_busy_starting_is_given_time(
+    installed, monkeypatch, answers_after, restarts_every, came, by
+):
+    clock = [0.0]
+    monkeypatch.setattr(update, "HEALTH_WAIT_S", 180)
+    monkeypatch.setattr(update.time, "monotonic", lambda: clock[0])
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    def run(command, **_how):
+        assert command[:3] == ["systemctl", "show", "wrennie"]
+        process = 100 + (int(clock[0] // restarts_every) if restarts_every else 0)
+        return subprocess.CompletedProcess(command, 0, f"{process}\n", "")
+
+    def health(_port):
+        up = answers_after is not None and clock[0] >= answers_after
+        return {"status": "ok", "version": "0.2.0"} if up else None
+
+    system = System(run=run, sleep=sleep, health=health)
+    assert update.wait_healthy(installed, system, "0.2.0", at_work=True) == came
+    assert by - 15 <= clock[0] <= by
+
+
+def test_one_that_took_long_to_answer_still_gets_its_time_to_listen(installed, monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(update, "HEALTH_WAIT_S", 180)
+    monkeypatch.setattr(update.time, "monotonic", lambda: clock[0])
+
+    def health(_port):
+        if clock[0] < 500:
+            return None
+        return {"status": "ok" if clock[0] > 600 else "waiting", "version": "0.2.0"}
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    def run(command, **_how):
+        return subprocess.CompletedProcess(command, 0, "77\n", "")
+
+    system = System(run=run, sleep=sleep, health=health)
+    assert update.wait_healthy(installed, system, "0.2.0", at_work=True) == "well" and clock[0] < 610
 
 
 @needs_symlinks
@@ -556,9 +614,13 @@ def test_a_restore_and_an_update_wait_for_each_other(tmp_path, monkeypatch):
     for state in ("downloading", "installing"):
         status.write_text(json.dumps({"state": state, "version": "99.1.0", "at_utc_ms": now - 60_000}))
         waits()
-    # Not for good: one that a power cut stopped is over after half an hour, and any other state is no update.
+    # Not for good: one that a power cut stopped is over once the computer has started again, or
+    # after two hours, and any other state is no update.
+    with monkeypatch.context() as patch:
+        patch.setattr(releases, "_started", lambda: time.time() - 30)
+        assert not releases.underway(data)
     for over in (
-        {"state": "installing", "at_utc_ms": now - 31 * 60_000},
+        {"state": "installing", "at_utc_ms": now - 121 * 60_000},
         {"state": "done", "at_utc_ms": now},
         {"state": "rolled back", "at_utc_ms": now},
         {"state": "installing"},

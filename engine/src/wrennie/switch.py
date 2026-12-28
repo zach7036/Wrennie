@@ -79,6 +79,8 @@ from pathlib import Path
 
 from . import asroot
 from .oldapp import name_of, named, named_all
+from .soundcards import MICROPHONE, in_english
+from .soundcards import cards as _cards
 
 ACTIONS = ("over", "back")
 REQUEST = "switch-request"
@@ -108,7 +110,6 @@ TRY_S = 3  # how long the microphone is tried
 # How long the microphone is waited for when something still holds it. (BirdNET-Pi records through
 # PulseAudio, which keeps the sound card open for some seconds after the last recording stops.)
 BUSY_S = 40
-MICROPHONE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:=,._-]{0,99}$")  # as a Source's device may be
 # BirdNET-Pi's live stream, as Wrennie listens to it beside BirdNET-Pi (Icecast on this computer).
 BIRDNET_PI_STREAM = "http://127.0.0.1:8000/stream"
 PORT_DROP_IN = """\
@@ -286,7 +287,9 @@ def level(device: str, seconds: int = TRY_S, run: Run = subprocess.run) -> dict:
             "raw",
         ]
         try:
-            done = run([*command, "-d", str(seconds)], capture_output=True, timeout=seconds + 15)
+            done = run(
+                [*command, "-d", str(seconds)], capture_output=True, timeout=seconds + 15, env=in_english()
+            )
         except (OSError, subprocess.TimeoutExpired) as exc:
             return {"ok": False, "message": f"The microphone couldn't be tried: {exc}"}
         if done.returncode == 0 and done.stdout:
@@ -300,36 +303,6 @@ def level(device: str, seconds: int = TRY_S, run: Run = subprocess.run) -> dict:
         return {"ok": True, "sound": False, "rms": 0.0}
     rms = math.sqrt(sum(s * s for s in samples) / len(samples)) / 32768
     return {"ok": True, "sound": max(samples) - min(samples) > 4, "rms": round(rms, 6)}
-
-
-_CARD = re.compile(r"^card (\d+): (\S+) \[(.*?)\], device (\d+): ")
-
-
-def _cards(run: Run = subprocess.run) -> list[dict]:
-    """The sound cards here that can record, as ``arecord -l`` lists them (which opens none of them:
-    BirdNET-Pi's recording carries on). Each as Wrennie would listen to it (``plughw:CARD=…,DEV=…``),
-    with the name the card gives itself, and its number and name as ALSA has them; cards plugged in
-    over USB first."""
-    try:
-        done = run(["arecord", "-l"], capture_output=True, text=True, timeout=10)
-    except (OSError, subprocess.TimeoutExpired):
-        return []
-    found = []
-    for line in (done.stdout or "").splitlines():
-        if (m := _CARD.match(line)) is None:
-            continue
-        device = f"plughw:CARD={m.group(2)},DEV={m.group(4)}"
-        if MICROPHONE.fullmatch(device) and all(f["device"] != device for f in found):
-            found.append(
-                {
-                    "device": device,
-                    "name": m.group(3).strip() or m.group(2),
-                    "card": m.group(1),
-                    "id": m.group(2),
-                    "dev": m.group(4),
-                }
-            )
-    return sorted(found, key=lambda f: "usb" not in f["name"].lower())
 
 
 def microphones(run: Run = subprocess.run) -> list[dict]:

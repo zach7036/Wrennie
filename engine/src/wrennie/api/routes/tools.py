@@ -200,8 +200,9 @@ def download_logs(ctx: App) -> PlainTextResponse:
 
 
 def _shareable_settings(ctx: AppContext) -> dict:
-    """The settings without what says where the station is or how to reach anything: fit to post
-    in a forum when asking for help."""
+    """The settings without what says where the station is or how to reach anything, and without the
+    words its owner wrote (the station's name, its note, its picture's caption: people put their
+    street in those): fit to post in a forum when asking for help."""
     body = public_settings(ctx.settings, ctx.settings_store.secrets, applied_revision=None)
     body.pop("applied_revision", None)
     place = body.get("location") or {}
@@ -211,7 +212,10 @@ def _shareable_settings(ctx: AppContext) -> dict:
             source["url"] = source["url"].split("://", 1)[0] + "://…"
         source.pop("username", None)
     front = body.get("front_page") or {}
+    body["station_name"] = "…" if body.get("station_name") else None
     if front:
+        for written in ("note", "caption"):
+            front[written] = bool(front.get(written))
         front["camera_url"] = bool(front.get("camera_url"))
         front.pop("camera_username", None)
     assistant = body.get("home_assistant") or {}
@@ -234,14 +238,20 @@ def _shareable_logs(ctx: AppContext) -> str:
         host = urlsplit(address).hostname
         if host and len(host) > 3 and host not in ("localhost", "127.0.0.1"):
             text = text.replace(host, "…")
-    return redact(text)
+    return redact(_unnamed(ctx, text))
+
+
+def _unnamed(ctx: AppContext, text: str) -> str:
+    """``text`` without the station's own name (a short one, or the app's, says nothing of anyone)."""
+    name = ctx.settings.station_name.strip()
+    return text if len(name) < 4 or name.lower() in PRODUCT.lower() else text.replace(name, "…")
 
 
 @router.get("/diagnostics.zip")
 def diagnostics(request: Request, ctx: App, con: Db, identity: Me) -> Response:
     """A small file to send when asking for help: versions, the check-up, what the computer is
     doing, the settings and the latest logs. No detections, no recordings, no passwords or
-    tokens, and nothing that says where the station is."""
+    tokens, and nothing that says where the station is but its time zone."""
     formats = fmt.station_formats(ctx.settings)
     now = ctx.clock()
     details = system.info()
@@ -275,16 +285,18 @@ def diagnostics(request: Request, ctx: App, con: Db, identity: Me) -> Response:
             *lines,
             "",
             "This file holds no detections or recordings, no passwords or tokens, and nothing that",
-            "says where the station is. Its logs can name birds and the station's microphones.",
+            "says where the station is but its time zone. The station's name, its note and its picture's",
+            "caption are left out. Its logs can name birds and the station's microphones.",
         ]
     )
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as bundle:
-        bundle.writestr("about.txt", about + "\n")
+        bundle.writestr("about.txt", _unnamed(ctx, about) + "\n")
         bundle.writestr("system.json", json.dumps(details, indent=2))
-        bundle.writestr("checkup.json", json.dumps(result, indent=2, ensure_ascii=False))
+        bundle.writestr("checkup.json", _unnamed(ctx, json.dumps(result, indent=2, ensure_ascii=False)))
         bundle.writestr(
-            "health.json", json.dumps(fmt.fill_deep(health, formats), indent=2, ensure_ascii=False)
+            "health.json",
+            _unnamed(ctx, json.dumps(fmt.fill_deep(health, formats), indent=2, ensure_ascii=False)),
         )
         bundle.writestr("settings.json", json.dumps(_shareable_settings(ctx), indent=2, ensure_ascii=False))
         bundle.writestr("logs.txt", _shareable_logs(ctx))

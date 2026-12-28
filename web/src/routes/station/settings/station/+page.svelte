@@ -7,6 +7,7 @@
 	import SettingGroup from '$components/SettingGroup.svelte';
 	import SettingRow from '$components/SettingRow.svelte';
 	import { api } from '$lib/api';
+	import { degrees } from '$lib/place';
 	import { settingsEditor } from '$lib/settings.svelte';
 	import { station } from '$lib/station.svelte';
 
@@ -57,15 +58,15 @@
 		void open();
 	});
 
-	const num = (v: string) => (v.trim() === '' ? null : Number(v));
+	let place = $state<{ ready(): boolean } | null>(null);
 	const tokenSet = $derived(!!settingsEditor.current?.home_assistant.token_set);
 	const dirty = $derived.by(() => {
 		const s = settingsEditor.current;
 		if (!s) return false;
 		return (
 			name !== s.station_name ||
-			num(latitude) !== s.location.latitude ||
-			num(longitude) !== s.location.longitude ||
+			degrees(latitude, 'latitude') !== s.location.latitude ||
+			degrees(longitude, 'longitude') !== s.location.longitude ||
 			timezone !== s.location.timezone ||
 			weatherOn !== s.weather ||
 			webAddress.trim() !== (s.web_address ?? '') ||
@@ -79,9 +80,10 @@
 	});
 
 	async function save() {
+		if (!place?.ready()) return;
 		const ok = await settingsEditor.save((d) => {
 			d.station_name = name.trim();
-			d.location = { latitude: num(latitude), longitude: num(longitude), timezone };
+			d.location = { latitude: degrees(latitude, 'latitude') ?? null, longitude: degrees(longitude, 'longitude') ?? null, timezone };
 			d.weather = weatherOn;
 			d.web_address = webAddress.trim() || null;
 			d.home_assistant = {
@@ -132,7 +134,7 @@
 		titleId="where-title"
 		lead="Used for sunrise times, the local date and which birds live nearby. Your exact location stays on the station. The weather service and pages you share only get it to within about a kilometer."
 	>
-		<div class="block stack"><PlaceFields bind:latitude bind:longitude bind:timezone {error} /></div>
+		<div class="block stack"><PlaceFields bind:this={place} bind:latitude bind:longitude bind:timezone {error} /></div>
 	</SettingGroup>
 
 	<SettingGroup

@@ -279,7 +279,7 @@ opens Wrennie, and BirdNET-Pi is at `http://<station>.local/` on your home netwo
 
 ## Updating
 
-From the app (Station → Software → Update), or by hand:
+From the app (Station → Updates), or by hand:
 
 ```bash
 sudo /opt/wrennie/current/venv/bin/python -m wrennie.update --bundle wrennie-0.2.0.tar.gz
@@ -290,10 +290,27 @@ After an update, each person who opens the app is told once what changed, in a f
 `engine/src/wrennie/whatsnew.json`, and a release can't be built without one for its version.
 
 An update checks the release's signature and files, installs it beside the running version, backs
-the station up, switches over and waits up to three minutes for the new version to answer healthy
+the station up, switches over and waits for the new version to answer healthy: three minutes, or up to
+fifteen for one that is still starting because it has years of history to bring up to date
 and, if a microphone or camera was working just before, to get sound from one again. If it doesn't,
 the station goes back to the previous version and restores the backup, since a migration may already
 have changed the database.
+
+## Restoring a backup by hand
+
+Settings → Backups restores a backup in the app. If the app doesn't open (because the station's database
+is damaged, say), do it from a terminal. This stops Wrennie, lists its backups, restores one, and starts
+Wrennie again. Put the name of a backup from the list in place of `NAME`:
+
+```bash
+sudo systemctl stop wrennie
+sudo wrennie backup list
+sudo wrennie backup restore NAME
+sudo systemctl start wrennie
+```
+
+What the station had until then is kept, so nothing is lost by trying: as one more backup or, when the
+database is too damaged for that, as `wrennie-damaged.db` in the station's folder for 30 days.
 
 ## Removing
 

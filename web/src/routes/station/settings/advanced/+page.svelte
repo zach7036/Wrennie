@@ -181,7 +181,7 @@
 			label
 			control="switch"
 			title="Install updates automatically"
-			hint="New versions are checked and installed overnight, after a backup. If one doesn’t start properly or gets no sound from your microphone, the station goes back to the old version. This only works if you used Wrennie’s installer."
+			hint="New versions are installed overnight, once they’ve been out for a day. They’re checked first, and a backup is made. If one doesn’t start properly or gets no sound from your microphone, the station goes back to the old version. This only works if you used Wrennie’s installer."
 		>
 			<input
 				class="switch"

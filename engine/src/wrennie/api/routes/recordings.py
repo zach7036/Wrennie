@@ -117,8 +117,14 @@ def _sound_file(
 
 
 @router.get("/sounds/{sound_id}/clip")
-def sound_clip(sound_id: int, request: Request, ctx: App, con: Db) -> Response:
-    """The recording kept of a sound that isn't a bird (a dog, an engine), as it was saved."""
+def sound_clip(
+    sound_id: int,
+    request: Request,
+    ctx: App,
+    con: Db,
+    fmt: Annotated[Literal["original", "wav"], Query(alias="format")] = "original",
+) -> Response:
+    """The recording kept of a sound that isn't a bird (a dog, an engine), as it was saved or as WAV."""
     row = con.execute("SELECT clip_path, clip_codec FROM other_sounds WHERE id = ?", (sound_id,)).fetchone()
     if row is None or not row["clip_path"]:
         raise HTTPException(404, "There’s no recording of this sound.")
@@ -128,7 +134,11 @@ def sound_clip(sound_id: int, request: Request, ctx: App, con: Db) -> Response:
         raise HTTPException(404, "There’s no recording of this sound.") from exc
     if not path.exists():
         raise HTTPException(410, "The recording is no longer on the station.")
-    return _sound_file(request, path, path, recordings.media_type(path, row["clip_codec"]))
+    try:
+        file, media_type = recordings.rendered(ctx.data, path, sound_id, row["clip_codec"], fmt=fmt)
+    except recordings.Unavailable as exc:
+        raise HTTPException(415, str(exc)) from exc
+    return _sound_file(request, path, file, media_type, form=file.suffix if file != path else "")
 
 
 @router.get("/clips/{event_id}")
@@ -173,7 +183,7 @@ def clip(
         name = recordings.download_name(row, ctx.tz(), suffix)
         if pitch:
             name = name[: -len(suffix)] + "_lowered" + suffix if suffix else name + "_lowered"
-        headers["Content-Disposition"] = f'attachment; filename="{name}"'
+        headers["Content-Disposition"] = recordings.attachment(name)
     return _sound_file(request, path, file, media_type, form=f"{pitch}{file.suffix}", **headers)
 
 
