@@ -1707,6 +1707,8 @@ export interface UpdateState {
 	/** Set up by the installer, so it can update itself. */
 	installed: boolean;
 	requested: boolean;
+	/** A backup is waiting to be restored when Wrennie restarts: nothing is updated until that is done or canceled. */
+	restore_waits: boolean;
 	status: {
 		state: string;
 		version?: string;

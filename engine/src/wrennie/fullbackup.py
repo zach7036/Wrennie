@@ -63,22 +63,32 @@ def carried(data: DataDir, database: Path | None = None) -> Iterator[tuple[str, 
     """Every file a full backup carries besides the database and settings: (its name in the
     backup, where it is), in a steady order.
 
-    The recordings, of birds and of other sounds, are the ones the database knows (``database``: the
-    copy being sent, so the two agree to the moment; the station's own otherwise), not whatever
-    lies in the folder: a recording saved while the backup is on its way belongs to the next one. Recordings that were
-    only ever linked from a BirdNET-Pi beside the station stay where they are. What waits in
-    Recently deleted, and the pictures, go as they are found.
+    The recordings, of birds and of other sounds and in Recently deleted, are the ones the database
+    knows (``database``: the copy being sent, so the two agree to the moment; the station's own
+    otherwise), not whatever lies in the folders: a recording saved while the backup is on its way
+    belongs to the next one, and one that was removed for good belongs to none. Recordings that were
+    only ever linked from a BirdNET-Pi beside the station stay where they are. The pictures go as
+    they are found.
     """
     source = database or data.db_path
     if source.exists():
         con = sqlite3.connect(f"{source.resolve().as_uri()}?mode=ro", uri=True)
         try:
             paths = [
-                r[0]
-                for r in con.execute(
-                    "SELECT path FROM clips WHERE external = 0 "
-                    "UNION SELECT clip_path FROM other_sounds WHERE clip_path IS NOT NULL ORDER BY 1"
+                (top, path)
+                for top, asked in (
+                    (
+                        "clips",
+                        "SELECT path FROM clips WHERE external = 0 "
+                        "UNION SELECT clip_path FROM other_sounds WHERE clip_path IS NOT NULL ORDER BY 1",
+                    ),
+                    (
+                        "trash",
+                        "SELECT path FROM deleted_clips WHERE external = 0 "
+                        "UNION SELECT path FROM deleted_recordings WHERE external = 0 ORDER BY 1",
+                    ),
                 )
+                for (path,) in con.execute(asked)
             ]
         except sqlite3.DatabaseError as exc:
             # (Without the list it would hold no recordings at all, and pass for a small station's.)
@@ -87,22 +97,18 @@ def carried(data: DataDir, database: Path | None = None) -> Iterator[tuple[str, 
             ) from exc
         finally:
             con.close()
-        for path in paths:
-            inside = f"clips/{path}"
+        for top, path in paths:
+            inside = f"{top}/{path}"
             if _wanted(inside):
-                yield inside, data.clips.joinpath(*path.split("/"))
-    for folder in FOLDERS[1:]:
-        top = data.root / folder
-        if not top.is_dir():
-            continue
-        for here, folders, names in os.walk(top):
-            folders.sort()
-            for name in sorted(names):
-                path = Path(here) / name
-                inside = path.relative_to(data.root).as_posix()
-                if path.is_symlink() or not path.is_file() or not _wanted(inside) or name.endswith(".part"):
-                    continue
-                yield inside, path
+                yield inside, data.root.joinpath(top, *path.split("/"))
+    for here, folders, names in os.walk(data.root / "media"):
+        folders.sort()
+        for name in sorted(names):
+            path = Path(here) / name
+            inside = path.relative_to(data.root).as_posix()
+            if path.is_symlink() or not path.is_file() or not _wanted(inside) or name.endswith(".part"):
+                continue
+            yield inside, path
 
 
 def recordings(con: sqlite3.Connection) -> dict:

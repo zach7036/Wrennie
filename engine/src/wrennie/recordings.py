@@ -8,6 +8,11 @@ touched. Restoring puts everything back; after thirty days the trash job removes
 A recording can be deleted on its own, too (one, several, or all of a bird's): the detection stays
 and still counts, and the recording waits in the same place for the same thirty days.
 
+Restoring a backup that has no recordings turns the lists back, not the files. So the files are then
+moved to where the restored lists have them (``follow_lists``). One that no list has any more (it was
+made and deleted after the backup) is in no full backup and goes with the rest of the trash; until
+then, undoing the restore finds it.
+
 Recordings can also be handed out in another form: as MP3 or WAV for other programs, lowered in
 pitch for ears that have lost the high notes, or several at once in a ZIP. Converted copies are
 kept for a while in ``<data>/cache/clips/`` so a second play is instant.
@@ -18,8 +23,10 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import os
 import shutil
 import sqlite3
+import threading
 import time
 import zipfile
 from collections.abc import Iterator
@@ -43,6 +50,8 @@ SOUND_RECORDINGS_DAYS = 30  # how long the recordings of those sounds are kept (
 CACHE_DAYS = 14
 CACHE_MAX_BYTES = 300 * 1024 * 1024
 ZIP_MAX = 500  # recordings in one download
+
+COMING_BACK = threading.Lock()  # held while files leave the trash, so that none is taken for a leftover
 
 FORMATS = ("original", "wav", "mp3")
 
@@ -141,23 +150,24 @@ def restore_recordings(
     species_id: int | None = None,
 ) -> dict:
     """Put back recordings that were deleted on their own."""
-    back = Repository(con).restore_recordings(deleted_utc_ms=deleted_utc_ms, species_id=species_id)
     store = ClipStore(data.clips)
-    for path, external, fate in back["clips"]:
-        if external or fate not in ("back", "gone"):
-            continue  # never moved; or its detection is in Recently deleted, and it waits there with it
-        try:
-            source = _trash_path(data, path)
-            if not source.exists():
-                continue
-            if fate == "gone":  # its detection was removed for good: so is this
-                source.unlink()
-            else:
-                target = store.resolve(path, False)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                source.replace(target)
-        except (OSError, ValueError):
-            pass
+    with COMING_BACK:
+        back = Repository(con).restore_recordings(deleted_utc_ms=deleted_utc_ms, species_id=species_id)
+        for path, external, fate in back["clips"]:
+            if external or fate not in ("back", "gone"):
+                continue  # never moved; or its detection is in Recently deleted, and it waits there with it
+            try:
+                source = _trash_path(data, path)
+                if not source.exists():
+                    continue
+                if fate == "gone":  # its detection was removed for good: so is this
+                    source.unlink()
+                else:
+                    target = store.resolve(path, False)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    source.replace(target)
+            except (OSError, ValueError):
+                pass
     return {"restored": back["recordings"]}
 
 
@@ -203,18 +213,19 @@ def restore(data: DataDir, con: sqlite3.Connection, event_ids: list[int], **evid
     store = ClipStore(data.clips)
     restored, species, ids = 0, set(), {}
     for some in repo.in_steps(event_ids):
-        back = repo.restore_deleted(some)
-        for path, moved, external in back["clips"]:
-            if external:
-                continue
-            try:
-                source = _trash_path(data, path)
-                if source.exists():
-                    target = store.resolve(moved or path, False)
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    source.replace(target)
-            except (OSError, ValueError):
-                pass
+        with COMING_BACK:
+            back = repo.restore_deleted(some)
+            for path, moved, external in back["clips"]:
+                if external:
+                    continue
+                try:
+                    source = _trash_path(data, path)
+                    if source.exists():
+                        target = store.resolve(moved or path, False)
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        source.replace(target)
+                except (OSError, ValueError):
+                    pass
         restored += back["events"]
         species |= back["species"]
         ids |= back["ids"]
@@ -248,6 +259,83 @@ def _orphan(con: sqlite3.Connection, path: str) -> bool:
     )
 
 
+def follow_lists(data: DataDir) -> dict:
+    """After a backup without recordings was restored: put each recording where the restored lists
+    have it. One that was deleted since the backup plays again, and one that is in Recently deleted
+    again waits there. What is in the trash and in no list waits thirty days from now. Only while
+    Wrennie is stopped."""
+    from .store import connect
+
+    trashed = _in_trash(data)
+    con = connect(data.db_path)
+    try:
+        deleted = set(_listed(con, "deleted_clips", "deleted_recordings"))
+        live = {path for path in _listed(con, "clips") if path in trashed or path in deleted}
+    finally:
+        con.close()
+    back = away = left = 0
+    for path, file in trashed.items():
+        if path in live:
+            back += _move(file, data.clips / path)
+        elif path not in deleted:
+            left += 1
+            try:
+                os.utime(file)
+            except OSError:
+                pass
+    for path in deleted - trashed.keys() - live:
+        if (data.clips / path).is_file():
+            away += _move(data.clips / path, _trash_path(data, path))
+    return {"back": back, "away": away, "left": left}
+
+
+def _in_trash(data: DataDir) -> dict[str, Path]:
+    """Every file in the trash, by the path its recording has in the database."""
+    return {p.relative_to(data.trash).as_posix(): p for p in data.trash.rglob("*") if p.is_file()}
+
+
+def _listed(con: sqlite3.Connection, *tables: str) -> Iterator[str]:
+    """The recordings of Wrennie's own in these lists (a backup from an older version may lack one)."""
+    there = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    for table in tables:
+        if table in there:
+            for (path,) in con.execute(f"SELECT path FROM {table} WHERE external = 0"):
+                yield path
+
+
+def _move(file: Path, to: Path) -> bool:
+    """Move a recording, unless there is one at ``to`` already. Whether it was moved."""
+    try:
+        if to.exists():
+            return False
+        to.parent.mkdir(parents=True, exist_ok=True)
+        file.replace(to)
+        return True
+    except OSError:
+        return False
+
+
+def purge_leftovers(data: DataDir, con: sqlite3.Connection, *, before_ms: int | None = None) -> dict:
+    """Remove for good what is in the trash and in no list (``follow_lists``): what has waited there
+    since before ``before_ms``, or all of it."""
+    removed = freed = 0
+    with COMING_BACK:
+        waiting = _in_trash(data)
+        if waiting:
+            # (Looked at before the lists: a file that is being deleted now is in a list already.)
+            for path in _listed(con, "deleted_clips", "deleted_recordings", "clips"):
+                waiting.pop(path, None)
+        for file in waiting.values():
+            try:
+                stat = file.stat()
+                if before_ms is None or stat.st_mtime * 1000 < before_ms:
+                    file.unlink()
+                    removed, freed = removed + 1, freed + stat.st_size
+            except OSError:
+                pass
+    return {"removed": removed, "freed_bytes": freed}
+
+
 def empty_trash(data: DataDir, *, now_ms: int) -> str:
     """The daily job: forget what was deleted more than thirty days ago, old converted copies, the
     recordings of sounds that aren't birds after a month, and their notes after a year."""
@@ -257,6 +345,7 @@ def empty_trash(data: DataDir, *, now_ms: int) -> str:
     try:
         gone = purge(data, con, before_ms=now_ms - TRASH_MS)
         recordings_gone = purge_recordings(data, con, before_ms=now_ms - TRASH_MS)
+        leftovers = purge_leftovers(data, con, before_ms=now_ms - TRASH_MS)
         sound_recordings = forget_sound_recordings(
             data, con, before_ms=now_ms - SOUND_RECORDINGS_DAYS * 86_400_000
         )
@@ -273,6 +362,11 @@ def empty_trash(data: DataDir, *, now_ms: int) -> str:
         parts.append(
             f"{recordings_gone['removed']} deleted recordings removed for good "
             f"({recordings_gone['freed_bytes'] / 1e6:,.1f} MB)"
+        )
+    if leftovers["removed"]:
+        parts.append(
+            f"{leftovers['removed']} leftover deleted recordings removed for good "
+            f"({leftovers['freed_bytes'] / 1e6:,.1f} MB)"
         )
     if pruned:
         parts.append(f"{pruned} converted recordings cleared")

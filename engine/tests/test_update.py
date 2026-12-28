@@ -14,7 +14,7 @@ import time
 
 import pytest
 
-from wrennie import update
+from wrennie import backup, releases, update
 from wrennie.update import Layout, System, UpdateError
 
 needs_symlinks = pytest.mark.skipif(
@@ -322,6 +322,37 @@ def test_an_unhealthy_update_is_undone_database_and_all(tmp_path, installed):
     assert json.loads(installed.status_file.read_text())["state"] == "rolled back"
 
 
+@pytest.mark.parametrize("when", ["before", "meanwhile"])
+def test_an_update_waits_for_a_restore(tmp_path, installed, when):
+    """Undone, the update would put back the database of before both, and leave the recordings that the
+    restore had put in the station's place."""
+    installed.current.mkdir()  # (a folder stands in for the link: nothing is changed over here)
+    (installed.current / "manifest.json").write_text(json.dumps({"version": "0.1.0"}))
+    machine = Machine("0.1.0")
+    waiting = installed.data / backup.PENDING
+    run = machine.run
+
+    def chosen_meanwhile(command, **how):
+        if "backup" in command:
+            waiting.write_text("full")
+        return run(command, **how)
+
+    if when == "before":
+        waiting.write_text("full")
+    else:
+        machine.run = chosen_meanwhile
+    good = bundle(tmp_path / "wrennie-0.2.0.tar.gz", "0.2.0")
+    (tmp_path / "wrennie-0.2.0.tar.gz.sig").write_text("sig")
+    with pytest.raises(UpdateError, match="You chose to restore a backup"):
+        update.apply(good, None, layout=installed, system=machine.system())
+    assert not any(c[0] == "systemctl" for c in machine.commands)  # (it runs on, as it was)
+    assert not (installed.releases / "0.2.0").exists() and waiting.read_text() == "full"
+    # By the command, the status says why, and doesn't count against that version.
+    assert update.main(["--bundle", str(good), "--root", str(installed.root), "--data", str(installed.data), "--unsigned"]) == 1  # fmt: skip
+    status = json.loads(installed.status_file.read_text())
+    assert status["state"] == "failed" and "Finish or cancel the restore" in status["error"]
+
+
 @needs_symlinks
 def test_an_undone_update_says_when_the_database_could_not_be_put_back(tmp_path, installed):
     update.point_current(installed, installed.releases / "0.1.0")
@@ -473,6 +504,70 @@ def test_asking_for_an_update_from_the_app(tmp_path, monkeypatch):
     asked = admin.post("/api/v2/update", json={"version": "latest"})
     assert asked.status_code == 202 and asked.json()["requested"] is True
     assert json.loads((data.root / "update-request").read_text()) == {"version": "latest"}
+
+
+def test_a_restore_and_an_update_wait_for_each_other(tmp_path, monkeypatch):
+    from tests.conftest import signed_in
+    from wrennie import fullbackup
+    from wrennie.api import create_app
+    from wrennie.settings import DataDir, Settings
+    from wrennie.store import connect, migrate
+
+    monkeypatch.setenv("WRENNIE_INSTALL_ROOT", "/opt/wrennie")
+    data = DataDir(tmp_path / "station")
+    data.save(Settings())
+    con = connect(data.db_path)
+    migrate(con)
+    con.close()
+    whole = b"".join(fullbackup.Outgoing(data).pieces())
+    ordinary = backup.make(data, "manual").name
+    app = create_app(data, run_jobs=False)
+    admin = signed_in(app, data)
+    request, status = data.root / "update-request", data.root / "update-status.json"
+
+    # A restore waits for a restart: no update is asked for, by hand or at night.
+    assert admin.get("/api/v2/update").json()["restore_waits"] is False
+    assert admin.post(f"/api/v2/backups/{ordinary}/restore").status_code == 200
+    assert admin.get("/api/v2/update").json()["restore_waits"] is True
+    refused = admin.post("/api/v2/update", json={})
+    assert refused.status_code == 409 and "Finish or cancel the restore" in refused.json()["detail"]
+    monkeypatch.setattr(releases, "check", lambda _con, **_how: {"available": True, "version": "99.1.0"})
+    assert "once the restore that is waiting is done or canceled" in releases.run(data)
+    assert not request.exists()
+    # Called off, both are as they were.
+    assert admin.delete("/api/v2/backups/restore").status_code == 200
+    assert releases.run(data) == "asked for the update to Wrennie 99.1.0" and request.exists()
+
+    # An update has been asked for, or is being installed: a backup can be sent and looked at, and
+    # is restored when that is over.
+    offered = admin.post("/api/v2/backups/upload", content=whole).json()["staged"]
+    chosen = {"offer_id": offered["offer_id"]}
+    accept = "/api/v2/backups/restore/accept"
+
+    def waits() -> None:
+        assert releases.underway(data)
+        for answer in (admin.post(accept, json=chosen), admin.post(f"/api/v2/backups/{ordinary}/restore")):
+            assert answer.status_code == 422 and "Wrennie is being updated" in answer.json()["detail"]
+        assert backup.pending(data) is None and backup.offered(data) == offered
+
+    waits()
+    request.unlink()
+    now = time.time() * 1000
+    for state in ("downloading", "installing"):
+        status.write_text(json.dumps({"state": state, "version": "99.1.0", "at_utc_ms": now - 60_000}))
+        waits()
+    # Not for good: one that a power cut stopped is over after half an hour, and any other state is no update.
+    for over in (
+        {"state": "installing", "at_utc_ms": now - 31 * 60_000},
+        {"state": "done", "at_utc_ms": now},
+        {"state": "rolled back", "at_utc_ms": now},
+        {"state": "installing"},
+        ["odd"],
+    ):
+        status.write_text(json.dumps(over))
+        assert not releases.underway(data), over
+    assert admin.post(accept, json=chosen).status_code == 200 and backup.pending(data) == backup.FULL
+    app.state.wrennie.pool.close()
 
 
 def test_the_newest_release_is_wrennies_own(tmp_path, monkeypatch):

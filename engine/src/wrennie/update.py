@@ -54,6 +54,10 @@ UP = ("ok", "paused", "waiting", "idle")  # what /health says of a station that 
 AT_WORK = ("ok", "paused")  # and of one that listens, or holds off because it was told to
 SOUND_MS = 60_000  # a microphone that works gave sound this recently (it does so all the time)
 KEEP_RELEASES = 2
+RESTORE_WAITS = (
+    "You chose to restore a backup, and it's waiting for Wrennie to restart. Finish or cancel the restore "
+    "in Settings → Backups, then update."
+)
 REMOVER = "uninstall.sh"  # the remover a release carries, kept beside the releases (deploy/uninstall.sh)
 
 
@@ -307,6 +311,13 @@ def wait_healthy(
         system.sleep(3)
 
 
+def restore_waits(data: Path) -> bool:
+    """Whether a restore is to be done when Wrennie next starts, or is being done. An update waits for
+    it: were the update undone, the database would go back to what it was before both, and the
+    recordings the restore brought would stay."""
+    return os.path.lexists(data / asroot.RESTORE_PENDING)
+
+
 def _now_ms() -> int:
     return round(time.time() * 1000)
 
@@ -326,6 +337,8 @@ def apply(bundle: Path, signature: Path | None, *, layout: Layout | None = None,
             bundle, signature or bundle.with_name(bundle.name + ".sig"), layout.allowed_signers, system
         )
     previous = layout.current.resolve() if layout.current.exists() else None
+    if previous is not None and restore_waits(layout.data):
+        raise UpdateError(RESTORE_WAITS)
     before = version_of(previous) if previous is not None else ""
     with tempfile.TemporaryDirectory(dir=layout.root) as work:
         manifest = unpack(bundle, Path(work))
@@ -353,6 +366,9 @@ def apply(bundle: Path, signature: Path | None, *, layout: Layout | None = None,
                 f"The backup before the update failed, so nothing changed: {done.stderr.strip()[-200:]}"
             )
         backup = done.stdout.strip().split("Backed up to ", 1)[-1].split(" (", 1)[0]
+        if restore_waits(layout.data):  # (chosen since the update began: the app says to wait by now)
+            shutil.rmtree(target, ignore_errors=True)
+            raise UpdateError(RESTORE_WAITS)
     point_current(layout, target)
     refresh_units(target, system)
     system.run(["systemctl", "restart", layout.service], capture_output=True)

@@ -433,13 +433,19 @@ Reviewed false positives are excluded through one shared query layer, so every p
   made by a newer Wrennie than the station runs, and backs up what it replaces. `wrennie backup
   restore <file>` does it while Wrennie is stopped; from the app, a restore is staged and done at
   the next start, before anything opens the database.
+- **An ordinary backup holds no recordings**, so restoring one turns the lists of them back and leaves
+  the files. They then follow the lists (`recordings.follow_lists`, last thing in `backup.restore`): one
+  deleted since the backup goes back from `trash/` and plays again, and one that is in Recently deleted
+  again goes there. What is in `trash/` and in no list any more (made and deleted after the backup) is in no
+  full backup, can be found again by undoing the restore, and is removed for good thirty days
+  after it, or at once by "Remove all for good" (`recordings.purge_leftovers`).
 - **The full backup** (`wrennie/fullbackup.py`) holds the recordings too: `GET /backups/full.tar`
   writes one ordinary `.tar` straight to whoever is downloading it, piece by piece, so nothing as
   large as a station's recordings is kept twice on its disk (only the database, the settings and
   the passwords are copied first, so that what is sent is one moment, whatever is saved meanwhile). In it, in order: a manifest with the hashes of the database
-  and settings, those files, every recording the database knows, of birds and of other sounds (not
+  and settings, those files, every recording the database knows, of birds and of other sounds and in Recently deleted (not
   whatever lies in the folder, nor what only plays from a BirdNET-Pi's own folder: the Backups page
-  says how many those are, and where to keep copies of them first), what waits in Recently deleted, the pictures, and last a list of each of those files
+  says how many those are, and where to keep copies of them first), the pictures, and last a list of each of those files
   with its size and SHA-256, worked out as it went past. A recording that is gone, or that can't be
   read to its end, doesn't stop the backup: that list names it as `missing`. A list of recordings
   that can't be read does: a backup without it would pass for a small station's. The recordings are
@@ -482,6 +488,11 @@ Reviewed false positives are excluded through one shared query layer, so every p
   the next start finishes it. (It used to forget the restore before doing it: one that failed
   stopped Wrennie from starting, and at the start after that, deleted the upload.) The tests break
   it at every rename there is, once by an error and once by a power cut.
+- **A restore and an update wait for each other.** An update that is undone puts back the database it
+  began with, but not the recordings a full restore would have replaced in between. So the updater
+  refuses while `restore-pending` is there (asked again just before it changes over), the app and
+  the nightly job don't ask for one, and no restore can be chosen while one is being installed
+  (`releases.underway`; for half an hour at most, so a power cut in the middle doesn't block it for good).
 
 ## API and live updates
 

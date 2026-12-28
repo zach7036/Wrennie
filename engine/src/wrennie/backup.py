@@ -44,14 +44,14 @@ import zlib
 from collections.abc import Callable
 from pathlib import Path
 
-from . import __version__
+from . import __version__, asroot
 from .settings import DataDir
 
 KEEP = {"daily": 3, "weekly": 2, "update": 2, "migration": 2, "manual": 5, "restore": 2, "upload": 2}
 NAME = re.compile(r"^wrennie-(daily|weekly|update|migration|manual|restore|upload)-(\d{8}-\d{6})\.tar\.gz$")
 # Copies migrate() makes before changing the schema (plain database files, quickest to put back).
 MIGRATION_COPY = re.compile(r"^wrennie-v\d+-\d+\.db$")
-PENDING = "restore-pending"
+PENDING = asroot.RESTORE_PENDING  # (the updater looks for it too)
 UNDERWAY = "underway"  # PENDING's second line, once the station's own files are being moved
 OFFERED = "restore-offered"  # a backup that was sent and checked, and that nobody has decided on yet
 PROBLEM = "restore-problem"  # the restore that couldn't be done at the last start, and why
@@ -334,6 +334,13 @@ def restore(
             tar.extract(name, work, filter="data")
         names = list(manifest["files"])
         put_back(data, Path(work), names, passwords="secrets.json" in names, moving=moving)
+    # (The backup turned back which recordings there are and which are deleted: their files follow.)
+    try:
+        from .recordings import follow_lists
+
+        log.info("the recordings follow the restored backup: %s", follow_lists(data))
+    except Exception:  # (the restore is done, whatever becomes of the files)
+        log.exception("the recordings couldn't be put where the restored backup has them")
     return before
 
 
@@ -477,10 +484,24 @@ def room_to_restore(data: DataDir, incoming: int = 0) -> None:
         )
 
 
+def _not_updating(data: DataDir) -> None:
+    """Raise BackupError while Wrennie is being updated: the update restarts it, and an update that
+    doesn't work goes back to the database it began with. A restore done in between would be half
+    undone."""
+    from .releases import underway
+
+    if underway(data):
+        raise BackupError(
+            "Wrennie is being updated, so nothing was changed. You can restore this backup when the update "
+            "is finished, in a few minutes."
+        )
+
+
 def stage(data: DataDir, name: str) -> dict:
     """From the app: check a backup and mark it to be restored when Wrennie next starts."""
     if not NAME.match(name):
         raise BackupError("That isn't one of the station's backups.")
+    _not_updating(data)
     from . import fullbackup
 
     manifest = check(data.backups / name, data)
@@ -530,6 +551,7 @@ def accept(data: DataDir, offer_id: str | None) -> str:
             raise BackupError("The backup you uploaded is no longer on the station. Upload it again.")
         _still(held, offer_id)
         if held["name"] == FULL:
+            _not_updating(data)
             room_to_restore(data)  # (what it holds is on the disk already)
             mark(data, FULL)
         else:
@@ -582,6 +604,7 @@ def again(data: DataDir) -> str:
         if held["name"] == FULL:
             if fullbackup.staged(data) is None:
                 raise BackupError("The backup you uploaded is no longer on the station. Upload it again.")
+            _not_updating(data)
             room_to_restore(data)  # (what it holds is on the disk already)
             mark(data, FULL)
         else:

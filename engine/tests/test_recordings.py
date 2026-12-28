@@ -532,6 +532,131 @@ def test_another_stations_backup_never_plays_this_ones_recordings(tmp_path):
     assert _plays(new, f"/api/v2/sounds/{dog}/clip") == 410
 
 
+def _delete(data, event: int, *, whole: bool, when: int = NOW + 20_000) -> None:
+    con = connect(data.db_path)
+    try:
+        gone = (recordings.delete if whole else recordings.delete_recordings)(
+            data, con, [event], user_id=None, now_ms=when
+        )
+        assert gone["deleted"] == 1
+    finally:
+        con.close()
+
+
+def _kept(data) -> list[str]:
+    """What there is of birds' recordings in the station's folders."""
+    return sorted(
+        f"{top.name}:{p.name.partition('-')[0]}"
+        for top in (data.clips, data.trash)
+        for p in top.rglob("*.flac")
+        if "sounds" not in p.parts
+    )
+
+
+@pytest.mark.parametrize("whole", [True, False])
+def test_a_recording_deleted_since_the_backup_plays_again_after_restoring_it(tmp_path, whole):
+    """The backup has its detection and that it has a recording; the file waited in the trash, where
+    nothing looked for it any more."""
+    data = _bare(tmp_path)
+    jay, _ = _hear(data, "Cyanocitta cristata", "Blue Jay", "05:10", 3000)
+    earlier = backup.make(data, "manual", now_ms=NOW)
+    _delete(data, jay, whole=whole)
+    assert _kept(data) == [f"trash:{jay}"]
+    before = backup.restore(data, earlier, now_ms=NOW + 30_000)
+    assert _kept(data) == [f"clips:{jay}"]
+    assert _plays(data, f"/api/v2/clips/{jay}") == pytest.approx(3000, rel=0.01)
+    # Undone, it is in Recently deleted again, and can still be put back from there.
+    backup.restore(data, before, now_ms=NOW + 40_000)
+    assert _kept(data) == [f"trash:{jay}"]
+    con = connect(data.db_path)
+    try:
+        if whole:
+            assert recordings.restore(data, con, [jay])["restored"] == 1
+        else:
+            assert recordings.restore_recordings(data, con, deleted_utc_ms=NOW + 20_000)["restored"] == 1
+    finally:
+        con.close()
+    assert _plays(data, f"/api/v2/clips/{jay}") == pytest.approx(3000, rel=0.01)
+
+
+@pytest.mark.parametrize("whole", [True, False])
+def test_a_recording_that_is_deleted_again_after_a_restore_waits_with_the_deleted_ones(tmp_path, whole):
+    data = _bare(tmp_path)
+    jay, _ = _hear(data, "Cyanocitta cristata", "Blue Jay", "05:10", 3000)
+    _delete(data, jay, whole=whole)
+    earlier = backup.make(data, "manual", now_ms=NOW)
+    con = connect(data.db_path)
+    if whole:
+        recordings.restore(data, con, [jay])
+    else:
+        recordings.restore_recordings(data, con, deleted_utc_ms=NOW + 20_000)
+    con.close()
+    assert _kept(data) == [f"clips:{jay}"]
+    backup.restore(data, earlier, now_ms=NOW + 30_000)
+    assert _kept(data) == [f"trash:{jay}"]
+    # So it goes for good with the rest of them.
+    recordings.empty_trash(data, now_ms=NOW + 31 * 86_400_000)
+    assert _kept(data) == []
+
+
+@pytest.mark.parametrize("whole", [True, False])
+def test_a_deleted_recording_that_a_restore_forgets_is_in_no_backup_and_still_goes(tmp_path, whole):
+    """Heard and deleted after the backup: no list has it once that is restored. It stayed on the station
+    for good, and every full backup carried it, though Recently deleted was empty."""
+    import tarfile
+
+    from wrennie import fullbackup
+
+    def carried(station) -> list[str]:
+        file = io.BytesIO(b"".join(fullbackup.Outgoing(station, now_ms=NOW).pieces()))
+        with tarfile.open(fileobj=file) as tar:
+            return [n for n in tar.getnames() if n.endswith(".flac") and "sounds" not in n]
+
+    data = _bare(tmp_path)
+    wren, _ = _hear(data, "Troglodytes aedon", "House Wren", "05:00", 5000)
+    older = backup.make(data, "manual", now_ms=NOW)
+    jay, _ = _hear(data, "Cyanocitta cristata", "Blue Jay", "05:10", 3000)
+    old = next(p for p in data.clips.rglob(f"{jay}-*.flac") if "sounds" not in p.parts)
+    os.utime(old, (NOW / 1000 - 90 * 86_400,) * 2)  # (made long ago: it is when it was deleted that counts)
+    _delete(data, jay, whole=whole)
+    assert sorted(n.split("/")[0] for n in carried(data)) == ["clips", "trash"]  # (as it can be put back)
+    before = backup.restore(data, older, now_ms=NOW + 30_000)
+    assert _kept(data) == [f"clips:{wren}", f"trash:{jay}"]
+    assert [n.split("/")[0] for n in carried(data)] == ["clips"]
+
+    # It stays thirty days, so undoing the restore still finds it...
+    import time
+
+    now = round(time.time() * 1000)
+    assert "leftover" not in recordings.empty_trash(data, now_ms=now + 29 * 86_400_000)
+    backup.restore(data, before, now_ms=NOW + 40_000)
+    assert sorted(n.split("/")[0] for n in carried(data)) == ["clips", "trash"]
+    backup.restore(data, older, now_ms=NOW + 50_000)
+    # ...and then goes, or at once when Recently deleted is emptied by hand.
+    if whole:
+        said = recordings.empty_trash(data, now_ms=now + 31 * 86_400_000)
+        assert "1 leftover deleted recordings removed for good" in said
+    else:
+        app = create_app(data, clock=lambda: NOW, run_jobs=False)
+        emptied = signed_in(app, data).post("/api/v2/deleted/purge", json={"everything": True}).json()
+        app.state.wrennie.pool.close()
+        assert emptied["removed"] == 0 and emptied["freed_bytes"] > 1000
+    assert _kept(data) == [f"clips:{wren}"]
+
+
+def test_removing_leftovers_never_takes_what_a_list_has(yard):
+    y = yard
+    recordings.delete(y.data, y.con, [y.cardinals[0]], user_id=None, now_ms=NOW)
+    recordings.delete_recordings(y.data, y.con, [y.cardinals[1]], user_id=None, now_ms=NOW)
+    there = sorted(p for p in y.data.trash.rglob("*") if p.is_file())
+    assert len(there) == 2
+    stray = y.data.trash / "2026/01/01/77-abc.flac"
+    stray.parent.mkdir(parents=True)
+    stray.write_bytes(b"x" * 10)
+    assert recordings.purge_leftovers(y.data, y.con) == {"removed": 1, "freed_bytes": 10}
+    assert sorted(p for p in y.data.trash.rglob("*") if p.is_file()) == there
+
+
 def test_after_thirty_days_deleted_things_go_for_good(yard):
     y = yard
     event = y.cardinals[0]

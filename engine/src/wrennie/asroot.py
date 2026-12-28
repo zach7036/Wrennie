@@ -15,6 +15,7 @@ import stat
 from pathlib import Path
 
 MAX_REQUEST = 4096  # bytes: a request is a line or two
+RESTORE_PENDING = "restore-pending"  # there while a restore waits for Wrennie to start again (backup.py)
 
 
 def read_request(path: Path) -> dict | None:

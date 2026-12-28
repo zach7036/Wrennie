@@ -9,7 +9,8 @@ station.
 With "Install updates automatically" on, a newer release is installed that night by the same
 steps as an update asked for by hand (``wrennie/update.py``): signature checked, a backup first,
 and back to the old version if the new one doesn't start well, or gets no sound from a microphone
-that worked. A version that already failed here isn't tried again on its own.
+that worked. A version that already failed here isn't tried again on its own. While a backup waits to
+be restored no update is installed, and while one is being installed no restore can be chosen.
 """
 
 from __future__ import annotations
@@ -24,10 +25,11 @@ from collections.abc import Callable
 
 from . import USER_AGENT, __version__
 from .settings import DataDir
-from .update import RELEASES, newest_release, parts
+from .update import RELEASES, newest_release, parts, restore_waits
 
 KEY = "update.latest"
 URL = RELEASES
+LONGEST_S = 30 * 60  # as long as an update may take (TimeoutStartSec in wrennie-update.service)
 Opener = Callable[..., object]
 
 
@@ -129,6 +131,25 @@ def failed_here(data: DataDir, version: str) -> bool:
     )
 
 
+def underway(data: DataDir) -> bool:
+    """Whether an update has been asked for or is being installed. (Not one that a power cut stopped:
+    after half an hour, the longest the updater may take, it is over whatever its status says.)"""
+    now = time.time()
+    try:
+        if abs(now - (data.root / "update-request").stat().st_mtime) < LONGEST_S:
+            return True
+    except OSError:
+        pass
+    try:
+        status = json.loads((data.root / "update-status.json").read_text(encoding="utf-8"))
+        return (
+            status.get("state") in ("downloading", "installing")
+            and abs(now - status["at_utc_ms"] / 1000) < LONGEST_S
+        )
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
 def run(data: DataDir, *, now_ms: int | None = None, opener: Opener | None = None) -> str:
     """The nightly job: look for a newer version when the station is asked to, and install it
     when it is asked to do that too."""
@@ -155,6 +176,8 @@ def run(data: DataDir, *, now_ms: int | None = None, opener: Opener | None = Non
         return f"Wrennie {version} is out (this station wasn't set up with the installer, so it can't update itself)"
     if failed_here(data, version):
         return f"Wrennie {version} is out, but it didn't work here before, so it won't be installed automatically"
+    if restore_waits(data.root):
+        return f"Wrennie {version} is out, and will be installed once the restore that is waiting is done or canceled"
     request = data.root / "update-request"
     if not request.exists():
         request.write_text(json.dumps({"version": version}), encoding="utf-8")

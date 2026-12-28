@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from ... import __version__, releases
 from ...auth import AuthStore, client_address
+from ...update import RESTORE_WAITS, restore_waits
 from ..context import App, AppContext, Db, Me
 
 router = APIRouter(prefix="/api/v2")
@@ -47,6 +48,8 @@ def _state(ctx: AppContext, con) -> dict:
         "automatic": ctx.settings.updates.automatic,
         # Whether that version was tried here and didn't work: it isn't installed again on its own.
         "failed_here": releases.failed_here(ctx.data, latest.get("version") or ""),
+        # A backup is waiting to be restored at the next start: no update until that is done or canceled.
+        "restore_waits": restore_waits(ctx.data.root),
     }
 
 
@@ -68,6 +71,8 @@ def request_update(body: UpdateIn, request: Request, ctx: App, con: Db, identity
         raise HTTPException(
             409, "This station wasn't set up with Wrennie's installer, so it can't update itself."
         )
+    if restore_waits(ctx.data.root):
+        raise HTTPException(409, RESTORE_WAITS)
     (ctx.data.root / "update-request").write_text(json.dumps({"version": body.version}), encoding="utf-8")
     AuthStore(con).audit(
         "update_requested",

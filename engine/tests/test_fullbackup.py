@@ -40,6 +40,14 @@ def station(tmp_path) -> DataDir:
     (data.root / "media" / "station-picture.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 40)
     (data.trash / "2026").mkdir(parents=True)
     (data.trash / "2026" / "gone.opus").write_bytes(b"a deleted recording, kept thirty days")
+    con = connect(data.db_path)
+    con.execute(
+        "INSERT INTO deleted_recordings (event_id, species_id, deleted_utc_ms, path, codec, sample_rate, "
+        "duration_ms, bytes, start_offset_ms, created_utc_ms) "
+        "SELECT id, species_id, ?, '2026/gone.opus', 'opus', 48000, 6000, 37, 0, ? FROM events LIMIT 1",
+        (NOW, NOW),
+    )
+    con.close()
     (data.cache / "copy.mp3").parent.mkdir(parents=True, exist_ok=True)
     (data.cache / "copy.mp3").write_bytes(b"made for playing: never backed up")
     return data
@@ -97,6 +105,9 @@ def test_a_full_backup_is_an_ordinary_tar_with_everything_in_it(station):
     # A file lying in the folder that the database knows nothing of is not the station's recording.
     (station.clips / "stray.opus").write_bytes(b"left behind by something else")
     assert "clips/stray.opus" not in everything(station)
+    # Nor is one in the trash that Recently deleted knows nothing of.
+    (station.trash / "stray.opus").write_bytes(b"removed for good, as far as anyone can see")
+    assert "trash/stray.opus" not in everything(station) and "trash/2026/gone.opus" in everything(station)
     # Passwords go only when the station's backups are set to carry them.
     with tarfile.open(fileobj=io.BytesIO(whole(station, secrets=True))) as tar:
         assert "secrets.json" in tar.getnames()

@@ -502,10 +502,11 @@ def purge_deleted(body: PurgeIn, request: Request, ctx: App, con: Db, identity: 
     if body.everything:
         out = recordings.purge(ctx.data, con, before_ms=ctx.clock() + 1)
         alone = recordings.purge_recordings(ctx.data, con, before_ms=ctx.clock() + 1)
+        leftovers = recordings.purge_leftovers(ctx.data, con)
         out = {
             "removed": out["removed"],
             "recordings": alone["removed"],
-            "freed_bytes": out["freed_bytes"] + alone["freed_bytes"],
+            "freed_bytes": out["freed_bytes"] + alone["freed_bytes"] + leftovers["freed_bytes"],
         }
     elif body.ids:
         out = recordings.purge(ctx.data, con, event_ids=body.ids)

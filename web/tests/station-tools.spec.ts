@@ -243,6 +243,20 @@ test('An update that was undone: why, and whether it is tried again', async ({ p
 	await expect(notice).toContainText('will install the new one tonight');
 	await expect(said).toContainText('That one didn’t get any sound either, so the update isn’t the cause.');
 	await expect(said).toContainText('The station will install it tonight.');
+
+	// A backup waits to be restored: that is finished or canceled first, and pressing anyway says so.
+	state = { ...state, status: null, restore_waits: true };
+	const why = 'You chose to restore a backup, and it’s waiting for Wrennie to restart. Finish or cancel the restore in Settings → Backups, then update.';
+	await page.route('**/api/v2/update', (route) => (route.request().method() === 'POST' ? route.fulfill({ status: 409, json: { detail: why } }) : route.fallback()));
+	await page.reload();
+	await expect(notice).toContainText('This station runs');
+	await expect(notice).not.toContainText('tonight');
+	const line = page.locator('.say-line').filter({ hasText: 'Wrennie 99.1.0 is out.' });
+	await expect(line).toContainText('You chose to restore a backup, so finish or cancel the restore in Settings → Backups first.');
+	await expect(line).not.toContainText('tonight');
+	await page.getByRole('button', { name: 'Update to 99.1.0' }).click();
+	await expect(page.getByText(why)).toBeVisible();
+	await fitsAndReads(page, 'on Station with an update that waits for a restore');
 });
 
 test('Station: its parts stand on one line, Settings beside what restarts it, and Appearance a press away', async ({ page, isMobile }) => {
