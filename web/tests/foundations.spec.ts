@@ -363,6 +363,60 @@ test('a bird new to the station is announced once on a device: a card in a corne
 	await expect(page.getByRole('group', { name: 'What’s new' })).toContainText(`${bird.common_name} is new here`);
 });
 
+test('the bell’s dot goes when its list is opened, and comes back only for something new', async ({ page }) => {
+	const now = await (await page.request.get('/api/v2/now')).json();
+	const station = await (await page.request.get('/api/v2/station')).json();
+	const dayOf = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: station.timezone }).format(ms);
+	// The day's own finding carries the time it is asked for: a later one each time, on the same day.
+	let asked = 0;
+	let returned: object[] = [];
+	const from = Date.now();
+	const step = dayOf(from + 60_000) === dayOf(from) ? 1000 : -1000;
+	await page.route('**/api/v2/now', (route) => {
+		asked += 1;
+		const busy = { kind: 'busy', sci_name: null, common_name: null, title: 'A busy day so far', body: `${860 + asked} detections.`, utc_ms: from + asked * step, event_id: null };
+		return route.fulfill({ json: { ...now, news: [], stories: [busy, ...returned] } });
+	});
+	await page.goto('/journal');
+	await settled(page);
+	const bell = page.getByRole('button', { name: /^What’s new/ });
+	const dot = bell.locator('.pip');
+	const list = page.getByRole('group', { name: 'What’s new' });
+	await expect(dot).toBeVisible();
+	await expect(bell).toHaveAccessibleName('What’s new: 1 since you last looked');
+
+	// Opened: the list is asked for again, and the finding in it is still the one that was just read.
+	const first = asked;
+	await bell.click();
+	await expect(list).toContainText(`${860 + first + 1} detections.`);
+	await expect(dot).toHaveCount(0);
+	await expect(bell).toHaveAccessibleName('What’s new');
+	await expect(list.locator('.unread'), 'it keeps its mark in the open list').toHaveCount(1);
+
+	// Nor does it come back when the list is closed, or on a page loaded afresh.
+	await bell.click();
+	await expect(list).toHaveCount(0);
+	await expect(dot).toHaveCount(0);
+	await page.reload();
+	await settled(page);
+	await expect(bell).toBeVisible();
+	await expect(dot).toHaveCount(0);
+
+	// Something new that arrives in the open list is read there; one that comes later has the dot back.
+	const back = (sci: string, name: string) => ({ kind: 'back_after', sci_name: sci, common_name: name, title: `${name} returns`, body: 'After 20 days away.', utc_ms: from - 60_000, event_id: null });
+	returned = [back('Turdus migratorius', 'American Robin')];
+	await bell.click();
+	await expect(list).toContainText('American Robin returns');
+	await expect(dot).toHaveCount(0);
+	await expect(list.locator('.unread')).toHaveCount(1);
+	await bell.click();
+	returned.push(back('Cyanocitta cristata', 'Blue Jay'));
+	await page.reload();
+	await settled(page);
+	await expect(dot).toBeVisible();
+	await expect(bell).toHaveAccessibleName('What’s new: 1 since you last looked');
+});
+
 test('on Today the headline is the new bird’s announcement: no card says it again, there or afterwards', async ({ page }) => {
 	const { bird } = await aNewBird(page);
 	await page.goto('/');

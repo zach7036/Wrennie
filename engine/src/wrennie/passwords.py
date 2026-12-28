@@ -34,6 +34,24 @@ from .settings import DataDir
 SAME_ACCOUNT = ("address", "host", "port", "username")
 
 
+def whole(held: object) -> dict:
+    """What can be used of what a passwords file holds: the parts of it that are as Wrennie writes them."""
+    parts = {n: part for n, part in held.items() if isinstance(part, dict)} if isinstance(held, dict) else {}
+    for name in ("sources", "targets"):  # (one for each microphone or camera, and for each place)
+        if name in parts:
+            parts[name] = {n: one for n, one in parts[name].items() if isinstance(one, dict)}
+    return parts
+
+
+def readable(file: Path) -> bool:
+    """Whether a passwords file is whole. (One that isn't breaks every page that needs a password.)"""
+    try:
+        held = json.loads(file.read_text(encoding="utf-8"))
+    except ValueError:
+        return False
+    return isinstance(held, dict) and whole(held) == held
+
+
 def _read(database: Path, sql: str) -> list[tuple]:
     """Rows of a database that is left alone; none when it can't answer (an old one, say)."""
     if not database.is_file():
@@ -67,13 +85,18 @@ def _people(database: Path) -> set[tuple]:
 
 
 def _addresses(settings: dict) -> dict:
-    """Where the station's settings point: each stream by its name, and the two single ones."""
+    """Where the station's settings point: each stream by its name, and the two single ones. (Settings
+    that can't be right point nowhere: a restore is what mends them.)"""
+    sources = settings.get("sources")
     streams = {
-        src.get("name"): split_credentials(str(src.get("url") or ""))[0]
-        for src in settings.get("sources") or []
-        if src.get("kind") == "stream" and src.get("url")
+        str(src.get("name")): split_credentials(str(src.get("url") or ""))[0]
+        for src in (sources if isinstance(sources, list) else [])
+        if isinstance(src, dict) and src.get("kind") == "stream" and src.get("url")
     }
-    front, assistant = settings.get("front_page") or {}, settings.get("home_assistant") or {}
+    front, assistant = (
+        part if isinstance(part := settings.get(name), dict) else {}
+        for name in ("front_page", "home_assistant")
+    )
     return {
         "sources": streams,
         "camera": split_credentials(str(front.get("camera_url") or ""))[0],
@@ -106,7 +129,7 @@ def fitting(data: DataDir, database: Path, settings: Path) -> tuple[dict | None,
     places, places_then = _places(data.db_path), _places(database)
     ours = bool(_people(data.db_path) & _people(database))
     keep: dict = {}
-    for name, held in have.items():
+    for name, held in whole(have).items():
         if name == "targets":
             stay = {i: v for i, v in held.items() if i in places and places[i] == places_then.get(i)}
         elif name == "sources":

@@ -1015,6 +1015,51 @@ def test_a_copy_being_made_when_its_recording_goes_doesnt_stay(yard, for_good, m
     assert list((y.data.cache / "clips").iterdir()) == []
 
 
+@pytest.mark.parametrize("what", ["recording", "detection"])
+def test_nor_does_one_of_a_birdnet_pi_recording_whose_file_stays_where_it_is(
+    yard, tmp_path, what, monkeypatch
+):
+    y = yard
+    event = y.cardinals[1]
+    theirs = tmp_path / "BirdSongs" / "By_Date" / "2026-09-20" / "cardinal.wav"
+    theirs.parent.mkdir(parents=True)
+    recordings.sf.write(str(theirs), tone(300), RATE)
+    held = theirs.read_bytes()
+    y.con.execute("DELETE FROM clips WHERE event_id = ?", (event,))
+    y.repo.add_clip(
+        event,
+        str(theirs.resolve()),
+        codec="wav",
+        sample_rate=RATE,
+        duration_ms=1,
+        size_bytes=1,
+        external=True,
+    )
+    y.con.commit()
+    client = client_for(y)
+    copy = {"format": "wav"}
+    assert client.get(f"/api/v2/clips/{event}", params=copy).status_code == 200  # (left alone, it plays)
+    (kept,) = (y.data.cache / "clips").iterdir()
+    kept.unlink()
+    write = recordings.sf.write
+
+    def slow(*args, **more):
+        with contextlib.closing(connect(y.data.db_path)) as con:
+            if what == "recording":
+                recordings.delete_recordings(y.data, con, [event], user_id=None, now_ms=NOW)
+                recordings.purge_recordings(y.data, con, before_ms=NOW + 1)
+            else:
+                evidence = y.data.load().detection.evidence
+                recordings.delete(y.data, con, [event], user_id=None, now_ms=NOW, **evidence)
+                recordings.purge(y.data, con, event_ids=[event])
+        return write(*args, **more)
+
+    monkeypatch.setattr(recordings.sf, "write", slow)
+    answer = client.get(f"/api/v2/clips/{event}", params=copy)
+    assert answer.status_code == 415 and "no longer on the station" in answer.text
+    assert list((y.data.cache / "clips").iterdir()) == [] and theirs.read_bytes() == held
+
+
 def test_several_recordings_in_one_download(yard):
     y = yard
     client = client_for(y, "viewer")

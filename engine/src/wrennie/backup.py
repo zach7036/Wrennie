@@ -198,9 +198,27 @@ def _held(path: Path) -> dict | None:
     return held if isinstance(held, dict) else None
 
 
+def _there(path: Path) -> bool:
+    """Whether a file is there. Raises BackupError when the disk won't say: it may well be."""
+    try:
+        path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError as exc:
+        raise _storage_error(exc) from exc
+    return True
+
+
+def _storage_error(exc: Exception) -> BackupError:
+    return BackupError(
+        f"The backup couldn’t be made because the station’s storage reported an error ({exc}). "
+        "The memory card or drive may be failing."
+    )
+
+
 def _damaged(data: DataDir) -> list[Path]:
     """Which of the station's settings and passwords are there, and can't be read."""
-    return [p for p in (data.settings_path, data.root / SECRETS_FILE) if p.exists() and _held(p) is None]
+    return [p for p in (data.settings_path, data.root / SECRETS_FILE) if _there(p) and _held(p) is None]
 
 
 def make(
@@ -210,11 +228,14 @@ def make(
     secrets: bool = False,
     now_ms: int | None = None,
     using: str | None = None,
+    without: list[Path] | None = None,
 ) -> Path:
     """Back the station up now. Raises BackupError when there isn't room (``Damaged`` when what is
     to be backed up is itself damaged). ``using`` is a backup that is being restored, which the
-    tidying afterwards leaves alone. The one made before a restore leaves out settings and passwords
-    that are damaged (``keep_what_was`` keeps those as they are)."""
+    tidying afterwards leaves alone. The one made before a restore leaves out the settings and
+    passwords in ``without``: ``keep_what_was`` found them damaged, and keeps them as they are. (They
+    aren't looked at again here: a disk that fails now and then may say something else the second
+    time, and a file that each of the two leaves to the other is kept by neither.)"""
     from .store import connect, schema_version
 
     if reason not in KEEP:
@@ -247,29 +268,29 @@ def make(
                 log.error("the database is damaged: %s", exc)
                 raise Damaged from exc
             if code & 0xFF == sqlite3.SQLITE_IOERR:
-                raise BackupError(
-                    f"The backup couldn’t be made because the station’s storage reported an error ({exc}). "
-                    "The memory card or drive may be failing."
-                ) from exc
+                raise _storage_error(exc) from exc
             raise
         files = {"wrennie.db": copy}
-        left_out = _damaged(data)
+        left_out = _damaged(data) if without is None else without
         if data.settings_path in left_out and reason != "restore":
             raise BackupError(
                 "Wrennie’s settings file is damaged, so it can’t be backed up or updated. Restore the newest "
                 "backup from before this happened (Settings → Backups)."
             )
-        if data.settings_path.exists() and data.settings_path not in left_out:
-            files["wrennie.json"] = copied(data.settings_path, work_dir)
         secrets_file = data.root / SECRETS_FILE
-        if secrets and secrets_file.exists() and (reason != "restore" or secrets_file not in left_out):
-            files["secrets.json"] = copied(secrets_file, work_dir)
+        try:
+            if _there(data.settings_path) and data.settings_path not in left_out:
+                files["wrennie.json"] = copied(data.settings_path, work_dir)
+            if secrets and _there(secrets_file) and (reason != "restore" or secrets_file not in left_out):
+                files["secrets.json"] = copied(secrets_file, work_dir)
+        except OSError as exc:
+            raise _storage_error(exc) from exc
         manifest = {
             "wrennie": __version__,
             "schema": schema,
             "reason": reason,
             "created": stamp,
-            "station": json.loads(files["wrennie.json"].read_text(encoding="utf-8")).get("station_name")
+            "station": (_held(files["wrennie.json"]) or {}).get("station_name")
             if "wrennie.json" in files
             else None,
             "secrets": "secrets.json" in files,
@@ -297,6 +318,9 @@ def check(path: Path, data: DataDir) -> dict:
     """The backup's manifest, after checking every file against it and the database's integrity. (The
     database is unpacked for that beside the station's backups, on its disk: the system's own folder
     for such things is kept in memory on newer systems, and a large database would fill it.)"""
+    from .passwords import readable
+    from .store.db import latest_schema
+
     if not path.is_file():
         raise BackupError("That backup isn't there.")
     data.backups.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -329,6 +353,10 @@ def check(path: Path, data: DataDir) -> dict:
                     f"Not enough space to check that backup: it needs about {need / 1e6:,.0f} MB "
                     f"and {free / 1e6:,.0f} MB is free."
                 )
+            if "secrets.json" in manifest["files"]:
+                tar.extract("secrets.json", work, filter="data")
+                if not readable(Path(work) / "secrets.json"):
+                    without_passwords(manifest)
             tar.extract("wrennie.db", work, filter="data")
             con = sqlite3.connect(Path(work) / "wrennie.db")
             try:
@@ -339,8 +367,6 @@ def check(path: Path, data: DataDir) -> dict:
                 raise BackupError(f"The backup's database is damaged ({result}).")
     except (tarfile.TarError, OSError, ValueError, KeyError) as exc:
         raise BackupError(f"That backup can't be read: {exc}") from exc
-    from .store.db import latest_schema
-
     schema = manifest.get("schema")
     if isinstance(schema, int) and schema > latest_schema():
         raise BackupError(
@@ -348,6 +374,14 @@ def check(path: Path, data: DataDir) -> dict:
             "Update the station first, then restore it."
         )
     return manifest
+
+
+def without_passwords(manifest: dict) -> None:
+    """The passwords in a backup are damaged (they were on the station it was made on): it is restored
+    as one that has none. Everything else in it is whole."""
+    log.warning("the passwords in the backup are damaged: they are left out")
+    del manifest["files"]["secrets.json"]
+    manifest["secrets"] = False
 
 
 def running(data: DataDir, now_ms: int | None = None) -> bool:
@@ -407,27 +441,34 @@ def _alive(pid: int) -> bool:
     return True
 
 
-def keep_what_was(data: DataDir, *, now_ms: int | None = None, using: str | None = None) -> Path:
+def keep_what_was(data: DataDir, *, now_ms: int | None = None, using: str | None = None) -> Path | None:
     """What a restore is about to replace: a backup of it, with whatever is damaged kept beside it as
-    the file it is. (No backup can be made of a damaged database: all of it is kept that way then.)
-    Raises BackupError when it can't be kept, for want of room or whatever else, and nothing is
-    replaced then."""
+    the file it is. (No backup can be made of a database that is damaged or gone: all there is of the
+    station is kept that way then.) Returns the backup, or the first of those files; None for an empty
+    station. Raises BackupError when something can't be kept, for want of room or whatever else, and
+    nothing is replaced then."""
+    wal = data.db_path.with_name(data.db_path.name + "-wal")
+    everything = [data.db_path, wal, data.settings_path, data.root / SECRETS_FILE]
+    if not _there(data.db_path):
+        return _keep_as_it_is(data, everything, now_ms)
     damaged = _damaged(data)
     try:
-        kept = make(data, "restore", secrets=True, now_ms=now_ms, using=using)
+        kept = make(data, "restore", secrets=True, now_ms=now_ms, using=using, without=damaged)
     except Damaged:
-        wal = data.db_path.with_name(data.db_path.name + "-wal")
-        return _keep_as_it_is(data, [data.db_path, wal, data.settings_path, data.root / SECRETS_FILE], now_ms)
+        return _keep_as_it_is(data, everything, now_ms)
     if damaged:
         _keep_as_it_is(data, damaged, now_ms)
     return kept
 
 
-def _keep_as_it_is(data: DataDir, files: list[Path], now_ms: int | None) -> Path:
-    """Keep these files among the backups, damaged as they may be, under names of their own that say
-    when. Returns the first. Each is a second name for the same file, which takes no room and no
-    reading of a disk that may be failing (``put_back`` then only takes the first name away), or a
-    copy where the disk can't do that."""
+def _keep_as_it_is(data: DataDir, files: list[Path], now_ms: int | None) -> Path | None:
+    """Keep those of these files that are there among the backups, damaged as they may be, under names
+    of their own that say when. Returns the first, if there is any. Each is a second name for the same
+    file, which takes no room and no reading of a disk that may be failing (``put_back`` then only
+    takes the first name away), or a copy where the disk can't do that."""
+    files = [file for file in files if _there(file)]
+    if not files:
+        return None
     data.backups.mkdir(mode=0o700, parents=True, exist_ok=True)
     _forget_earlier_try(data)
     moment = now_ms or time.time() * 1000
@@ -436,8 +477,6 @@ def _keep_as_it_is(data: DataDir, files: list[Path], now_ms: int | None) -> Path
     made: list[Path] = []
     try:
         for file in files:
-            if not file.exists():
-                continue
             rest = file.name.removeprefix("wrennie")  # (.db, .db-wal, .json, and -secrets.json)
             to = data.backups / (DAMAGED + _stamp(moment) + (rest if rest[0] == "." else f"-{rest}"))
             made.append(to)
@@ -480,9 +519,7 @@ def restore(
     station's own files are touched; ``resumed`` finishes one that was cut short after that, whose
     copy of what it replaces is made already."""
     manifest = check(path, data)
-    before = None
-    if data.db_path.exists() and not resumed:
-        before = keep_what_was(data, now_ms=now_ms, using=path.name)
+    before = None if resumed else keep_what_was(data, now_ms=now_ms, using=path.name)
     with tarfile.open(path, "r:gz") as tar, tempfile.TemporaryDirectory(dir=data.root) as work:
         for name in manifest["files"]:
             tar.extract(name, work, filter="data")
@@ -565,7 +602,7 @@ def put_back(
         ready = work / "wrennie.json.ready"  # (written before anything moves: a full disk shows here)
         if data.settings_path.exists():  # so an open Settings page sees the change, not a stale save
             current = _held(data.settings_path) or {}  # (damaged ones say nothing)
-            restored["revision"] = max(current.get("revision", 0), restored.get("revision", 0)) + 1
+            restored["revision"] = max(_revision(current), _revision(restored)) + 1
         ready.write_text(json.dumps(restored, indent=2) + "\n", encoding="utf-8")
         if data.settings_path.exists():
             shutil.copymode(data.settings_path, ready)
@@ -591,6 +628,12 @@ def put_back(
         swap.undo()
         raise
     swap.done(data)
+
+
+def _revision(settings: dict) -> int:
+    """How often these settings were saved (0 when what they say can't be right)."""
+    said = settings.get("revision")
+    return said if isinstance(said, int) and said > 0 else 0
 
 
 def _passwords_to_keep(data: DataDir, work: Path) -> Path | None:

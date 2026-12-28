@@ -17,7 +17,7 @@ from collections import namedtuple
 import pytest
 
 from tests.conftest import signed_in
-from wrennie import backup, checkup, cli
+from wrennie import backup, checkup, cli, fullbackup, passwords
 from wrennie.api import create_app
 from wrennie.config import SecretStore
 from wrennie.demo import seed_demo
@@ -222,6 +222,157 @@ def test_a_disk_without_second_names_gets_a_copy(station, monkeypatch):
     _refuse(monkeypatch, "every")
     backup.restore(station, path)
     assert damaged_files(station)[".db"].read_bytes() == damaged and events(station) > 0
+
+
+def _older(station: DataDir, kind: str, *, secrets: bool):
+    """A backup of the station with other settings and passwords than it has now, about to be restored."""
+    now = {n: (station.root / n).read_bytes() for n in ("wrennie.json", "secrets.json")}
+    settings = station.load()
+    settings.station_name = "Before"
+    station.save(settings)
+    SecretStore(station.root).save({"sources": {"Roof": {"password": "before"}}})
+    if kind == "full":
+        sent = b"".join(fullbackup.Outgoing(station, secrets=secrets).pieces())
+        fullbackup.read_all(station, io.BytesIO(sent))
+    else:
+        path = backup.make(station, "daily", secrets=secrets)
+    for name, held in now.items():
+        (station.root / name).write_bytes(held)
+    return now, (lambda: fullbackup.apply(station) if kind == "full" else backup.restore(station, path))
+
+
+def _kept(data: DataDir) -> list[bytes]:
+    """What every file held that is among the backups made of what a restore replaced."""
+    out = [p.read_bytes() for p in damaged_files(data).values()]
+    for path in data.backups.glob("wrennie-restore-*.tar.gz"):
+        with tarfile.open(path) as tar:
+            out += [tar.extractfile(name).read() for name in tar.getnames()]
+    return out
+
+
+@pytest.mark.parametrize("kind", ["ordinary", "full"])
+@pytest.mark.parametrize("which", ["wrennie.json", "secrets.json"])
+@pytest.mark.parametrize("how", ["read", "copy", "look"])
+@pytest.mark.parametrize("nth", [1, 2, 3])
+def test_one_error_of_the_disk_never_costs_what_a_restore_replaces(
+    station, kind, which, how, nth, monkeypatch
+):
+    """Whichever look at a file the disk fails, once: the file is kept, or the restore isn't done."""
+    now, restore = _older(station, kind, secrets=True)
+    file, seen = station.root / which, []
+    read, copy, look = type(file).read_text, backup.shutil.copy2, type(file).stat
+
+    def failing(path) -> None:
+        if str(path) == str(file):
+            seen.append(path)
+            if len(seen) == nth:
+                raise OSError(5, "Input/output error")
+
+    if how == "read":
+        monkeypatch.setattr(type(file), "read_text", lambda s, *a, **k: (failing(s), read(s, *a, **k))[1])
+    elif how == "copy":
+        monkeypatch.setattr(backup.shutil, "copy2", lambda s, d, **k: (failing(s), copy(s, d, **k))[1])
+    else:
+        monkeypatch.setattr(type(file), "stat", lambda s, **k: (failing(s), look(s, **k))[1])
+    try:
+        restore()
+    except (OSError, backup.BackupError):
+        monkeypatch.undo()
+        assert {n: (station.root / n).read_bytes() for n in now} == now
+        assert station.load().station_name == "Maple Lane"
+    else:
+        monkeypatch.undo()
+        assert station.load().station_name == "Before"
+        for name, held in now.items():
+            assert held in _kept(station), f"{name} is gone"
+
+
+@pytest.mark.parametrize("kind", ["ordinary", "full"])
+@pytest.mark.parametrize("secrets", [True, False])
+def test_a_station_without_its_database_keeps_the_rest_of_what_a_restore_replaces(station, kind, secrets):
+    now, restore = _older(station, kind, secrets=secrets)
+    had = events(station)
+    for file in station.root.glob("wrennie.db*"):
+        file.unlink()
+    first = restore()
+    kept = damaged_files(station)
+    assert {n: p.read_bytes() for n, p in kept.items()} == {
+        ".json": now["wrennie.json"],
+        "-secrets.json": now["secrets.json"],
+    }
+    assert first == kept[".json"]
+    assert events(station) == had and station.load().station_name == "Before"
+
+
+@pytest.mark.parametrize("kind", ["ordinary", "full"])
+def test_a_station_without_its_database_isnt_restored_when_the_rest_cant_be_kept(station, kind, monkeypatch):
+    now, restore = _older(station, kind, secrets=True)
+    for file in station.root.glob("wrennie.db*"):
+        file.unlink()
+    _refuse(monkeypatch, "secrets.json")
+    with pytest.raises(backup.BackupError, match="so nothing was changed"):
+        restore()
+    assert {n: (station.root / n).read_bytes() for n in now} == now
+    assert not station.db_path.exists() and damaged_files(station) == {}
+
+
+@pytest.mark.parametrize("kind", ["ordinary", "full"])
+@pytest.mark.parametrize(
+    "held", [b"", b'{"sources":', b"[]", b"\xff\xfe", b'{"targets": null}', b'{"sources": {"Roof": 1}}']
+)
+def test_damaged_passwords_in_a_backup_are_left_out_of_a_restore(station, kind, held):
+    """They were put in the station's place, and every page that needs a password broke."""
+    had = json.loads((station.root / "secrets.json").read_text(encoding="utf-8"))
+    settings = station.load()
+    settings.sources = [Source(name="Roof", kind="stream", url="rtsp://roof.example/live")]
+    settings.station_name = "Before"
+    station.save(settings)
+    (station.root / "secrets.json").write_bytes(held)
+    if kind == "full":
+        sent = b"".join(fullbackup.Outgoing(station, secrets=True).pieces())
+    else:
+        path = backup.make(station, "daily", secrets=True)
+    SecretStore(station.root).save(had)
+    settings.station_name = "After"
+    station.save(settings)
+    if kind == "full":
+        assert fullbackup.read_all(station, io.BytesIO(sent))["secrets"] is False
+        fullbackup.apply(station)
+    else:
+        manifest = backup.check(path, station)
+        assert manifest["secrets"] is False and "secrets.json" not in manifest["files"]
+        backup.restore(station, path)
+    # All the rest of the backup, and the station's own passwords where they still fit.
+    assert station.load().station_name == "Before" and SecretStore(station.root).load() == had
+
+
+@pytest.mark.parametrize("kind", ["ordinary", "full"])
+@pytest.mark.parametrize(
+    ("which", "held"),
+    [
+        ("wrennie.json", {"revision": None}),
+        ("wrennie.json", {"revision": "7", "sources": None, "front_page": "none", "home_assistant": []}),
+        ("wrennie.json", {"sources": [None, "Roof", {"kind": "stream"}]}),
+        ("secrets.json", {"targets": None, "sources": ["Roof"]}),
+        ("secrets.json", {"targets": {"1": None}, "camera": "hunter2"}),
+    ],
+)
+def test_a_wrong_value_in_a_file_doesnt_stop_the_restore_that_mends_it(station, kind, which, held):
+    now, restore = _older(station, kind, secrets=False)
+    wrong = json.dumps(held).encode()
+    (station.root / which).write_bytes(wrong)
+    restore()
+    assert station.load().station_name == "Before" and station.load().revision > 0
+    assert SecretStore(station.root).load() == passwords.whole(SecretStore(station.root).load())
+    assert wrong in _kept(station)
+    assert all(was in _kept(station) for name, was in now.items() if name != which)
+
+
+def test_an_empty_station_has_nothing_to_keep(station, tmp_path):
+    path, new = backup.make(station, "daily"), DataDir(tmp_path / "new")
+    new.root.mkdir()
+    assert backup.restore(new, path) is None
+    assert events(new) == events(station) and _kept(new) == []
 
 
 def _trouble(monkeypatch, code: int) -> None:

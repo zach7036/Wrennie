@@ -684,11 +684,7 @@ def _restore_everything(data: DataDir, path: Path, yes: bool) -> int:
         raise SystemExit(str(exc)) from exc
     print(
         "Restored, recordings and all."
-        + (
-            f" The database and settings it replaced are in the station's backups folder, as {before.name}."
-            if before
-            else ""
-        )
+        + (f" What it replaced is in the station's backups folder, as {before.name}." if before else "")
     )
     return 0
 

@@ -6,13 +6,18 @@
  */
 
 import { api, type Story } from './api';
+import { isoDay } from './format';
+import { station } from './station.svelte';
 
 const SEEN_KEY = 'wrennie.news.seen';
 /** How many read findings are remembered: far more than a day ever has. */
 const KEPT = 80;
 
-/** What makes a finding itself: its kind, its bird and its moment. */
-const key = (s: Story) => `${s.kind}:${s.sci_name ?? ''}:${s.utc_ms}`;
+/**
+ * What makes a finding itself: its kind, its bird and its moment. One about the day (busy, quiet) has
+ * no moment: each time it is asked for it carries the time it is then, so it is one finding all day.
+ */
+export const storyKey = (s: Story) => `${s.kind}:${s.sci_name ?? ''}:${s.sci_name ? s.utc_ms : isoDay(s.utc_ms, station.tz)}`;
 
 class News {
 	items = $state<Story[]>([]);
@@ -37,19 +42,19 @@ class News {
 		}
 	}
 
-	/** How many haven't been looked at yet. */
+	/** How many haven't been looked at yet (none until the station has said which day it has). */
 	get fresh(): number {
-		return this.items.filter((s) => this.isFresh(s)).length;
+		return station.info ? this.items.filter((s) => this.isFresh(s)).length : 0;
 	}
 
 	/** Whether this one arrived since the list was last opened. */
 	isFresh(story: Story): boolean {
-		return !this.#seen.includes(key(story));
+		return !this.#seen.includes(storyKey(story));
 	}
 
 	/** The list has been read: nothing in it is new any more. */
 	markSeen() {
-		const now = this.items.map(key);
+		const now = this.items.map(storyKey);
 		this.#seen = [...now, ...this.#seen.filter((k) => !now.includes(k))].slice(0, KEPT);
 		try {
 			localStorage.setItem(SEEN_KEY, JSON.stringify(this.#seen));

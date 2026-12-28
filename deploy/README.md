@@ -309,10 +309,10 @@ sudo wrennie backup restore NAME
 sudo systemctl start wrennie
 ```
 
-The database, settings and passwords that a restore replaces are kept in the station's `backups` folder.
-They're saved as one more backup. Damaged files can't go into a backup, so they're kept there as they
-are for 30 days, with names that start with `wrennie-damaged`. If they can't be saved, nothing is
-replaced.
+Before a restore replaces the station's database, settings and passwords, Wrennie saves a copy of them
+in the station's `backups` folder. Damaged files can't go into a backup, so they're kept there as they
+are for 30 days, with names that start with `wrennie-damaged`. If the database is missing, the settings
+and passwords are kept the same way. If a copy can't be saved, the restore stops and nothing is replaced.
 
 ## Removing
 

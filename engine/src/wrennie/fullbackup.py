@@ -433,7 +433,8 @@ class Incoming:
     def finish(self) -> dict:
         """Everything has arrived: check it all, and mark the staging folder ready. Returns what
         the backup holds. Raises BackupError, leaving nothing behind, when it doesn't check out."""
-        from .backup import DECIDING, cancel
+        from .backup import DECIDING, cancel, without_passwords
+        from .passwords import readable
         from .store.db import latest_schema
 
         try:
@@ -453,6 +454,9 @@ class Incoming:
                 raise BackupError(
                     "That file isn’t a full backup made by Wrennie (it holds something it shouldn’t)."
                 )
+            if "secrets.json" in said and not readable(self.staging / "secrets.json"):
+                without_passwords(self.manifest)
+                (self.staging / "secrets.json").unlink()
             listed = self._listed.get("files")
             broken = self._listed.get("missing") or []  # (backups made before 1.0.0 don't have it)
             if not isinstance(listed, dict) or not isinstance(broken, list):
@@ -603,8 +607,7 @@ def apply(
         return None
     before = None
     if not resumed:
-        if data.db_path.exists():
-            before = keep_what_was(data, now_ms=now_ms)
+        before = keep_what_was(data, now_ms=now_ms)
         for folder in FOLDERS:  # (one the backup has nothing in is empty on the station after it)
             (staging / folder).mkdir(exist_ok=True)
     names = [n for n in ("wrennie.db", "wrennie.json", "secrets.json") if (staging / n).exists()]

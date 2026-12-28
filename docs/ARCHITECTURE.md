@@ -432,7 +432,9 @@ Reviewed false positives are excluded through one shared query layer, so every p
 - **Restoring** checks every hash and the database's `integrity_check` first, refuses a backup
   made by a newer Wrennie than the station runs, and backs up what it replaces. `wrennie backup
   restore <file>` does it while Wrennie is stopped; from the app, a restore is staged and done at
-  the next start, before anything opens the database.
+  the next start, before anything opens the database. Files that are damaged, and what is left of a
+  station whose database is gone, are kept as they are (`backup.keep_what_was`); when that can't be
+  done, nothing is replaced. A backup whose passwords are damaged is restored as one without any.
 - **An ordinary backup holds no recordings**, so restoring one turns the lists of them back and leaves
   the files. They then follow the lists (`recordings.follow_lists`, last thing in `backup.restore`): one
   deleted since the backup goes back from `trash/` and plays again, and one that is in Recently deleted

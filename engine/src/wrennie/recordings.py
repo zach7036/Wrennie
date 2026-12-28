@@ -20,6 +20,7 @@ kept for a while in ``<data>/cache/clips/`` so a second play is instant, and go 
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import hashlib
 import io
@@ -42,7 +43,7 @@ from .audio.files import CODEC_MEDIA_TYPE, CODEC_SUFFIX, SUFFIX_MEDIA_TYPE, medi
 from .audio.pitch import LOWEST, lower_pitch
 from .clips import ClipStore
 from .settings import DataDir
-from .store import Repository
+from .store import Repository, connect
 from .timeutil import from_utc_ms
 
 TRASH_DAYS = 30
@@ -462,12 +463,11 @@ def rendered(
         made = False
     if not made:
         _render(source, target, out_codec, pitch)
-        # (Deleted in the meantime? Then the copy goes as well. Looked at once the copy has its name:
-        # from there on, ``forget_copies`` finds it.)
-        try:
-            still = identity(source) == which
-        except OSError:
-            still = False
+        # (Deleted in the meantime? Then the copy goes as well. Asked of the lists, as the file itself
+        # stays where it is when it is a BirdNET-Pi's own; and once the copy has its name, as from there
+        # on ``forget_copies`` finds it.)
+        with contextlib.closing(connect(data.db_path)) as con:
+            still = (event_id, which) in _on_station(data, con, [event_id])
         if not still:
             target.unlink(missing_ok=True)
             raise Unavailable("The recording is no longer on the station.")
@@ -509,11 +509,28 @@ def _render(source: Path, target: Path, codec: str, pitch: int) -> None:
         raise Unavailable("This recording couldn't be converted.") from exc
 
 
+def _on_station(data: DataDir, con: sqlite3.Connection, numbers: list[int]) -> set[tuple[int, str]]:
+    """The recordings there are of the detections and other sounds with these numbers, each as its
+    number and ``identity``."""
+    store, there = ClipStore(data.clips), set()
+    marks = ",".join("?" * len(numbers))
+    for number, path, external in con.execute(
+        f"SELECT event_id, path, external FROM clips WHERE event_id IN ({marks}) UNION ALL "
+        f"SELECT id, clip_path, 0 FROM other_sounds WHERE clip_path IS NOT NULL AND id IN ({marks})",
+        [*numbers, *numbers],
+    ):
+        try:
+            there.add((number, identity(store.resolve(path, bool(external)))))
+        except (OSError, ValueError):
+            pass
+    return there
+
+
 def forget_copies(data: DataDir, con: sqlite3.Connection) -> int:
     """Remove the converted copies whose recording isn't there any more: one that is removed for good
     is gone in every form. (A copy that is being made right now is ``rendered``'s to look after.)
     Returns how many went."""
-    folder, store = _cache_dir(data), ClipStore(data.clips)
+    folder = _cache_dir(data)
     if not folder.is_dir():
         return 0
     copies: dict[int, list[tuple[str, Path]]] = {}
@@ -523,17 +540,7 @@ def forget_copies(data: DataDir, con: sqlite3.Connection) -> int:
             copies.setdefault(int(number), []).append((rest[:IDENTITY_CHARS], file))
     removed = 0
     for some in Repository(con).in_steps(list(copies)):
-        marks = ",".join("?" * len(some))
-        there = set()
-        for number, path, external in con.execute(
-            f"SELECT event_id, path, external FROM clips WHERE event_id IN ({marks}) UNION ALL "
-            f"SELECT id, clip_path, 0 FROM other_sounds WHERE clip_path IS NOT NULL AND id IN ({marks})",
-            [*some, *some],
-        ):
-            try:
-                there.add((number, identity(store.resolve(path, bool(external)))))
-            except (OSError, ValueError):
-                pass
+        there = _on_station(data, con, some)
         for number in some:
             for which, file in copies[number]:
                 if (number, which) not in there:

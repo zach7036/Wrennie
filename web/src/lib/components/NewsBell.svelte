@@ -3,10 +3,11 @@
 	 * The bell: what is new at the station today, a click away from any page. A gold dot says there
 	 * is something that hasn't been looked at; opening the list is looking at it.
 	 */
+	import { untrack } from 'svelte';
 	import { auth } from '$lib/auth.svelte';
 	import { dismissable } from '$lib/dismiss';
 	import { isoDay, time } from '$lib/format';
-	import { news } from '$lib/news.svelte';
+	import { news, storyKey } from '$lib/news.svelte';
 	import { station } from '$lib/station.svelte';
 	import BirdArt from './BirdArt.svelte';
 	import Icon from './Icon.svelte';
@@ -14,16 +15,27 @@
 	let open = $state(false);
 	// Which were new when the list was opened: they keep their mark while it is open.
 	let fresh = $state<Set<string>>(new Set());
-	const key = (s: (typeof news.items)[number]) => `${s.kind}:${s.sci_name ?? ''}:${s.utc_ms}`;
 
 	function toggle() {
 		open = !open;
-		if (open) {
-			void news.load();
-			fresh = new Set(news.items.filter((s) => news.isFresh(s)).map(key));
-			news.markSeen();
-		}
+		if (!open) return;
+		fresh = new Set();
+		look();
+		void news.load();
 	}
+
+	/** Everything in the open list has been seen now. */
+	function look() {
+		const unseen = news.items.filter((s) => news.isFresh(s)).map(storyKey);
+		if (!unseen.length) return;
+		fresh = new Set([...fresh, ...unseen]);
+		news.markSeen();
+	}
+
+	// Also what arrives while the list is open: it is read there, so the bell gets no dot for it.
+	$effect(() => {
+		if (open && news.items.length) untrack(look);
+	});
 
 	// A time is given only to what happened today: a bird that has gone quiet carries the moment
 	// it was last heard, days ago, and its sentence already says which day that was.
@@ -50,7 +62,7 @@
 			<p class="head">What’s new today</p>
 			{#if news.items.length}
 				<ul>
-					{#each news.items as s (key(s))}
+					{#each news.items as s (storyKey(s))}
 						<li>
 							<a href={where(s)} onclick={() => (open = false)}>
 								{#if s.sci_name}
@@ -64,7 +76,7 @@
 									{#if happenedToday(s)}<span class="when">{time(s.utc_ms, station.tz)}</span>{/if}
 								</span>
 								<!-- Not looked at before: the same gold dot the bell wears. -->
-								{#if fresh.has(key(s))}<span class="unread"><span class="visually-hidden">Not seen before</span></span>{/if}
+								{#if fresh.has(storyKey(s))}<span class="unread"><span class="visually-hidden">Not seen before</span></span>{/if}
 							</a>
 						</li>
 					{/each}
