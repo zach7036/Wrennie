@@ -1,12 +1,14 @@
 """The station's backups (admins): what there is, a backup now, a download, the full backup with
-recordings as it is made, a backup sent from someone's device, and a restore that happens when
-Wrennie next starts."""
+recordings as it is made, a backup sent from someone's device (what it holds is shown before anyone
+decides), and a restore that happens when Wrennie next starts."""
 
 from __future__ import annotations
 
 import shutil
 import threading
 import time
+from collections.abc import Callable, Generator, Iterator
+from contextlib import contextmanager
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
@@ -18,6 +20,8 @@ from ...auth import AuthStore, client_address
 from ..context import App, Db, Me
 
 router = APIRouter(prefix="/api/v2")
+
+FULL_LOCK = "full_backup"  # held while one is downloaded: its recordings are read until the last moment
 
 
 class BackupTask:
@@ -44,6 +48,12 @@ class BackupTask:
             self._thread.start()
             return True
 
+    @contextmanager
+    def still(self) -> Iterator[bool]:
+        """Whether no backup is being made, and none is started for as long as this lasts."""
+        with self._lock:
+            yield not self.state.get("running")
+
     def wait(self, timeout: float | None = None) -> None:
         if self._thread is not None:
             self._thread.join(timeout)
@@ -69,7 +79,7 @@ def _task(ctx) -> BackupTask:
 @router.get("/backups")
 def backups(ctx: App, con: Db) -> dict:
     data = ctx.data
-    pending, held = backup.pending(data), backup.problem(data)
+    pending, held, offered = backup.pending(data), backup.problem(data), backup.offered(data)
     carried = ctx.in_full_backup(con)
     database = data.db_path.stat().st_size if data.db_path.exists() else 0
     return {
@@ -85,6 +95,8 @@ def backups(ctx: App, con: Db) -> dict:
         "restore_full": fullbackup.staged(data)
         if backup.FULL in (pending, (held or {}).get("name"))
         else None,
+        # A backup that was sent and checked out, while nobody has said whether to restore it.
+        "restore_offered": offered,
         # The restore that couldn't be done at the last start, and why (the station is as it was).
         "restore_problem": held,
         # About how large a full backup, recordings and all, would be; and the recordings that only
@@ -94,6 +106,7 @@ def backups(ctx: App, con: Db) -> dict:
             "recordings": carried["recordings"],
             "linked": carried["linked"],
             "linked_bytes": carried["linked_bytes"],
+            "downloading": _lock(ctx, FULL_LOCK).locked(),
         },
     }
 
@@ -111,7 +124,7 @@ def back_up_now(request: Request, ctx: App, con: Db, identity: Me) -> dict:
 def download_everything(request: Request, ctx: App, con: Db, identity: Me) -> StreamingResponse:
     """The full backup: the database, the settings and every recording, in one .tar made as it is
     downloaded (only the database is copied first; nothing else is written to the station's disk)."""
-    lock = _lock(ctx, "full_backup")
+    lock = _lock(ctx, FULL_LOCK)
     if not lock.acquire(blocking=False):
         raise HTTPException(409, "A full backup is already being downloaded. Wait for it to finish.")
     try:
@@ -129,17 +142,36 @@ def download_everything(request: Request, ctx: App, con: Db, identity: Me) -> St
         address=client_address(request.scope),
     )
 
-    def pieces():
+    def over() -> None:
         try:
-            yield from out.pieces()
+            out.discard()
         finally:
             lock.release()
 
-    return StreamingResponse(
-        pieces(),
+    return Download(
+        out.pieces(),
+        over,
         media_type="application/x-tar",
         headers={"Content-Disposition": f'attachment; filename="{out.name}"', "Cache-Control": "no-store"},
     )
+
+
+class Download(StreamingResponse):
+    """A file made as it is sent. ``over`` is called when it has all gone, or whoever was downloading
+    gave up, at any moment: before the first piece too."""
+
+    def __init__(self, pieces: Generator[bytes], over: Callable[[], None], **how) -> None:
+        super().__init__(pieces, **how)
+        self._pieces, self._over = pieces, over
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            try:
+                self._pieces.close()  # (what it had open is closed before the rest is removed)
+            finally:
+                self._over()
 
 
 def _lock(ctx, name: str) -> threading.Lock:
@@ -153,7 +185,8 @@ def _lock(ctx, name: str) -> threading.Lock:
 async def upload(request: Request, ctx: App, identity: Me) -> dict:
     """A backup sent from someone's device (the file itself is the body): one of the station's
     ordinary backups (.tar.gz), or a full backup with recordings (.tar). It is checked as it
-    arrives and staged; the restore itself happens when Wrennie next starts."""
+    arrives, and then only offered: nothing is restored until ``accept_restore``. One that doesn't
+    check out changes nothing, not even what was to be restored before it."""
     lock = _lock(ctx, "upload")
     if not lock.acquire(blocking=False):
         raise HTTPException(409, "Another backup is being sent to the station. Wait for it to finish.")
@@ -162,7 +195,6 @@ async def upload(request: Request, ctx: App, identity: Me) -> dict:
     incoming = None
     try:
         length = int(request.headers.get("content-length") or 0) or None
-        backup.cancel(data)  # whatever was waiting to be restored gives way to this
         stream = request.stream()
         first = b""
         async for chunk in stream:
@@ -179,8 +211,14 @@ async def upload(request: Request, ctx: App, identity: Me) -> dict:
                 async for chunk in stream:
                     await run_in_threadpool(out.write, chunk)
             name, manifest = await run_in_threadpool(backup.adopt, data, part)
-            await run_in_threadpool(backup.stage, data, name)
-            staged = {"kind": "backup", "name": name, "created": manifest.get("created")}
+            staged = {
+                "kind": "backup",
+                "name": name,
+                "created": manifest.get("created"),
+                "station": manifest.get("station"),
+                "secrets": bool(manifest.get("secrets")),
+            }
+            backup.cancel(data)  # (what was waiting to be restored before it gives way)
         else:
             incoming = await run_in_threadpool(fullbackup.Incoming, data, length)
             await run_in_threadpool(incoming.feed, first)
@@ -188,8 +226,8 @@ async def upload(request: Request, ctx: App, identity: Me) -> dict:
                 await run_in_threadpool(incoming.feed, chunk)
             staged = await run_in_threadpool(incoming.finish)
             incoming = None
-            backup.mark(data, backup.FULL)
             staged = {**staged, "name": backup.FULL}
+        backup.offer(data, staged)
     except backup.BackupError as exc:
         raise HTTPException(422, str(exc)) from exc
     except ClientDisconnect:
@@ -201,21 +239,15 @@ async def upload(request: Request, ctx: App, identity: Me) -> dict:
         lock.release()
     with ctx.pool.connection() as con:
         AuthStore(con).audit(
-            "restore_staged",
+            "backup_uploaded",
             now_ms=ctx.clock(),
             user_id=identity.user_id,
             address=client_address(request.scope),
             backup=staged["name"],
-            uploaded=True,
         )
     return {
         "staged": staged,
-        "message": "The backup is ready. Restart Wrennie to restore it."
-        + (
-            " The station’s current recordings will be replaced by the ones in the backup."
-            if staged["kind"] == "full"
-            else " Your current data will be saved in a new backup first."
-        ),
+        "message": "The backup has been checked. Nothing changes until you choose to restore it.",
     }
 
 
@@ -261,6 +293,24 @@ def restore_again(request: Request, ctx: App, con: Db, identity: Me) -> dict:
         user_id=identity.user_id,
         address=client_address(request.scope),
         backup=name,
+    )
+    return {"staged": name}
+
+
+@router.post("/backups/restore/accept")
+def accept_restore(request: Request, ctx: App, con: Db, identity: Me) -> dict:
+    """The backup that was sent is to be restored, now that what it holds has been seen."""
+    try:
+        name = backup.accept(ctx.data)
+    except backup.BackupError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    AuthStore(con).audit(
+        "restore_staged",
+        now_ms=ctx.clock(),
+        user_id=identity.user_id,
+        address=client_address(request.scope),
+        backup=name,
+        uploaded=True,
     )
     return {"staged": name}
 

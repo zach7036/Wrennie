@@ -470,13 +470,13 @@ test('Settings: a microphone’s side, how the station updates, and starting ove
 	await settled(page);
 	const over = page.getByRole('region', { name: 'Start over' });
 	await over.getByRole('button', { name: 'Start over…' }).click();
-	await expect(over.getByText('This can’t be undone.')).toBeVisible();
-	const go = over.getByRole('button', { name: 'Remove everything heard' });
+	await expect(over.getByText('Starting over will delete:')).toBeVisible();
+	const go = over.getByRole('button', { name: 'Delete everything and start over' });
 	await expect(go).toBeDisabled();
-	await over.getByLabel(/Type “start over” to go ahead/).fill('start');
+	await over.getByLabel('To delete everything, type “start over”').fill('start');
 	await expect(go).toBeDisabled();
 	await fitsAndReads(page, 'on Backups, asked about starting over');
-	await over.getByRole('button', { name: 'Keep everything' }).click();
+	await over.getByRole('button', { name: 'Cancel' }).click();
 	await expect(go).toHaveCount(0);
 	const refused = await page.request.post('/api/v2/start-over', { data: { confirm: 'yes' }, headers: { 'X-CSRF-Token': csrf } });
 	expect(refused.status()).toBe(422);

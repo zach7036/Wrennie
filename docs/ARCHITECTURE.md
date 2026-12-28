@@ -439,17 +439,32 @@ Reviewed false positives are excluded through one shared query layer, so every p
   whatever lies in the folder, nor what only plays from a BirdNET-Pi's own folder: the Backups page
   says how many those are, and where to keep copies of them first), what waits in Recently deleted, the pictures, and last a list of each of those files
   with its size and SHA-256, worked out as it went past. A recording that is gone, or that can't be
-  read to its end, doesn't stop the backup: that list names it as `missing`.
+  read to its end, doesn't stop the backup: that list names it as `missing`. A list of recordings
+  that can't be read does: a backup without it would pass for a small station's. The recordings are
+  read until the last moment of the download, so a full backup and starting over wait for each other
+  (`FULL_LOCK`), and so do an ordinary backup and starting over.
 - **Restoring from a file** (`POST /backups/upload`, the file itself as the body): one of the
-  station's ordinary backups is kept beside the others and staged; a full backup is read as it
-  arrives, each file written into a staging folder and nowhere else. Nothing in an uploaded file
+  station's ordinary backups is kept beside the others; a full backup is read as it
+  arrives, each file written into a folder of its own and nowhere else. Nothing in an uploaded file
   is trusted: only plain files with the names Wrennie writes are taken (no links, no folders, no
-  path that climbs out), and every one must match its hash before the backup is called good. The
-  recordings it holds are then compared with what its own database knows of, and how many are missing
-  is said before it is restored (in the app and by `wrennie backup restore`). Restoring it is still
-  possible: the detections are all there.
-  Staged, it takes the station's place at the next start: database, settings and recordings (the
-  recordings it replaces are not kept: a disk rarely has room for both).
+  path that climbs out), and every one must match its hash before the backup is called good. Until
+  then nothing else changes: a restore that was already waiting stays. The recordings it holds are
+  then compared with what its own database knows of: how many are missing, and how many are damaged
+  (empty, or shorter than the size noted when they were saved).
+- **Nothing is restored before someone has seen that.** A file that checks out is only offered
+  (`restore-offered`, for the Backups page to show), and stays so however often Wrennie restarts.
+  `POST /backups/restore/accept` stages it; `wrennie backup restore` asks. An incomplete backup can
+  still be restored: the detections are all there. It then takes the station's place at the next
+  start: database, settings and recordings (the recordings it replaces are not kept: a disk rarely
+  has room for both).
+- **Starting over** (`wrennie/startover.py`) is all or nothing too. The folders of recordings are
+  moved out of the way first, then every table is emptied in one transaction, and only then are the
+  folders removed. If the database can't be written to, they go back where they were. If the power
+  goes in between, the next start finds what was moved, and removes it or puts it back by whether
+  that transaction was done (`startover.emptied`).
+- **A detection's number is never given twice**, not even after it is deleted for good or the
+  station starts over (`events.highest`): alerts, and the pages someone has open, go by the number of
+  the last detection they were told of.
 - **A restore is done whole or not at all** (`backup.put_back`). The room for it, with the copy of
   what it replaces, is asked about before it is staged, and before a full backup is sent. At the
   start, everything is put in place by renaming; whatever goes wrong, what was moved is moved back,
@@ -1436,10 +1451,13 @@ comes: a photo of each bird, and the weather at its place. Each has its switch.)
   hours, the summary of the day and the weekly report. "What an alert says" keeps Wrennie's own wording until
   "Change the wording" is pressed, and has the switch for the bird's photo. "Which birds" is for
   every place at once, and "Recently sent" lists what went out and what failed. The engine keeps
-  one set of choices for each place, so with more than one place that hears about birds, "Choices
-  for" picks whose choices the cards under it show. The alert itself is drawn
-  as a phone shows it (`PhoneAlert.svelte`), from the station's latest bird and the wording as it
-  stands: beside the cards on a wide screen, where it stays in view, and inside "What an alert
+  one set of choices for each place. With more than one place that hears about birds, a card titled
+  "Apply these settings to" picks whose choices the cards under it show and change. It starts at
+  "All devices": a change there is made to each place in turn, and a choice that isn't the same
+  everywhere reads "Different on each device" until it is made there. A place added later starts with
+  the choices the others share, and with Wrennie's own where they differ (`Targets.shared`). The
+  alert itself is drawn as a phone shows it (`PhoneAlert.svelte`), from the station's latest bird and
+  the wording as it stands: beside the cards on a wide screen, where it stays in view, and inside "What an alert
   says" on a narrow one. The page has no save bar: each choice is kept as it is made, and a
   wording when its own editor is saved.
 

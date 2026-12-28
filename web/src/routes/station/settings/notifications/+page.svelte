@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import AlertBirds from '$components/AlertBirds.svelte';
 	import AlertPlaces from '$components/AlertPlaces.svelte';
 	import AlertWording from '$components/AlertWording.svelte';
@@ -9,7 +9,7 @@
 	import SettingGroup from '$components/SettingGroup.svelte';
 	import SettingRow from '$components/SettingRow.svelte';
 	import { api, ApiError, type AlertChoices, type AlertPreview, type NotifyLevel, type NotifyListing, type NotifyTarget, type SentAlert } from '$lib/api';
-	import { placeName, Popups } from '$lib/device.svelte';
+	import { PLACE_ICONS, placeName, Popups } from '$lib/device.svelte';
 	import { ago, clockTime } from '$lib/format';
 	import { settingsEditor } from '$lib/settings.svelte';
 
@@ -34,26 +34,47 @@
 	const hears = (t: NotifyTarget) => t.kind !== 'birdweather' && t.kind !== 'monitor';
 	const places = $derived(targets.filter((t) => hears(t) && (t.kind !== 'push' || !!listing?.devices)));
 	const nameOf = (t: NotifyTarget) => placeName(t, listing?.devices ?? 0, popups);
-	/** The place whose choices the page shows: the first, until another is chosen. */
-	let chosen = $state<number | null>(null);
-	const place = $derived(places.find((t) => t.id === chosen) ?? places[0] ?? null);
-	const choices = $derived((place?.config ?? {}) as AlertChoices);
-	const usualGap = $derived(listing?.defaults.gap_minutes ?? 30);
-	const gap = $derived(choices.gap_minutes ?? usualGap);
-	const gaps = $derived(GAPS.includes(gap) ? GAPS : [...GAPS, gap].sort((a, b) => a - b));
-	const ownWords = $derived(!!(choices.title || choices.body || choices.many_title || choices.many_line));
-	// (A phone's own alert service carries words; email and most others take a picture too.)
-	const takesPhoto = $derived(!!place && ['email', 'push', 'apprise'].includes(place.kind));
-	// The summary and the report go to places that take a longer message; a pop-up is a line or two.
-	const takesReports = $derived(!!place && place.kind !== 'push');
+	/** A place in the middle of a sentence. */
+	const said = (t: NotifyTarget) => (t.kind === 'push' ? nameOf(t).replace(/^./, (c) => c.toLowerCase()) : t.name);
 
-	// The level follows the station after every change, kept or not.
-	let level = $state<NotifyLevel>('unusual');
+	/** The place whose settings the page shows. None is all of them at once, which is where it starts. */
+	let chosen = $state<number | null>(null);
+	const one = $derived(places.length === 1 ? places[0] : (places.find((t) => t.id === chosen) ?? null));
+	const inView = $derived(one ? [one] : places);
+	const whose = $derived(places.length > 1 ? ` · ${one ? nameOf(one) : 'All devices'}` : '');
+	const HOW_MANY = ['', '', 'both', 'all three', 'all four', 'all five', 'all six', 'all seven', 'all eight', 'all nine'];
+
+	/** A setting as the places in view have it: the first one's, and whether another has it differently. */
+	function has<T>(of: NotifyTarget[], read: (t: NotifyTarget, choices: AlertChoices) => T): { value: T | undefined; varies: boolean } {
+		const values = of.map((t) => read(t, (t.config ?? {}) as AlertChoices));
+		return { value: values[0], varies: values.some((v) => JSON.stringify(v) !== JSON.stringify(values[0])) };
+	}
+	// The summary and the report go to places that take a longer message; a pop-up is a line or two.
+	const readers = $derived(inView.filter((t) => t.kind !== 'push'));
+	// (A phone's own alert service carries words; email and most others take a picture too.)
+	const pictured = $derived(inView.filter((t) => ['email', 'push', 'apprise'].includes(t.kind)));
+	const usualGap = $derived(listing?.defaults.gap_minutes ?? 30);
+	const tells = $derived(has(inView, (t) => t.level));
+	const possible = $derived(has(inView, (_, c) => !!c.possible));
+	const gap = $derived(has(inView, (_, c) => c.gap_minutes ?? usualGap));
+	const quiet = $derived(has(inView, (t) => (t.quiet_from && t.quiet_to ? { from: t.quiet_from, to: t.quiet_to } : null)));
+	const daily = $derived(has(readers, (t) => !!t.daily_summary));
+	const weekly = $derived(has(readers, (t) => !!t.weekly_report));
+	const photo = $derived(has(pictured, (_, c) => !!c.photo));
+	const wording = $derived(
+		has(inView, (_, c) => ({ title: c.title ?? '', body: c.body ?? '', many_title: c.many_title ?? '', many_line: c.many_line ?? '', one_per_bird: !!c.one_per_bird }))
+	);
+	const choices = $derived<AlertChoices>(wording.value ?? {});
+	const gaps = $derived(GAPS.includes(gap.value ?? usualGap) ? GAPS : [...GAPS, gap.value!].sort((x, y) => x - y));
+	const ownWords = $derived(!!(choices.title || choices.body || choices.many_title || choices.many_line));
+
+	// The level follows the station after every change, kept or not. ('' is none of them: they differ.)
+	let level = $state<NotifyLevel | ''>('unusual');
 	$effect(() => {
-		level = place?.level ?? 'unusual';
+		level = tells.varies ? '' : (tells.value ?? 'unusual');
 	});
 
-	function choose(id: number) {
+	function choose(id: number | null) {
 		chosen = id;
 		editing = false;
 		live = null;
@@ -93,16 +114,31 @@
 		return problem === null;
 	}
 
-	/** A choice of the place in view, saved as it is made; ``undo`` puts the control back if the station says no. */
-	async function set(change: Parameters<typeof api.changeNotifyTarget>[1], undo?: () => void) {
-		const id = place?.id;
-		if (id === undefined) return;
-		if (!(await act(() => api.changeNotifyTarget(id, change)))) undo?.();
+	type Change = Parameters<typeof api.changeNotifyTarget>[1];
+	async function change(of: NotifyTarget[], to: Change) {
+		for (const t of of) await api.changeNotifyTarget(t.id, to);
 	}
-	const flip = (e: Event, change: (on: boolean) => Parameters<typeof api.changeNotifyTarget>[1]) => {
+	/** A choice for the places in view, saved as it is made. If the station says no, ``back`` puts the
+	    control to what is kept: with several places, some may have it already. */
+	async function set(to: Change, back?: () => void, of = inView) {
+		if (await act(() => change(of, to))) return;
+		await tick();
+		back?.();
+	}
+	/** A switch. One that stands halfway, because the places differ, turns on for all of them. */
+	const flip = (e: Event, now: () => { value: unknown; varies: boolean }, to: (on: boolean) => Change, of = inView) => {
 		const box = e.currentTarget as HTMLInputElement;
-		void set(change(box.checked), () => (box.checked = !box.checked));
+		void set(
+			to(box.checked),
+			() => {
+				box.checked = !now().varies && !!now().value;
+				box.indeterminate = now().varies;
+			},
+			of
+		);
 	};
+	/** Quiet hours to start with: ones that a place in view has already. */
+	const hours = $derived(inView.find((t) => t.quiet_from && t.quiet_to) ?? { quiet_from: '22:00', quiet_to: '06:30' });
 
 	const STATUS: Record<SentAlert['status'], string> = {
 		pending: 'waiting',
@@ -139,10 +175,12 @@
 	});
 	const shown = $derived(live?.preview ?? preview);
 	const severalToo = $derived(live ? live.several : !!(choices.many_title || choices.many_line) && !choices.one_per_bird);
+	// (Where the wording differs, the picture is the first place's, and says so.)
+	const pictureOf = $derived(wording.varies && !live && inView[0] ? ` on ${said(inView[0])}` : '');
 	const messages = $derived(shown ? (severalToo ? [shown.one, shown.several] : [shown.one]) : []);
 
 	// The bird's photo is drawn only where it will really come along.
-	const withPhoto = $derived(!!place && takesPhoto && !!choices.photo && !!listing?.photos);
+	const withPhoto = $derived(!!pictured.length && pictured.length === inView.length && !photo.varies && !!photo.value && !!listing?.photos);
 	let exampleSci = $state<string | null>(null);
 	const example = $derived(shown?.bird ?? '');
 	$effect(() => {
@@ -171,8 +209,13 @@
 	<PhoneAlert
 		{messages}
 		sci={withPhoto ? exampleSci : null}
-		caption={shown ? `How an alert will look, with the ${shown.bird} as the example.` : 'How an alert will look.'}
+		caption={shown ? `How an alert will look${pictureOf}, with the ${shown.bird} as the example.` : 'How an alert will look.'}
 	/>
+{/snippet}
+
+{#snippet hint(setting: { varies: boolean }, text: string)}
+	{#if setting.varies}<strong class="varies">Different on each device.</strong>{/if}
+	{text}
 {/snippet}
 
 {#if error}<p class="form-error" role="alert">{error}</p>{/if}
@@ -180,17 +223,25 @@
 <!-- ("settings-wide" asks the settings layout for the whole width: the alert is drawn beside the settings.) -->
 <div class="cols settings-wide" class:wide bind:clientWidth={width}>
 		<div class="main">
-			<AlertPlaces {listing} {loaded} {act} {popups} onadded={choose} />
+			<AlertPlaces {listing} {loaded} {act} {popups} onadded={() => choose(null)} />
 
-			{#if places.length > 1 && place}
-				<div class="whose">
-					<span class="overline" id="whose-label">Choices for</span>
-					<div class="seg" role="group" aria-labelledby="whose-label">
+			{#if places.length > 1}
+				<section class="card whose" aria-labelledby="whose-title">
+					<h2 id="whose-title">Apply these settings to</h2>
+					<div class="devices" role="group" aria-labelledby="whose-title">
+						<button type="button" class="device" aria-pressed={!one} onclick={() => choose(null)}><Icon name="bell" size={18} />All devices</button>
 						{#each places as p (p.id)}
-							<button type="button" class:on={p.id === place.id} aria-pressed={p.id === place.id} onclick={() => choose(p.id)}>{nameOf(p)}</button>
+							<button type="button" class="device" aria-pressed={one?.id === p.id} onclick={() => choose(p.id)}><Icon name={PLACE_ICONS[p.kind]} size={18} />{nameOf(p)}</button>
 						{/each}
 					</div>
-				</div>
+					<p aria-live="polite">
+						{#if one}
+							Changes below apply only to {said(one)}. “Which birds” is the same for every device.
+						{:else}
+							Changes below apply to {HOW_MANY[places.length] ?? `all ${places.length}`}. To give one device its own settings, choose it here.
+						{/if}
+					</p>
+				</section>
 			{/if}
 
 			<SettingGroup title="What you’ll hear about" id="tell">
@@ -211,13 +262,15 @@
 
 				{#if !loaded}
 					<div class="block"><div class="skeleton" style="height: 96px" aria-hidden="true"></div></div>
-				{:else if place}
+				{:else if places.length}
 					<div class="how-much">
-						<h3 id="how-much-title">How much to tell {place.kind === 'push' ? nameOf(place).replace(/^./, (c) => c.toLowerCase()) : place.name}</h3>
-						<OptionList name="level" labelledby="how-much-title" options={LEVELS} bind:value={level} onchange={(v) => set({ level: v })} />
+						<h3 id="how-much-title">How much to tell {one ? said(one) : 'you'}</h3>
+						{#if tells.varies}<p class="hint"><strong class="varies">Different on each device.</strong> Choose one to use it for all of them.</p>{/if}
+						<OptionList name="level" labelledby="how-much-title" options={LEVELS} bind:value={level} onchange={(v) => v && set({ level: v })} />
 					</div>
-					<SettingRow label control="switch" icon="help" title="A new bird waiting for your approval" hint="A bird that’s less likely here at this time of year, but was heard clearly. It isn’t counted yet. The alert opens Review so you can listen and decide.">
-						<input class="switch" type="checkbox" checked={!!choices.possible} onchange={(e) => flip(e, (on) => ({ config: { possible: on } }))} />
+					<SettingRow label control="switch" icon="help" title="A new bird waiting for your approval">
+						{#snippet note()}{@render hint(possible, 'A bird that’s less likely here at this time of year, but was heard clearly. It isn’t counted yet. The alert opens Review so you can listen and decide.')}{/snippet}
+						<input class="switch" type="checkbox" checked={!possible.varies && !!possible.value} indeterminate={possible.varies} onchange={(e) => flip(e, () => possible, (on) => ({ config: { possible: on } }))} />
 					</SettingRow>
 				{:else}
 					<div class="block nowhere">
@@ -226,40 +279,35 @@
 				{/if}
 			</SettingGroup>
 
-			{#if place}
-				<SettingGroup title={places.length > 1 ? `How often · ${nameOf(place)}` : 'How often'} id="how-often">
+			{#if places.length}
+				<SettingGroup title="How often{whose}" id="how-often">
 					<SettingRow label icon="clock" title="Time between alerts about the same bird" hint="So a busy bird doesn’t fill your phone. News always arrives right away.">
 						<select
-							value={gap}
+							value={gap.varies ? '' : gap.value}
 							onchange={(e) => {
 								const list = e.currentTarget;
-								void set({ config: { gap_minutes: Number(list.value) } }, () => (list.value = String(gap)));
+								void set({ config: { gap_minutes: Number(list.value) } }, () => (list.value = gap.varies ? '' : String(gap.value)));
 							}}
 						>
+							{#if gap.varies}<option value="" disabled>Different on each device</option>{/if}
 							{#each gaps as m (m)}<option value={m}>{gapWords(m)}{m === usualGap ? ' (usual)' : ''}</option>{/each}
 						</select>
 					</SettingRow>
-					<SettingRow
-						icon="moon"
-						control={place.quiet_from && place.quiet_to ? 'pick' : 'switch'}
-						title="Quiet hours"
-						hint={place.quiet_from && place.quiet_to ? `Alerts wait until ${hour(place.quiet_to)}, then arrive together.` : 'Alerts come at any hour.'}
-					>
-						{#if place.quiet_from && place.quiet_to}
+					<SettingRow icon="moon" control={quiet.value && !quiet.varies ? 'pick' : 'switch'} title="Quiet hours">
+						{#snippet note()}{@render hint(
+								quiet,
+								quiet.varies
+									? `Turn this on to use ${hour(hours.quiet_from!)} to ${hour(hours.quiet_to!)} for all of them.`
+									: quiet.value
+										? `Alerts wait until ${hour(quiet.value.to)}, then arrive together.`
+										: 'Alerts come at any hour.'
+							)}{/snippet}
+						{#if quiet.value && !quiet.varies}
+							{@const { from, to } = quiet.value}
 							<span class="hours">
-								<input
-									type="time"
-									aria-label="Quiet from"
-									value={place.quiet_from}
-									onchange={(e) => set({ quiet_from: e.currentTarget.value, quiet_to: place.quiet_to })}
-								/>
+								<input type="time" aria-label="Quiet from" value={from} onchange={(e) => set({ quiet_from: e.currentTarget.value, quiet_to: to })} />
 								<span class="to">to</span>
-								<input
-									type="time"
-									aria-label="Quiet until"
-									value={place.quiet_to}
-									onchange={(e) => set({ quiet_from: place.quiet_from, quiet_to: e.currentTarget.value })}
-								/>
+								<input type="time" aria-label="Quiet until" value={to} onchange={(e) => set({ quiet_from: from, quiet_to: e.currentTarget.value })} />
 							</span>
 						{/if}
 						<label class="press">
@@ -267,54 +315,50 @@
 								class="switch"
 								type="checkbox"
 								aria-label="Quiet hours"
-								checked={!!(place.quiet_from && place.quiet_to)}
-								onchange={(e) => flip(e, (on) => (on ? { quiet_from: '22:00', quiet_to: '06:30' } : { quiet_from: null, quiet_to: null }))}
+								checked={!quiet.varies && !!quiet.value}
+								indeterminate={quiet.varies}
+								onchange={(e) => flip(e, () => quiet, (on) => (on ? { quiet_from: hours.quiet_from, quiet_to: hours.quiet_to } : { quiet_from: null, quiet_to: null }))}
 							/>
 						</label>
 					</SettingRow>
-					<SettingRow
-						label
-						control="switch"
-						icon="calendar"
-						title="A summary of the day"
-						hint={takesReports ? `One message each evening at ${clockTime(20 * 60 + 30)}, with a short summary of the day.` : 'For your phone, email and other apps. It’s too long for a pop-up.'}
-					>
-						<input class="switch" type="checkbox" checked={takesReports && place.daily_summary} disabled={!takesReports} onchange={(e) => flip(e, (on) => ({ daily_summary: on }))} />
-					</SettingRow>
-					<SettingRow
-						label
-						control="switch"
-						icon="list"
-						title="A weekly report"
-						hint={takesReports ? 'One message every Sunday, with a summary of the week.' : 'For your phone, email and other apps. It’s too long for a pop-up.'}
-					>
-						<input class="switch" type="checkbox" checked={takesReports && place.weekly_report} disabled={!takesReports} onchange={(e) => flip(e, (on) => ({ weekly_report: on }))} />
-					</SettingRow>
+					{#each [{ icon: 'calendar' as const, title: 'A summary of the day', what: `One message each evening at ${clockTime(20 * 60 + 30)}, with a short summary of the day.`, now: daily, at: () => daily, to: (on: boolean) => ({ daily_summary: on }) }, { icon: 'list' as const, title: 'A weekly report', what: 'One message every Sunday, with a summary of the week.', now: weekly, at: () => weekly, to: (on: boolean) => ({ weekly_report: on }) }] as r (r.title)}
+						<SettingRow label control="switch" icon={r.icon} title={r.title}>
+							{#snippet note()}{@render hint(
+									r.now,
+									!readers.length ? 'For your phone, email and other apps. It’s too long for a pop-up.' : readers.length < inView.length ? `${r.what} It’s too long for a pop-up, so it isn’t sent as one.` : r.what
+								)}{/snippet}
+							<input class="switch" type="checkbox" checked={!r.now.varies && !!r.now.value} indeterminate={r.now.varies} disabled={!readers.length} onchange={(e) => flip(e, r.at, r.to, readers)} />
+						</SettingRow>
+					{/each}
 				</SettingGroup>
 			{/if}
 
-			{#if place || (loaded && !wide)}
-				<SettingGroup title={places.length > 1 && place ? `What an alert says · ${nameOf(place)}` : 'What an alert says'} id="wording">
+			{#if places.length || (loaded && !wide)}
+				<SettingGroup title="What an alert says{whose}" id="wording">
 					<div class="block says" class:split={!wide}>
 						<div class="wording">
-							{#if place && editing && listing}
-								{#key place.id}
+							{#if places.length && editing && listing}
+								{#key one?.id}
 									<AlertWording
-										target={place}
+										config={wording.varies ? {} : choices}
 										{listing}
 										bind:live
-										onsaved={load}
+										save={async (words) => {
+											await change(inView, { config: { ...words } }).finally(load);
+										}}
 										onclose={() => {
 											editing = false;
 											live = null;
 										}}
 									/>
 								{/key}
-							{:else if place}
+							{:else if places.length}
 								<div class="more">
 									<span class="more-text">
-										<span class="more-title">{ownWords ? 'Its own wording' : 'Wrennie’s own wording'}</span>
-										<span class="hint">{choices.one_per_bird ? 'Each bird gets its own message, even when several are heard at once.' : 'When several birds are heard at once, they’re sent in one message.'}</span>
+										<span class="more-title">{wording.varies ? 'Different on each device' : ownWords ? (one ? 'Its own wording' : 'Your own wording') : 'Wrennie’s own wording'}</span>
+										<span class="hint">
+											{#if wording.varies}If you change the wording here, all of them use the new one.{:else if choices.one_per_bird}Each bird gets its own message, even when several are heard at once.{:else}When several birds are heard at once, they’re sent in one message.{/if}
+										</span>
 									</span>
 									<button class="btn btn-line sm" type="button" aria-expanded="false" onclick={() => (editing = true)}>Change the wording</button>
 								</div>
@@ -329,14 +373,20 @@
 						</div>
 						{#if !wide}<div class="in-card">{@render phone()}</div>{/if}
 					</div>
-					{#if place && takesPhoto}
-						<SettingRow
-							label
-							control="switch"
-							title="Include a photo of the bird"
-							hint={listing?.photos ? 'Adds a photo to alerts about a single bird, if the app that receives them can show pictures.' : 'Photos are turned off. Turn them on in Settings → Recordings & photos.'}
-						>
-							<input class="switch" type="checkbox" checked={!!choices.photo && !!listing?.photos} disabled={!listing?.photos} onchange={(e) => flip(e, (on) => ({ config: { photo: on } }))} />
+					{#if pictured.length}
+						<SettingRow label control="switch" title="Include a photo of the bird">
+							{#snippet note()}{@render hint(
+									photo,
+									listing?.photos ? 'Adds a photo to alerts about a single bird, if the app that receives them can show pictures.' : 'Photos are turned off. Turn them on in Settings → Recordings & photos.'
+								)}{/snippet}
+							<input
+								class="switch"
+								type="checkbox"
+								checked={!photo.varies && !!photo.value && !!listing?.photos}
+								indeterminate={photo.varies && !!listing?.photos}
+								disabled={!listing?.photos}
+								onchange={(e) => flip(e, () => photo, (on) => ({ config: { photo: on } }), pictured)}
+							/>
 						</SettingRow>
 					{/if}
 				</SettingGroup>
@@ -390,12 +440,60 @@
 		top: 20px;
 	}
 
-	/* Whose choices the page shows, when alerts go to more than one place. */
+	/* Which device the settings under it are for, when alerts go to more than one: as plain to see as
+	   the card above, so that nobody sets up one device and takes it for all of them. */
 	.whose {
+		padding: 18px 22px 16px;
+	}
+	.whose h2 {
+		font-size: 20px;
+		font-weight: 650;
+		line-height: 1.25;
+		letter-spacing: -0.015em;
+	}
+	.whose p {
+		margin-top: 12px;
+		font-size: 14.5px;
+		line-height: 1.5;
+		color: var(--ink-2);
+	}
+	.devices {
 		display: flex;
-		align-items: center;
 		flex-wrap: wrap;
-		gap: 8px 12px;
+		gap: 10px;
+		margin-top: 12px;
+	}
+	.device {
+		display: inline-flex;
+		align-items: center;
+		gap: 9px;
+		min-width: 0;
+		min-height: 46px;
+		padding: 8px 16px;
+		border: 1.5px solid var(--line-2);
+		border-radius: 14px;
+		background: var(--surface);
+		color: var(--ink-2);
+		font-size: 15px;
+		font-weight: 600;
+		text-align: left;
+		overflow-wrap: anywhere;
+	}
+	.device:hover {
+		border-color: var(--moss);
+		color: var(--ink);
+	}
+	.device[aria-pressed='true'] {
+		border-color: var(--primary);
+		background: var(--primary);
+		color: var(--on-primary);
+	}
+	.varies {
+		font-weight: 650;
+		color: var(--ink);
+	}
+	.how-much .hint {
+		padding: 0 22px 10px;
 	}
 
 	.hint {
@@ -505,8 +603,14 @@
 	}
 
 	@media (max-width: 600px) {
-		.whose .seg button {
-			min-height: 44px;
+		.whose {
+			padding: 16px;
+		}
+		.devices {
+			flex-direction: column;
+		}
+		.how-much .hint {
+			padding: 0 16px 8px;
 		}
 		.how-much h3 {
 			padding: 14px 16px 6px;

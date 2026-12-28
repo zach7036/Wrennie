@@ -7,7 +7,7 @@
 	import { tick, untrack, type Snippet } from 'svelte';
 	import Icon, { type IconName } from './Icon.svelte';
 	import { api, type AlertChoices, type NotifyKind, type NotifyListing, type NotifyTarget, type NotifyTargetIn, type PhoneCode, type PhoneState } from '$lib/api';
-	import { deviceWord, placeName, type Popups } from '$lib/device.svelte';
+	import { deviceWord, PLACE_ICONS, placeName, type Popups } from '$lib/device.svelte';
 	import { ago, time } from '$lib/format';
 	import { appPassword, GMAIL, isAddress, isGmail } from '$lib/mail';
 	import { phonePage } from '$lib/phonelink';
@@ -27,8 +27,8 @@
 		act: (action: () => Promise<unknown>) => Promise<boolean>;
 		/** Whether this browser is one of the places. */
 		popups: Popups;
-		/** A place that hears about birds was added: the page shows its choices. */
-		onadded: (id: number) => void;
+		/** A place that hears about birds was added. */
+		onadded: () => void;
 	} = $props();
 
 	type Form = Exclude<NotifyKind, 'phone' | 'email'>;
@@ -52,15 +52,14 @@
 	}
 
 	// -- the other kinds of place, for whoever knows what they are ---------------------------------
-	const KINDS: { kind: Form; title: string; text: string; icon: IconName }[] = [
-		{ kind: 'apprise', title: 'Another app or service', text: 'Telegram, Discord, Slack, Pushover and over 100 others, through Apprise.', icon: 'bell' },
-		{ kind: 'mqtt', title: 'Home Assistant', text: 'Adds a “last bird” sensor automatically, using MQTT.', icon: 'home' },
-		{ kind: 'birdweather', title: 'BirdWeather', text: 'Share your birds and their recordings on BirdWeather’s map.', icon: 'globe' },
-		{ kind: 'webhook', title: 'Webhook', text: 'Sends a signed message to a web address you choose, for automations.', icon: 'link' },
-		{ kind: 'monitor', title: 'Uptime monitor', text: 'Lets a monitoring service warn you if the station stops listening.', icon: 'now' }
+	const KINDS: { kind: Form; title: string; text: string }[] = [
+		{ kind: 'apprise', title: 'Another app or service', text: 'Telegram, Discord, Slack, Pushover and over 100 others, through Apprise.' },
+		{ kind: 'mqtt', title: 'Home Assistant', text: 'Adds a “last bird” sensor automatically, using MQTT.' },
+		{ kind: 'birdweather', title: 'BirdWeather', text: 'Share your birds and their recordings on BirdWeather’s map.' },
+		{ kind: 'webhook', title: 'Webhook', text: 'Sends a signed message to a web address you choose, for automations.' },
+		{ kind: 'monitor', title: 'Uptime monitor', text: 'Lets a monitoring service warn you if the station stops listening.' }
 	];
 	const kindOf = (kind: string) => KINDS.find((k) => k.kind === kind);
-	const iconOf = (kind: string): IconName => (kind === 'push' ? 'screen' : kind === 'phone' ? 'phone' : kind === 'email' ? 'mail' : (kindOf(kind)?.icon ?? 'bell'));
 	const available = (kind: NotifyKind) => listing?.available[kind] ?? false;
 	const form = $derived(chosen ? kindOf(chosen) : undefined);
 	const MONITOR_MINUTES = [1, 2, 5, 10, 15, 30, 60];
@@ -86,14 +85,14 @@
 	let problem = $state<string | null>(null);
 	let madeKey = $state<string | null>(null);
 
-	/** Add a place; what went wrong is said on the card, where it can be put right. It starts with what is news and nothing more. */
+	/** Add a place; what went wrong is said on the card, where it can be put right. It starts with the settings the other places share (the station's part). */
 	async function add(place: Pick<NotifyTargetIn, 'kind' | 'name' | 'config' | 'secret' | 'test'>): Promise<number | null> {
 		saving = true;
 		problem = null;
 		let made: number | null = null;
 		await act(async () => {
 			try {
-				const answer = await api.addNotifyTarget({ level: 'unusual', daily_summary: false, weekly_report: false, quiet_from: null, quiet_to: null, ...place });
+				const answer = await api.addNotifyTarget(place);
 				madeKey = answer.signing_key ?? null;
 				made = answer.target.id;
 			} catch (e) {
@@ -101,7 +100,7 @@
 			}
 		});
 		saving = false;
-		if (made !== null && place.kind !== 'birdweather' && place.kind !== 'monitor') onadded(made);
+		if (made !== null && place.kind !== 'birdweather' && place.kind !== 'monitor') onadded();
 		return made;
 	}
 
@@ -142,7 +141,7 @@
 			const mine = targets.find((t) => t.kind === 'push');
 			if (mine) {
 				tested = { ...tested, [mine.id]: { ok: true, message: `Alerts will come to this ${word}. Send a test to see one.` } };
-				onadded(mine.id);
+				onadded();
 			}
 		}
 	}
@@ -192,7 +191,7 @@
 	});
 	async function connected(id: number) {
 		await act(async () => {});
-		onadded(id);
+		onadded();
 		if (view === 'phone') return void (await show('phone')); // (it says so in the steps' place, until it is put away)
 		tested = { ...tested, [id]: { ok: true, message: 'Connected. A test alert should show on your phone within a few seconds.' } };
 	}
@@ -435,7 +434,7 @@
 				{@const ready = available(k.kind) && (k.kind !== 'birdweather' || !!listing?.location_set)}
 				<li>
 					<button class="kind" type="button" onclick={() => show(k.kind)} disabled={!ready}>
-						<span class="icon-tile"><Icon name={k.icon} size={20} /></span>
+						<span class="icon-tile"><Icon name={PLACE_ICONS[k.kind]} size={20} /></span>
 						<span class="kind-text">
 							<span class="name">{k.title}</span>
 							<span class="hint">
@@ -518,7 +517,7 @@
 				{@const name = nameOf(t)}
 				<li class="target" class:off={!t.enabled}>
 					<div class="target-line">
-						<span class="icon-tile"><Icon name={iconOf(t.kind)} size={21} /></span>
+						<span class="icon-tile"><Icon name={PLACE_ICONS[t.kind]} size={21} /></span>
 						<span class="who">
 							<span class="name">{name}</span>
 							<span class="sub">{kindOf(t.kind) ? `${kindOf(t.kind)!.title} · ` : ''}<span class="state {s.tone}">{s.text}</span></span>

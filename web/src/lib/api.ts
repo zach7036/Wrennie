@@ -1062,11 +1062,12 @@ export interface NotifyTarget {
 export interface NotifyTargetIn {
 	kind: NotifyKind;
 	name: string;
-	level: NotifyLevel;
-	daily_summary: boolean;
-	weekly_report: boolean;
-	quiet_from: string | null;
-	quiet_to: string | null;
+	/** What isn't chosen when a place is added starts as the other places have it. */
+	level?: NotifyLevel;
+	daily_summary?: boolean;
+	weekly_report?: boolean;
+	quiet_from?: string | null;
+	quiet_to?: string | null;
 	config: Record<string, unknown>;
 	secret: Record<string, unknown>;
 	/** Send it a test at once, and keep it only if that goes (what went wrong is the error otherwise). */
@@ -1120,11 +1121,20 @@ export interface Backups {
 	restore_pending: string | null;
 	/** What the staged full backup holds, when that is what is waiting. */
 	restore_full: StagedBackup | null;
+	/** A backup that was sent and checked out, while nobody has said whether to restore it. */
+	restore_offered: StagedBackup | null;
 	/** The restore that couldn't be done when Wrennie last started, and why: the station is as it was. */
 	restore_problem: { name: string; message: string | null; at_utc_ms: number | null } | null;
 	/** About how large a full backup, recordings and all, would be; and the recordings that only play from a
 	 * BirdNET-Pi's own folder, which it leaves out. */
-	full: { bytes: number; recordings: number; linked: number; linked_bytes: number };
+	full: {
+		bytes: number;
+		recordings: number;
+		linked: number;
+		linked_bytes: number;
+		/** Whether someone is downloading one right now. Starting over waits for it. */
+		downloading: boolean;
+	};
 }
 
 /** A backup that was sent to the station and checked out. ``created`` is YYYYMMDD-HHMMSS, in UTC. */
@@ -1136,6 +1146,8 @@ export interface StagedBackup {
 	recordings?: number;
 	/** Recordings its detections had that it doesn't hold whole. */
 	missing?: number;
+	/** Recordings it holds that are empty, or shorter than they were when they were saved. */
+	damaged?: number;
 	/** Recordings that were only linked from a BirdNET-Pi's own folder, and aren't on this station. */
 	linked?: number;
 	bytes?: number;
@@ -1727,7 +1739,13 @@ export interface UpdateState {
 /** What starting over would remove (and, afterwards, what it did). */
 export interface StartOver {
 	detections: number;
+	/** The station's own recordings of birds, and of other sounds. */
 	recordings: number;
+	other_recordings: number;
+	/** Recordings that only play from a BirdNET-Pi's own folder: those files stay. */
+	linked: number;
+	/** What waits in Recently deleted. */
+	deleted: number;
 	answers: number;
 	days: number;
 	bytes: number;
@@ -2092,6 +2110,8 @@ export const api = {
 	backups: () => request<Backups>('/api/v2/backups'),
 	backUpNow: () => post<Backups['task']>('/api/v2/backups', {}),
 	stageRestore: (name: string) => post<{ staged: string; created: string; message: string }>(`/api/v2/backups/${encodeURIComponent(name)}/restore`, {}),
+	/** Restore the backup that was sent, now that what it holds has been seen. */
+	acceptRestore: () => post<{ staged: string }>('/api/v2/backups/restore/accept', {}),
 	restoreAgain: () => post<{ staged: string }>('/api/v2/backups/restore/again', {}),
 	cancelRestore: () => del<{ staged: null }>('/api/v2/backups/restore'),
 	tidyPreview: () => request<TidyPreview>('/api/v2/storage/tidy'),

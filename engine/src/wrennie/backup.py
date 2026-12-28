@@ -15,8 +15,10 @@ what was sent. It is tried again only when asked for: a restart weeks later must
 back to an old day by itself. One cut short by a power cut is finished at the next start.
 
 A backup sent from someone's device is checked the same way and kept beside the others (the last
-two). The full backup, with the station's recordings, is its own file and its own module
-(``fullbackup.py``): it is far too large to keep here.
+two). Then it is offered (``restore-offered``): the Backups page says what is in it and what it is
+missing, and nothing is restored, whenever Wrennie restarts, until someone says so. The full backup,
+with the station's recordings, is its own file and its own module (``fullbackup.py``): it is far too
+large to keep here.
 
 A backup without passwords leaves the station only those of its own that still fit what the backup
 puts in its place (``passwords.py``).
@@ -49,6 +51,7 @@ NAME = re.compile(r"^wrennie-(daily|weekly|update|migration|manual|restore|uploa
 MIGRATION_COPY = re.compile(r"^wrennie-v\d+-\d+\.db$")
 PENDING = "restore-pending"
 UNDERWAY = "underway"  # PENDING's second line, once the station's own files are being moved
+OFFERED = "restore-offered"  # a backup that was sent and checked, and that nobody has decided on yet
 PROBLEM = "restore-problem"  # the restore that couldn't be done at the last start, and why
 FULL = "full"  # what PENDING holds when it is the staged full backup that is to be restored
 SPARE = 100 * 1024**2
@@ -119,7 +122,7 @@ def prune(data: DataDir, *, using: str | None = None) -> list[str]:
     """Remove backups beyond what's kept for each reason; returns the names removed. One that is to
     be restored stays, however old: at the next start, after a try that failed, or right now
     (``using``)."""
-    wanted = {using, pending(data), (problem(data) or {}).get("name")}
+    wanted = {using, pending(data), (problem(data) or {}).get("name"), (offered(data) or {}).get("name")}
     removed = []
     seen: dict[str, int] = {}
     for item in listing(data):
@@ -470,10 +473,49 @@ def stage(data: DataDir, name: str) -> dict:
     """From the app: check a backup and mark it to be restored when Wrennie next starts."""
     if not NAME.match(name):
         raise BackupError("That isn't one of the station's backups.")
+    from . import fullbackup
+
     manifest = check(data.backups / name, data)
     room_to_restore(data, int(manifest["files"]["wrennie.db"].get("bytes") or 0))
     mark(data, name)
+    fullbackup.discard(data)  # (one that was sent gives way to this one: it is large)
     return manifest
+
+
+def offer(data: DataDir, held: dict) -> None:
+    """A backup that was sent has checked out: what it holds (``held``, with its ``name``) waits for
+    someone to decide. Whatever was to be restored before it gives way."""
+    for marker in (PENDING, PROBLEM):
+        (data.root / marker).unlink(missing_ok=True)
+    temp = data.root / (OFFERED + ".new")
+    temp.write_text(json.dumps(held), encoding="utf-8")
+    os.replace(temp, data.root / OFFERED)
+
+
+def offered(data: DataDir) -> dict | None:
+    """What the backup that was sent holds, while nobody has said whether to restore it."""
+    from . import fullbackup
+
+    try:
+        held = json.loads((data.root / OFFERED).read_text(encoding="utf-8"))
+        name = held["name"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    there = fullbackup.staged(data) if name == FULL else NAME.match(name) and (data.backups / name).is_file()
+    return held if there else None
+
+
+def accept(data: DataDir) -> str:
+    """Restore the backup that was sent, when Wrennie next starts. Returns its name."""
+    held = offered(data)
+    if held is None:
+        raise BackupError("The backup you uploaded is no longer on the station. Upload it again.")
+    if held["name"] == FULL:
+        room_to_restore(data)  # (what it holds is on the disk already)
+        mark(data, FULL)
+    else:
+        stage(data, held["name"])
+    return held["name"]
 
 
 def mark(data: DataDir, name: str, *, underway: bool = False) -> None:
@@ -482,7 +524,8 @@ def mark(data: DataDir, name: str, *, underway: bool = False) -> None:
     temp = data.root / (PENDING + ".new")
     temp.write_text(name + (f"\n{UNDERWAY}" if underway else ""), encoding="utf-8")
     os.replace(temp, data.root / PENDING)
-    (data.root / PROBLEM).unlink(missing_ok=True)
+    for marker in (PROBLEM, OFFERED):
+        (data.root / marker).unlink(missing_ok=True)
 
 
 def again(data: DataDir) -> str:
@@ -533,8 +576,8 @@ def cancel(data: DataDir) -> None:
     """Don't restore after all (a staged full backup is removed: it is large)."""
     from . import fullbackup
 
-    (data.root / PENDING).unlink(missing_ok=True)
-    (data.root / PROBLEM).unlink(missing_ok=True)
+    for marker in (PENDING, PROBLEM, OFFERED):
+        (data.root / marker).unlink(missing_ok=True)
     fullbackup.discard(data)
 
 
@@ -542,11 +585,11 @@ def apply_staged(data: DataDir) -> str | None:
     """At start, before the database is opened: do a restore the app asked for."""
     from . import fullbackup
 
+    fullbackup.sweep(data)  # what an upload that was cut short left behind
     name = pending(data)
     if name is None:
-        held = problem(data)
-        if held is None or held["name"] != FULL:
-            fullbackup.discard(data)  # what an upload that was cut short left behind
+        if FULL not in [(held or {}).get("name") for held in (problem(data), offered(data))]:
+            fullbackup.discard(data)
         return None
     resumed = UNDERWAY in _marked(data)[1:]
 

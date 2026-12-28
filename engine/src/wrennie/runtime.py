@@ -35,15 +35,18 @@ def open_store(data: DataDir, *, starting: bool = False):
     process, a command run beside a station that is up) leaves a waiting restore alone: putting a
     database in the place of one that is in use would break it.
     """
-    from . import backup
+    from . import backup, startover
     from .store import Repository, connect, migrate
 
-    if starting and not backup.running(data) and (restored := backup.apply_staged(data)):
+    alone = starting and not backup.running(data)
+    if alone and (restored := backup.apply_staged(data)):
         log.info("restored the station from %s", restored)
     con = connect(data.db_path)
     before, after = migrate(con, backup_dir=data.backups)
     if after != before:
         backup.prune(data)  # keeps the two newest copies made before migrations
+    if alone:
+        startover.settle(con, data)
     repo = Repository(con)
     _settle_afresh(repo)
     return con, repo

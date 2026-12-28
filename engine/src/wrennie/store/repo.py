@@ -44,6 +44,7 @@ STANDING_RULES = "standing.rules"
 # the location model doesn't expect counts on a person's yes alone; a new bird waits for one. 4: a
 # new bird that is likely here counts at once)
 STANDING_RULES_NOW = "4"
+HIGHEST = "events.highest"  # the highest number a detection has had, noted before any is deleted for good
 # Two detections of one bird, on one microphone, no further apart than this are one: how a bout is
 # put together as it is heard (``detect.EventBuilder``), and so how one a person moves to the bird
 # is counted (``Repository._count_once``).
@@ -85,6 +86,18 @@ class ReviewResult:
     replayed: bool  # True when this request_id had already been applied
     batch: str | None = None  # what ties the answers of a whole visit together
     count: int = 1  # how many detections the answer was given to
+
+
+def note_highest(con: sqlite3.Connection) -> None:
+    """Remember the highest number any detection has had, before some are removed for good: numbers
+    carry on from there. Alerts, and the pages someone has open, go by the last one they were told of."""
+    con.execute(
+        """INSERT OR REPLACE INTO meta (key, value)
+           SELECT ?, CAST(max(coalesce((SELECT max(id) FROM events), 0),
+                              coalesce((SELECT max(id) FROM deleted_events), 0),
+                              coalesce((SELECT CAST(value AS INTEGER) FROM meta WHERE key = ?), 0)) AS TEXT)""",
+        (HIGHEST, HIGHEST),
+    )
 
 
 class Repository:
@@ -211,14 +224,19 @@ class Repository:
             # A detection never takes the number of one waiting in Recently deleted (SQLite would
             # hand out the newest number again once its row is gone), so putting that one back, its
             # recording's file and the alerts already sent about it can't be confused with this one.
+            # Nor of one deleted for good (HIGHEST): alerts go by the number they had got to, and
+            # would take this one for a bird they had told of.
             cur = self.con.execute(
                 """INSERT INTO events (id, species_id, source_id, model_id, start_utc_ms, end_utc_ms, tz_offset_min,
                        local_date, local_hour, max_conf, mean_conf, hits, best_offset_ms, auto_status, status,
                        flags, origin, legacy_ref)
                    VALUES ((SELECT max(coalesce((SELECT max(id) FROM events), 0),
-                                       coalesce((SELECT max(id) FROM deleted_events), 0)) + 1),
+                                       coalesce((SELECT max(id) FROM deleted_events), 0),
+                                       coalesce((SELECT CAST(value AS INTEGER) FROM meta
+                                                 WHERE key = ?), 0)) + 1),
                            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
+                    HIGHEST,
                     species_id,
                     source_id,
                     model_id,
@@ -947,6 +965,8 @@ class Repository:
                         "SELECT id FROM deleted_events WHERE deleted_utc_ms < ?", (before_ms or 0,)
                     )
                 ]
+            if event_ids:
+                note_highest(self.con)
             for chunk in _chunks(event_ids):
                 marks = ",".join("?" * len(chunk))
                 out["clips"] += [

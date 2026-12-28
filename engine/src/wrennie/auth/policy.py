@@ -106,6 +106,7 @@ RULES: list[tuple[frozenset[str], re.Pattern[str], str]] = [
         ("DELETE", r"/api/v2/backups/restore", "admin"),
         ("POST", r"/api/v2/backups/upload", "admin"),
         ("POST", r"/api/v2/backups/restore/again", "admin"),
+        ("POST", r"/api/v2/backups/restore/accept", "admin"),
         ("GET", r"/api/v2/backups/[A-Za-z0-9._-]+", "admin"),
         ("POST", r"/api/v2/backups/[A-Za-z0-9._-]+/restore", "admin"),
         ("POST", r"/api/v2/(models/install|import/birdnetpi|setup/finish)", "admin"),

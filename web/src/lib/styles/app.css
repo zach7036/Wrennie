@@ -987,6 +987,10 @@ p {
 .switch:checked::after {
 	transform: translateX(18px);
 }
+/* (On for some and off for others: halfway.) */
+.switch:indeterminate::after {
+	transform: translateX(9px);
+}
 .switch:focus-visible {
 	outline: 2px solid var(--moss);
 	outline-offset: 2px;

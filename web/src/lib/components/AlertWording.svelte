@@ -1,30 +1,33 @@
 <script lang="ts">
 	/**
-	 * One place alerts go, in its own words: the title and message (with what a message can say, a
-	 * click away), and how they read for several birds at once, or a message for each bird instead.
-	 * The page's picture of the alert follows as you type (``live``); nothing changes until Save.
+	 * What an alert says, in someone's own words, for one place alerts go or for all of them at once:
+	 * the title and message (with what a message can say, a click away), and how they read for several
+	 * birds at once, or a message for each bird instead. The page's picture of the alert follows as you
+	 * type (``live``); nothing changes until Save.
 	 */
 	import { untrack } from 'svelte';
-	import { api, ApiError, type AlertChoices, type AlertPreview, type NotifyListing, type NotifyTarget } from '$lib/api';
+	import { api, ApiError, type AlertChoices, type AlertPreview, type NotifyListing } from '$lib/api';
 
 	let {
-		target,
+		config: before,
 		listing,
 		live = $bindable(null),
-		onsaved,
+		save: keep,
 		onclose
 	}: {
-		target: NotifyTarget;
+		/** The wording as it stands. */
+		config: AlertChoices;
 		/** What a message can say. */
 		listing: NotifyListing;
 		/** How the wording reads as it stands, as the station answers, for whoever draws the alert. */
 		live?: { preview: AlertPreview; several: boolean } | null;
-		onsaved: () => void | Promise<void>;
+		/** Keep the wording; what the station says is wrong with it is thrown. */
+		save: (wording: AlertChoices) => Promise<void>;
 		onclose: () => void;
 	} = $props();
 
-	const config = untrack(() => target.config as AlertChoices);
-	const uid = untrack(() => `wording-${target.id}`);
+	const config = untrack(() => before);
+	const uid = $props.id();
 	let title = $state(config.title ?? '');
 	let body = $state(config.body ?? '');
 	let manyTitle = $state(config.many_title ?? '');
@@ -92,16 +95,13 @@
 		saving = true;
 		error = null;
 		try {
-			await api.changeNotifyTarget(target.id, {
-				config: {
-					title,
-					body,
-					many_title: several && !onePerBird ? manyTitle : '',
-					many_line: several && !onePerBird ? manyLine : '',
-					one_per_bird: onePerBird
-				}
+			await keep({
+				title,
+				body,
+				many_title: several && !onePerBird ? manyTitle : '',
+				many_line: several && !onePerBird ? manyLine : '',
+				one_per_bird: onePerBird
 			});
-			await onsaved();
 			onclose();
 		} catch (e) {
 			error = e instanceof ApiError || e instanceof Error ? e.message : String(e);

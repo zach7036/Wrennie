@@ -10,6 +10,7 @@ import io
 import json
 import logging
 import os
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -38,6 +39,7 @@ from wrennie import (
     update,
 )
 from wrennie.api import create_app
+from wrennie.api.livefeed import sse_messages
 from wrennie.audio.sources import ProcessSource
 from wrennie.config import SecretStore, SettingsStore
 from wrennie.engine import RESTART_KEY
@@ -47,6 +49,7 @@ from wrennie.notify.targets import Targets
 from wrennie.runtime import beside_birdnet_pi, birdnet_pi_stream, build_engine, live_sources, not_listening
 from wrennie.settings import Detection, FrontPage, Pause, Settings, Source
 from wrennie.store import Repository, connect
+from wrennie.timeutil import local_stamp
 
 DAY_MS = 24 * 3600 * 1000
 
@@ -914,8 +917,8 @@ def test_starting_over_removes_what_was_heard_and_keeps_the_station(tmp_path, mo
     cardinal = s.repo.ensure_species(*CARDINAL)
     s.repo.set_pref(cardinal, favorite=1, alerts="every")
     s.repo.add_note(species_id=cardinal, event_id=wren, local_date=TODAY, body="At the feeder")
-    s.repo.set_meta("notify.cursor", "999")
-    gone = s.heard(*CARDINAL, at(TODAY, "08:00"))
+    highest = gone = s.heard(*CARDINAL, at(TODAY, "08:00"))
+    s.repo.set_meta("notify.cursor", str(highest))
     s.repo.move_to_deleted([gone], user_id=None, now_ms=NOW)
     targets = Targets(s.con, SecretStore(s.data.root))
     targets.add("webhook", "Kitchen", now_ms=NOW, secret={"url": "http://127.0.0.1:9/hook"})
@@ -923,6 +926,7 @@ def test_starting_over_removes_what_was_heard_and_keeps_the_station(tmp_path, mo
 
     going = startover.what_goes(s.con, s.data)
     assert (going["detections"], going["recordings"], going["answers"], going["days"]) == (21, 1, 1, 21)
+    assert (going["other_recordings"], going["linked"], going["deleted"]) == (0, 0, 1)
     assert going["bytes"] == 4000 + 11 + 4  # the recording, the stray file, what waited in the trash
     # The station listens all the while. A recording it saves once the old ones are out of the
     # way belongs to the new history, and stays.
@@ -945,7 +949,7 @@ def test_starting_over_removes_what_was_heard_and_keeps_the_station(tmp_path, mo
         assert count(table) == 0, table
     assert not (s.data.clips / "x").exists() and not s.data.trash.exists()
     assert (s.data.clips / "new" / "1.flac").exists()
-    assert not list(s.data.root.glob("*.removing-*"))  # what was moved out of the way is gone too
+    assert not list(s.data.root.glob("*.starting-over-*"))  # what was moved out of the way is gone too
     # The station itself is as it was: its settings, what was decided about each bird, where alerts
     # go, and the notes (which no longer point at a detection).
     assert s.data.load() == before
@@ -953,12 +957,122 @@ def test_starting_over_removes_what_was_heard_and_keeps_the_station(tmp_path, mo
     assert [t.name for t in targets.all()] == ["Kitchen"]
     assert s.con.execute("SELECT body, event_id FROM notes").fetchone()[:] == ("At the feeder", None)
     assert count("species") == 2
-    # Alerts start from the new history: the place they had got to in the old one is forgotten.
-    assert s.repo.get_meta("notify.cursor") is None
     assert s.con.execute("PRAGMA foreign_keys").fetchone()[0] == 1
     # And it carries on: the next bird is the first of a new history.
     again = s.heard(*WREN, at(TODAY, "09:00"))
-    assert s.con.execute("SELECT count(*) FROM daily_species").fetchone()[0] == 1 and again >= 1
+    assert s.con.execute("SELECT count(*) FROM daily_species").fetchone()[0] == 1
+    # Under a number of its own: alerts, and the pages someone has open, go by the last one they were
+    # told of, and would have kept quiet until the new history had grown as long as the old one.
+    assert again > highest
+    assert [m.split("\n")[0] for m in sse_messages(s.con, highest)[0]] == [f"id: {again}"]
+    assert delivery.follow(s.con, targets.all(), NOW, TZ, s.data.load().location) == 1
+
+
+def test_starting_over_names_everything_it_would_remove(tmp_path):
+    """A station that has heard only dogs and engines has recordings too, and they go."""
+    s = Station(tmp_path)
+    assert not any(startover.what_goes(s.con, s.data).values())
+    stamp = local_stamp(NOW, TZ)
+    mic = s.repo.ensure_source("mic", "alsa")
+    dog = s.repo.add_other_sound(
+        "Dog", source_id=mic, start_ms=NOW, end_ms=NOW + 3000, stamp=stamp, max_conf=0.9, hits=2
+    )
+    (s.data.clips / "sounds").mkdir(parents=True)
+    (s.data.clips / "sounds" / "1.flac").write_bytes(b"woof")
+    s.repo.set_sound_recording(dog, "sounds/1.flac", codec="flac", duration_ms=6000, size_bytes=4)
+    going = startover.what_goes(s.con, s.data)
+    assert {k: v for k, v in going.items() if v} == {"other_recordings": 1, "bytes": 4}
+    # One that only plays from a BirdNET-Pi's own folder isn't the station's to remove.
+    theirs = tmp_path / "BirdSongs" / "wren.wav"
+    theirs.parent.mkdir()
+    theirs.write_bytes(b"a recording BirdNET-Pi keeps")
+    wren = s.heard(*WREN, at(TODAY, "07:10"))
+    s.repo.add_clip(
+        wren, str(theirs), codec="wav", sample_rate=48000, duration_ms=1, size_bytes=28, external=True
+    )
+    going = startover.what_goes(s.con, s.data)
+    assert (going["detections"], going["recordings"], going["linked"]) == (1, 0, 1)
+    assert startover.start_over(s.data)["other_recordings"] == 1
+    assert not (s.data.clips / "sounds").exists() and theirs.exists()
+
+
+def _a_station_with_recordings(tmp_path) -> Station:
+    s = Station(tmp_path)
+    wren = s.heard(*WREN, at(TODAY, "07:10"))
+    s.repo.add_clip(wren, "x/1.flac", codec="flac", sample_rate=48000, duration_ms=6000, size_bytes=4)
+    for folder, name in ((s.data.clips, "x/1.flac"), (s.data.trash, "y/2.flac")):
+        (folder / name).parent.mkdir(parents=True)
+        (folder / name).write_bytes(b"fLaC")
+    return s
+
+
+def _whole(s: Station) -> bool:
+    """Whether its detection and both of its recordings are where they belong, and nothing is left over."""
+    there = (s.data.clips / "x" / "1.flac").is_file() and (s.data.trash / "y" / "2.flac").is_file()
+    events = s.con.execute("SELECT count(*) FROM events").fetchone()[0]
+    return there and events >= 1 and not list(s.data.root.glob("*.starting-over-*"))
+
+
+@pytest.mark.parametrize("when", ("beginning", "removing"))
+def test_a_start_that_fails_puts_every_recording_back(tmp_path, monkeypatch, when):
+    s = _a_station_with_recordings(tmp_path)
+    app = create_app(s.data, clock=lambda: NOW)
+    admin = signed_in(app, s.data)
+    set_aside, real = startover._set_aside, startover.connect
+
+    def and_a_bird_sings(data):
+        going = set_aside(data)
+        (data.clips / "x").mkdir(parents=True)
+        (data.clips / "x" / "2.flac").write_bytes(b"new!")
+        return going
+
+    class Busy:
+        """The station's database, on a day when it can't be written to."""
+
+        def __init__(self, con):
+            self._con = con
+
+        def __getattr__(self, name):
+            return getattr(self._con, name)
+
+        def execute(self, sql, *args):
+            if sql.startswith("BEGIN" if when == "beginning" else "DELETE FROM outbox"):
+                raise sqlite3.OperationalError("database is locked")
+            return self._con.execute(sql, *args)
+
+    monkeypatch.setattr(startover, "_set_aside", and_a_bird_sings)
+    monkeypatch.setattr(startover, "connect", lambda path: Busy(real(path)))
+    failed = admin.post("/api/v2/start-over", json={"confirm": "start over"})
+    assert failed.status_code == 503 and "nothing was deleted" in failed.json()["detail"]
+    assert _whole(s) and (s.data.clips / "x" / "2.flac").read_bytes() == b"new!"
+    # And it can be done after all, once the database can be written to.
+    monkeypatch.undo()
+    assert admin.post("/api/v2/start-over", json={"confirm": "start over"}).json()["detections"] == 1
+    assert not s.data.clips.exists()
+
+
+def test_a_start_cut_short_by_a_power_cut_is_settled_at_the_next_one(tmp_path, monkeypatch):
+    s = _a_station_with_recordings(tmp_path)
+    # The power went before the detections were removed: their recordings go back.
+    startover._set_aside(s.data)
+    assert not s.data.clips.exists() and not _whole(s)
+    con, _ = wrennie.runtime.open_store(s.data)  # (a helper process touches nothing)
+    con.close()
+    assert not s.data.clips.exists()
+    con, _ = wrennie.runtime.open_store(s.data, starting=True)
+    con.close()
+    assert _whole(s)
+    # It went after: they are on their way out, and what the station has saved since stays.
+    with monkeypatch.context() as patch:
+        patch.setattr(startover.shutil, "rmtree", lambda *_a, **_k: None)
+        startover.start_over(s.data)
+    assert list(s.data.root.glob("clips.starting-over-*"))
+    (s.data.clips / "x").mkdir(parents=True)
+    (s.data.clips / "x" / "1.flac").write_bytes(b"new!")
+    con, _ = wrennie.runtime.open_store(s.data, starting=True)
+    con.close()
+    assert (s.data.clips / "x" / "1.flac").read_bytes() == b"new!" and not s.data.trash.exists()
+    assert not list(s.data.root.glob("*.starting-over-*"))
 
 
 # -- a newer version -------------------------------------------------------------------------------

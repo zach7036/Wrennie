@@ -198,6 +198,28 @@ def test_alerts_are_queued_once_and_only_for_live_birds(station):
     ]
 
 
+def test_a_bird_after_one_deleted_for_good_is_told_of_all_the_same(station):
+    """Alerts go by the number of the last detection they looked at, and SQLite gives the number of a
+    row that is gone to the next one: the birds after a clearing out would have come in silence."""
+    s = station
+    s.targets().add("webhook", "Kitchen", now_ms=NOW, level="everything", secret={"url": "https://x.example"})
+
+    def follow() -> int:
+        return delivery.follow(s.con, s.targets().all(), NOW, TZ, s.data.load().location)
+
+    follow()
+    old = [s.heard(f"Avis {n}", f"Bird {n}", at(TODAY, f"05:0{n}")) for n in range(3)]
+    assert follow() == 3
+    s.repo.move_to_deleted(old, user_id=None, now_ms=NOW)
+    s.repo.purge_deleted(event_ids=old)
+    new = [s.heard(f"Avis {n}", f"Bird {n}", at(TODAY, f"05:4{n}")) for n in (4, 5, 6)]
+    assert min(new) > max(old) and follow() == 3
+    # Nor after a second clearing out, of everything that waits in Recently deleted.
+    s.repo.move_to_deleted(new, user_id=None, now_ms=NOW)
+    s.repo.purge_deleted(before_ms=NOW + 1)
+    assert s.heard("Avis 7", "Bird 7", at(TODAY, "05:57")) > max(new) and follow() == 1
+
+
 def test_a_bird_set_to_never_stays_quiet(station):
     s = station
     t = s.targets()
@@ -809,6 +831,52 @@ def test_targets_in_the_app(station):
     assert SecretStore(s.data.root).target(target_id) == {}
 
 
+def test_a_new_place_starts_with_the_settings_the_others_share(station):
+    s = station
+    app = create_app(s.data, clock=lambda: NOW)
+    admin = signed_in(app, s.data)
+
+    def add(kind: str = "email", **more) -> dict:
+        config = {"address": "ann@gmail.com", "host": "smtp.gmail.com"} if kind == "email" else {}
+        secret = {"password": "x"} if kind == "email" else {"url": "https://hooks.example/x"}
+        body = {"kind": kind, "name": f"No. {len(s.targets().all())}", "config": config, "secret": secret}
+        made = admin.post("/api/v2/notify/targets", json={**body, **more})
+        assert made.status_code == 200, made.text
+        return made.json()["target"]
+
+    def change(target: dict, **to) -> None:
+        assert admin.patch(f"/api/v2/notify/targets/{target['id']}", json=to).status_code == 200
+
+    own = {"address": "ann@gmail.com", "host": "smtp.gmail.com"}
+    first = add()  # the first one: Wrennie's own settings
+    assert (first["level"], first["quiet_from"], first["config"]) == ("unusual", None, own)
+
+    # The next has what was set for it: every place gets the same until someone gives one its own.
+    ours = {"gap_minutes": 60, "photo": True, "possible": True, "title": "Heard: {bird}"}
+    change(first, level="everything", quiet_from="21:00", quiet_to="07:00", weekly_report=True, config=ours)
+    second = add()
+    assert (second["level"], second["quiet_from"], second["quiet_to"]) == ("everything", "21:00", "07:00")
+    assert second["weekly_report"] and not second["daily_summary"] and second["config"] == {**own, **ours}
+    # What is chosen as it is added wins, and so does each setting left out.
+    third = add(level="firsts", quiet_from=None, config={**own, "gap_minutes": 5})
+    assert (third["level"], third["quiet_from"], third["config"]["gap_minutes"]) == ("firsts", None, 5)
+    assert third["weekly_report"] and third["config"]["title"] == "Heard: {bird}"
+    # Where they differ, it is Wrennie's own again.
+    fourth = add()
+    assert (fourth["level"], fourth["quiet_from"]) == ("unusual", None)
+    assert fourth["config"] == {**own, "photo": True, "possible": True, "title": "Heard: {bird}"}
+
+    # A program that reads what it is sent keeps its wording to itself, and gets nobody else's.
+    for t in s.targets().all():
+        s.targets().remove(t.id)
+    hook = add("webhook", config={"title": "{scientific}", "one_per_bird": True, "gap_minutes": 0})
+    phone = s.targets().shared("phone")
+    assert phone == {"level": "unusual", "quiet_from": None, "quiet_to": None, "config": {"gap_minutes": 0}}
+    # One that hears of no birds, only the report, isn't gone by: a new phone would never say a word.
+    change(hook, level="reports", weekly_report=True)
+    assert s.targets().shared("phone") == {} == s.targets().shared("birdweather")
+
+
 # -- Web Push ------------------------------------------------------------------------------------
 
 
@@ -1145,6 +1213,7 @@ def test_subscribing_a_browser_in_the_app(station, monkeypatch):
         json={"endpoint": "https://push.example/laptop", "keys": {"p256dh": "k2", "auth": "a2"}},
     )
     assert again.json()["target"]["id"] == made.json()["target"]["id"]  # one "Pop-ups" target
+    assert again.json()["target"]["level"] == "unusual"
     # A browser at a plain http address can't ask itself whether it gets alerts: the station says.
     here = {"endpoint": "https://push.example/laptop"}
     assert member.post("/api/v2/push/here", json=here).json() == {"on": True}
@@ -1156,3 +1225,16 @@ def test_subscribing_a_browser_in_the_app(station, monkeypatch):
     assert member.post(
         "/api/v2/push/unsubscribe", json={"endpoint": "https://push.example/phone"}
     ).json() == {"removed": True}
+    # Pop-ups that every browser was taken off of are new again: they get what the other places share.
+    pops = made.json()["target"]["id"]
+    s.targets().update(pops, {"level": "firsts", "config": {"title": "Old words"}})
+    member.post("/api/v2/push/unsubscribe", json={"endpoint": "https://push.example/laptop"})
+    s.targets().add(
+        "webhook", "Home", now_ms=NOW, level="everything", secret={"url": "https://hooks.example/x"}
+    )
+    back = member.post(
+        "/api/v2/push/subscriptions",
+        json={"endpoint": "https://push.example/desk", "keys": {"p256dh": "k", "auth": "a"}},
+    )
+    now = back.json()["target"]
+    assert (now["id"], now["level"], now["config"]) == (pops, "everything", {})

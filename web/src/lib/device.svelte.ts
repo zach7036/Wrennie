@@ -8,6 +8,7 @@
  * What the browser answers is handed straight back to this page and saved on the station. The
  * alerts themselves never go through the website.
  */
+import type { IconName } from '$components/Icon.svelte';
 import { api, type NotifyTarget } from './api';
 
 /** Wrennie's website. */
@@ -36,6 +37,18 @@ export function atHome(host: string): boolean {
 	}
 	return parts.length === 1 || /\.(local|localhost|lan|home|internal|localdomain|box|home\.arpa|ts\.net)$/.test(name);
 }
+
+/** The drawing beside a place alerts go. */
+export const PLACE_ICONS: Record<NotifyTarget['kind'], IconName> = {
+	push: 'screen',
+	phone: 'phone',
+	email: 'mail',
+	apprise: 'bell',
+	mqtt: 'home',
+	birdweather: 'globe',
+	webhook: 'link',
+	monitor: 'now'
+};
 
 /** What a place alerts go is called. Pop-ups go to every browser that asked: they are named by whether this one did. */
 export function placeName(t: NotifyTarget, devices: number, popups: Popups): string {

@@ -1,15 +1,17 @@
 """The full backup: the database, the settings and every recording in one .tar, made as it is
 downloaded and read back as it is uploaded. A backup put into another station brings everything
 with it; nothing in an uploaded file is trusted; and what is uploaded only takes the station's
-place when Wrennie next starts."""
+place when someone has seen what it holds and said so, and Wrennie next starts."""
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import io
 import json
 import os
 import shutil
+import sqlite3
 import tarfile
 import time
 from collections import namedtuple
@@ -18,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import signed_in
-from wrennie import backup, cli, fullbackup
+from wrennie import backup, cli, fullbackup, startover
 from wrennie.api import create_app
 from wrennie.demo import seed_demo
 from wrennie.runtime import open_store
@@ -644,30 +646,178 @@ def test_the_app_downloads_a_full_backup_and_takes_one_back(station, tmp_path):
         and "upload stopped before the whole backup arrived" in refused.json()["detail"]
     )
     assert admin2.get("/api/v2/backups").json()["restore_pending"] is None
+    assert admin2.post("/api/v2/backups/restore/accept").status_code == 422  # (there is nothing to accept)
+
+    def restart() -> bool:
+        """Whether it is the backed-up station after a restart."""
+        con, _ = open_store(there, starting=True)
+        con.close()
+        return count(there) == heard
+
+    # What it holds is said first. However often Wrennie restarts, nothing is restored until it is asked for.
     taken = admin2.post("/api/v2/backups/upload", content=sent.content).json()
-    assert taken["staged"]["kind"] == "full" and "will be replaced" in taken["message"]
+    assert taken["staged"]["kind"] == "full" and "Nothing changes until you choose" in taken["message"]
+    assert not restart() and not restart()
     listing = admin2.get("/api/v2/backups").json()
-    assert listing["restore_pending"] == "full" and listing["restore_full"]["station"] == "Maple Lane"
-    assert listing["restore_full"]["recordings"] == sum(n.startswith("clips/") for n in held)
+    assert listing["restore_pending"] is None and listing["restore_full"] is None
+    assert listing["restore_offered"] == taken["staged"]
+    assert taken["staged"]["station"] == "Maple Lane" and taken["staged"]["damaged"] == 0
+    assert taken["staged"]["recordings"] == sum(n.startswith("clips/") for n in held)
+    actions = [e["action"] for e in admin2.get("/api/v2/audit").json()["items"]]
+    assert "backup_uploaded" in actions and "restore_staged" not in actions
+    assert member2.post("/api/v2/backups/restore/accept").status_code == 403
+    assert admin2.post("/api/v2/backups/restore/accept").json() == {"staged": "full"}
+    listing = admin2.get("/api/v2/backups").json()
+    assert listing["restore_pending"] == "full" and listing["restore_offered"] is None
+    assert listing["restore_full"]["station"] == "Maple Lane"
     assert "restore_staged" in [e["action"] for e in admin2.get("/api/v2/audit").json()["items"]]
+
+    # A file that isn't a backup, or doesn't all arrive, leaves the choice that was made as it is.
+    for wrong in (b"not a backup" * 100, sent.content[:5000], b"\x1f\x8b not really gzip"):
+        assert admin2.post("/api/v2/backups/upload", content=wrong).status_code == 422
+    assert backup.pending(there) == "full" and fullbackup.staged(there) and not backup.offered(there)
+    assert not (there.root / fullbackup.ARRIVING).exists()
 
     # Thought better of: nothing is restored, and the staged files are gone.
     assert admin2.delete("/api/v2/backups/restore").json() == {"staged": None}
-    assert not (there.root / fullbackup.STAGING).exists()
-    con, _ = open_store(there, starting=True)
-    con.close()
-    assert count(there) != heard
+    assert not (there.root / fullbackup.STAGING).exists() and not restart()
 
     # One of the station's ordinary backups can be sent the same way.
     ordinary = backup.make(station, "manual", now_ms=NOW)
     taken = admin2.post("/api/v2/backups/upload", content=ordinary.read_bytes()).json()
     assert taken["staged"]["kind"] == "backup" and backup.NAME.match(taken["staged"]["name"])
-    assert "wrennie-upload-" in taken["staged"]["name"] and "saved in a new backup first" in taken["message"]
-    assert admin2.get("/api/v2/backups").json()["restore_pending"] == taken["staged"]["name"]
+    name = taken["staged"]["name"]
+    assert "wrennie-upload-" in name and taken["staged"]["station"] == "Maple Lane"
+    listing = admin2.get("/api/v2/backups").json()
+    assert listing["restore_pending"] is None and listing["restore_offered"] == taken["staged"]
+    assert not restart()
+    assert admin2.post("/api/v2/backups/restore/accept").json() == {"staged": name}
     assert admin2.post("/api/v2/backups/upload", content=b"\x1f\x8b not really gzip").status_code == 422
     assert not list(there.backups.glob(".upload*"))
-    # (the refused file took the staged one's place in line: nothing is waiting now)
-    assert admin2.get("/api/v2/backups").json()["restore_pending"] is None
+    assert (
+        admin2.get("/api/v2/backups").json()["restore_pending"] == name
+    )  # (the refused one changed nothing)
+    # Another good one takes its place, and waits to be asked for in its turn.
+    assert admin2.post("/api/v2/backups/upload", content=sent.content).status_code == 200
+    assert backup.pending(there) is None and backup.offered(there)["kind"] == "full"
+    # And so does one picked from the station's own list, which is a choice already: the large one goes.
+    assert admin2.post(f"/api/v2/backups/{name}/restore").status_code == 200
+    assert backup.pending(there) == name and backup.offered(there) is None
+    assert not (there.root / fullbackup.STAGING).exists()
+
+
+def test_a_download_and_starting_over_wait_for_each_other(station, monkeypatch):
+    """The recordings of a full backup are read until the last moment of its download. The screen that
+    starts over offers that download, and it could be gone through with before it had finished: then
+    the recordings were neither on the station nor in the backup."""
+    app = create_app(station, clock=lambda: NOW, run_jobs=False)
+    admin, other_tab = signed_in(app, station), signed_in(app, station)
+    held, words, during = everything(station), {"confirm": startover.CONFIRM}, []
+    pieces, start_over = fullbackup.Outgoing.pieces, startover.start_over
+
+    def slowly(self):
+        for n, piece in enumerate(pieces(self)):
+            if n == 1:
+                during.append(other_tab.get("/api/v2/backups").json()["full"]["downloading"])
+                during.append(other_tab.post("/api/v2/start-over", json=words))
+            yield piece
+
+    monkeypatch.setattr(fullbackup.Outgoing, "pieces", slowly)
+    sent = admin.get("/api/v2/backups/full.tar")
+    downloading, refused = during
+    assert downloading is True and refused.status_code == 409
+    assert "still downloading" in refused.json()["detail"]
+    with tarfile.open(fileobj=io.BytesIO(sent.content)) as tar:
+        assert {n for n in held if n.startswith("clips/")} <= set(tar.getnames())
+    assert everything(station) == held
+
+    # Nor does a backup begin, of either kind, while the recordings are being removed.
+    task, begun = app.state.wrennie, []
+
+    def and_a_backup(data):
+        begun.append(other_tab.get("/api/v2/backups/full.tar").status_code)
+        begun.append(task.backup_task._lock.acquire(blocking=False))
+        return start_over(data)
+
+    monkeypatch.setattr(startover, "start_over", and_a_backup)
+    assert admin.get("/api/v2/backups").json()["full"]["downloading"] is False
+    assert admin.post("/api/v2/start-over", json=words).status_code == 200
+    assert begun == [409, False]
+    assert admin.get("/api/v2/backups/full.tar").status_code == 200  # (and both are free again)
+
+
+@pytest.mark.parametrize("gone_after", (0, 1, 3))
+def test_a_download_someone_gave_up_on_is_over(station, gone_after):
+    """At whatever moment they went, the next one can begin, and nothing of it is left on the disk."""
+    from wrennie.api.routes.backups import Download
+
+    out, over, sent = fullbackup.Outgoing(station, now_ms=NOW), [], []
+
+    def finished():
+        over.append(True)
+        out.discard()
+
+    async def send(message):
+        if len(sent) == gone_after:
+            raise OSError("they went away")
+        sent.append(message)
+
+    async def receive():
+        await asyncio.sleep(3600)
+
+    answer = Download(out.pieces(), finished, media_type="application/x-tar")
+    with pytest.raises(BaseException):  # noqa: B017 (however the framework says that they went)
+        asyncio.run(answer({"type": "http", "asgi": {"spec_version": "2.4"}}, receive, send))
+    assert over == [True] and not list(station.backups.glob(".full-*"))
+
+
+def test_recordings_that_were_damaged_on_the_station_are_said(station, tmp_path):
+    """An empty file, or one cut short by a power cut, goes into a backup as it is and comes out of it
+    the same: only the size noted when it was saved tells."""
+    birds = [n for n in everything(station) if n.startswith("clips/") and "sounds" not in n]
+    sound = next(n for n in everything(station) if n.startswith("clips/sounds/"))
+    (station.root / birds[0]).write_bytes(b"")
+    (station.root / sound).write_bytes((station.root / sound).read_bytes()[:10])
+    con = connect(station.db_path)  # (one whose size was never noted, and one that has grown: both fine)
+    con.execute("UPDATE clips SET bytes = 0 WHERE path = ?", (birds[1][6:],))
+    con.execute("UPDATE clips SET bytes = bytes - 1 WHERE path = ?", (birds[2][6:],))
+    con.close()
+    held = everything(station)
+    there = other(tmp_path)
+    summary = fullbackup.read_all(there, io.BytesIO(whole(station)))
+    assert (summary["damaged"], summary["missing"]) == (2, 0)
+    assert summary["recordings"] == sum(n.startswith("clips/") for n in held) - 2
+    said = "2 recordings in this backup are damaged. They are empty or cut short."
+    assert fullbackup.shortfall(summary)[0] == said
+    assert fullbackup.shortfall({"damaged": 1, "secrets": True}) == [
+        "1 recording in this backup is damaged. It is empty or cut short."
+    ]
+    fullbackup.apply(there)
+    assert everything(there) == held  # restored all the same, with what there is of those two
+
+
+def test_a_list_of_recordings_that_cant_be_read_is_no_empty_one(station, monkeypatch):
+    app = create_app(station, clock=lambda: NOW, run_jobs=False)
+    admin = signed_in(app, station)
+    real = sqlite3.connect
+
+    class Failing:
+        def execute(self, *_):
+            raise sqlite3.OperationalError("disk I/O error")
+
+        def close(self):
+            pass
+
+    def connecting(name, *args, **kwargs):
+        failing = "mode=ro" in str(name) and ".full-" in str(name)
+        return Failing() if failing else real(name, *args, **kwargs)
+
+    monkeypatch.setattr(fullbackup.sqlite3, "connect", connecting)
+    refused = admin.get("/api/v2/backups/full.tar")
+    assert refused.status_code == 507 and "list of recordings couldn't be read" in refused.json()["detail"]
+    monkeypatch.undo()
+    assert not list(station.backups.glob(".full-*"))
+    assert admin.get("/api/v2/backups/full.tar").status_code == 200
 
 
 def test_a_backup_from_a_newer_wrennie_is_refused(station, tmp_path):

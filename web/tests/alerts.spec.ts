@@ -71,9 +71,9 @@ async function chooseJay(page: Page) {
 	await expect(picker).toBeHidden();
 }
 
-/** The page shows one place's choices at a time: this one's, where alerts go to several. */
+/** The page starts with the settings of all the places at once, where alerts go to several: this one's alone. */
 async function choosePlace(page: Page, name: string) {
-	const pick = page.getByRole('group', { name: 'Choices for' }).getByRole('button', { name, exact: true });
+	const pick = page.getByRole('group', { name: 'Apply these settings to' }).getByRole('button', { name, exact: true });
 	if (await pick.count()) await pick.click();
 }
 
@@ -248,9 +248,10 @@ async function choices(page: Page) {
  * A station with nowhere for alerts to go yet, played by the test: what is added is kept here, and
  * nothing is sent to anyone (an email's test would really go out).
  */
-async function played(page: Page, how: { devices?: () => number } = {}) {
+async function played(page: Page, how: { devices?: () => number; photos?: boolean } = {}) {
 	const items: Record<string, any>[] = [];
 	const asked: Record<string, any>[] = [];
+	const changed: Record<string, any>[] = [];
 	const refuse: string[] = [];
 	await page.route('**/api/v2/notify/targets**', async (route) => {
 		const request = route.request();
@@ -258,20 +259,27 @@ async function played(page: Page, how: { devices?: () => number } = {}) {
 		if (request.url().endsWith('/test')) return route.fulfill({ json: { ok: true, message: 'Sent.' } });
 		if (request.method() === 'GET') {
 			const real = await (await route.fetch()).json();
-			return route.fulfill({ json: { ...real, items, devices: how.devices?.() ?? 0 } });
+			return route.fulfill({ json: { ...real, items, devices: how.devices?.() ?? 0, photos: how.photos ?? real.photos } });
 		}
 		if (request.method() === 'DELETE') {
 			items.splice(items.findIndex((t) => t.id === id), 1);
 			return route.fulfill({ json: { removed: true } });
 		}
 		const body = request.postDataJSON();
+		if (request.method() === 'PATCH') {
+			const { config, ...rest } = body;
+			const target = items.find((t) => t.id === id)!;
+			Object.assign(target, rest, { config: { ...target.config, ...config } });
+			changed.push({ id, ...body });
+			return route.fulfill({ json: { target } });
+		}
 		asked.push(body);
 		if (refuse.length) return route.fulfill({ status: 422, json: { detail: refuse.pop() } });
-		const target = { ...body, id: 9001 + items.length, enabled: true, failures: 0, last_error: null, paused_until_utc_ms: null, last_sent_utc_ms: Date.now(), secret: undefined };
+		const target = { level: 'unusual', ...body, id: 9001 + items.length, enabled: true, failures: 0, last_error: null, paused_until_utc_ms: null, last_sent_utc_ms: Date.now(), secret: undefined };
 		items.push(target);
 		return route.fulfill({ json: { target } });
 	});
-	return { items, asked, refuse };
+	return { items, asked, changed, refuse };
 }
 
 const PIXEL = 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36';
@@ -361,10 +369,123 @@ test('Settings → Notifications: a phone, with a code to point its camera at', 
 	await card.getByRole('button', { name: 'Where alerts go' }).click();
 	await expect(row).toHaveCount(2);
 	await expect(row.last().getByRole('status')).toContainText('A test alert should show on your phone within a few seconds.');
+	// With two of them, the settings are for both until one is chosen.
+	await expect(page.getByRole('group', { name: 'Apply these settings to' }).getByRole('button', { pressed: true })).toHaveText('All devices');
 	await row.first().getByRole('button', { name: 'Remove' }).click();
 	await row.first().getByRole('button', { name: 'Remove' }).click();
 	await expect(row).toHaveCount(1);
 	expect(station.asked).toHaveLength(0); // (the phone gave its own answer: this page never had it)
+});
+
+test('Settings → Notifications: settings for all devices at once, and for one of them', async ({ page, isMobile }) => {
+	const station = await played(page, { photos: true });
+	const place = (id: number, kind: string, name: string) => ({ id, kind, name, level: 'unusual', enabled: true, daily_summary: false, weekly_report: false, quiet_from: null, quiet_to: null, config: {}, failures: 0, last_error: null, paused_until_utc_ms: null, last_sent_utc_ms: null, set_up: true });
+	station.items.push(place(9001, 'phone', 'My iPhone'), place(9002, 'phone', 'My iPad'), place(9003, 'email', 'ann@gmail.com'));
+	const every = (field: string) => () => station.items.map((t) => t[field]);
+	const each = (field: string) => () => station.items.map((t) => t.config[field]);
+	await page.goto('/station/settings/notifications');
+	await settled(page);
+
+	// All of them, to begin with: said on a card of its own, as plain to see as the list above it.
+	const card = page.getByRole('region', { name: 'Apply these settings to' });
+	const device = (name: string) => card.getByRole('button', { name, exact: true });
+	await expect(card.getByRole('button')).toHaveText(['All devices', 'My iPhone', 'My iPad', 'ann@gmail.com']);
+	await expect(device('All devices')).toHaveAttribute('aria-pressed', 'true');
+	await expect(card).toContainText('Changes below apply to all three. To give one device its own settings, choose it here.');
+	await card.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+	const box = (await card.boundingBox())!;
+	expect(box.y >= 0 && box.y + box.height <= page.viewportSize()!.height, 'the card is in sight as a whole').toBe(true);
+	await fitsAndReads(page, 'with settings for all devices');
+
+	// A setting made there is made for each.
+	const tells = page.getByRole('radiogroup', { name: 'How much to tell you' });
+	await expect(tells.getByRole('radio', { name: /^Only what is news/ })).toBeChecked();
+	await tells.getByRole('radio', { name: /^Every visit/ }).check();
+	await expect.poll(every('level')).toEqual(['everything', 'everything', 'everything']);
+	const often = page.getByRole('region', { name: 'How often · All devices' });
+	const gap = often.getByLabel(/Time between alerts about the same bird/);
+	await gap.selectOption('60');
+	await expect.poll(each('gap_minutes')).toEqual([60, 60, 60]);
+
+	// One device's own: only that one changes.
+	await device('My iPad').click();
+	await expect(device('My iPad')).toHaveAttribute('aria-pressed', 'true');
+	await expect(device('All devices')).toHaveAttribute('aria-pressed', 'false');
+	await expect(card).toContainText('Changes below apply only to My iPad. “Which birds” is the same for every device.');
+	await page.getByRole('radiogroup', { name: 'How much to tell My iPad' }).getByRole('radio', { name: /^No birds/ }).check();
+	const its = page.getByRole('region', { name: 'How often · My iPad' });
+	await its.getByLabel(/Time between alerts about the same bird/).selectOption('120');
+	await its.getByRole('checkbox', { name: 'Quiet hours' }).check();
+	await its.getByLabel('Quiet from').fill('21:00');
+	await expect.poll(every('quiet_from')).toEqual([null, '21:00', null]);
+	await its.getByLabel(/A weekly report/).check();
+	await expect.poll(every('weekly_report')).toEqual([false, true, false]);
+	expect(every('level')()).toEqual(['everything', 'reports', 'everything']);
+	expect(each('gap_minutes')()).toEqual([60, 120, 60]);
+
+	// Back to all of them: what isn't the same everywhere is said so, and nothing is changed by looking.
+	const before = station.changed.length;
+	await device('All devices').click();
+	await expect(tells.getByRole('radio', { checked: true })).toHaveCount(0);
+	await expect(page.locator('#tell')).toContainText('Different on each device. Choose one to use it for all of them.');
+	await expect(gap.locator('option:checked')).toHaveText('Different on each device');
+	const quiet = often.getByRole('checkbox', { name: 'Quiet hours' });
+	const weekly = often.getByLabel(/A weekly report/);
+	for (const halfway of [quiet, weekly]) expect(await halfway.evaluate((el: HTMLInputElement) => el.indeterminate)).toBe(true);
+	await expect(often).toContainText(/Different on each device\. Turn this on to use 9:00 PM to 6:30 AM for all of them\./);
+	await expect(often.getByLabel(/A summary of the day/)).not.toBeChecked();
+	await fitsAndReads(page, 'with devices that differ');
+	expect(station.changed).toHaveLength(before);
+
+	// Chosen there, it is the same everywhere again.
+	await quiet.click();
+	await expect.poll(every('quiet_from')).toEqual(['21:00', '21:00', '21:00']);
+	await expect(often.getByLabel('Quiet until')).toHaveValue('06:30');
+	await weekly.click();
+	await expect.poll(every('weekly_report')).toEqual([true, true, true]);
+	await gap.selectOption('30');
+	await expect.poll(each('gap_minutes')).toEqual([30, 30, 30]);
+	await tells.getByRole('radio', { name: /^Only what is news/ }).check();
+	await expect.poll(every('level')).toEqual(['unusual', 'unusual', 'unusual']);
+	await expect(page.getByText('Different on each device')).toHaveCount(0);
+
+	// One that can't be changed is said, and each control shows what was kept: here, not the same everywhere.
+	const refused = '**/api/v2/notify/targets/9002';
+	await page.route(refused, (route) => route.fulfill({ status: 500, json: { detail: 'It couldn’t be saved.' } }));
+	await weekly.click();
+	await expect(page.getByText('It couldn’t be saved.')).toBeVisible();
+	await expect.poll(() => weekly.evaluate((el: HTMLInputElement) => [el.checked, el.indeterminate])).toEqual([false, true]);
+	await gap.selectOption('5');
+	await expect(gap.locator('option:checked')).toHaveText('Different on each device');
+	await page.unroute(refused);
+	await gap.selectOption('30');
+	await weekly.click();
+	await expect.poll(every('weekly_report')).toEqual([true, true, true]);
+	await expect(page.getByText('Different on each device')).toHaveCount(0);
+
+	// The bird's photo goes only where one can; the wording goes to all.
+	const says = page.getByRole('region', { name: 'What an alert says · All devices' });
+	await says.getByLabel(/Include a photo of the bird/).check();
+	await expect.poll(each('photo')).toEqual([undefined, undefined, true]);
+	await says.getByRole('button', { name: 'Change the wording' }).click();
+	await says.getByLabel('Title', { exact: true }).fill('Heard: {bird}');
+	await says.getByRole('button', { name: 'Save' }).click();
+	await expect(says.locator('.more')).toContainText('Your own wording');
+	expect(each('title')()).toEqual(['Heard: {bird}', 'Heard: {bird}', 'Heard: {bird}']);
+	station.items[0].config.title = '';
+	await page.reload();
+	await expect(says.locator('.more')).toContainText('Different on each device');
+	await expect(says.locator('.more')).toContainText('If you change the wording here, all of them use the new one.');
+	await expect(page.locator('.phone')).toBeVisible();
+	await expect(page.getByText(/How an alert will look on My iPhone, with/)).toBeVisible();
+	if (!isMobile) await expect(says.getByLabel('Title', { exact: true })).toHaveCount(0);
+
+	// With one place left there is nothing to choose between.
+	station.items.splice(1);
+	await page.reload();
+	await expect(page.getByRole('radiogroup', { name: 'How much to tell My iPhone' })).toBeVisible();
+	await expect(card).toHaveCount(0);
+	await expect(page.getByRole('region', { name: 'How often', exact: true })).toBeVisible();
 });
 
 test('A phone’s last step: the station’s own page takes its answer, with nobody signed in', async ({ page }) => {

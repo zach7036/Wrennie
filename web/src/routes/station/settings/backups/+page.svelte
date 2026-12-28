@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import Icon from '$components/Icon.svelte';
 	import SettingGroup from '$components/SettingGroup.svelte';
 	import SettingRow from '$components/SettingRow.svelte';
-	import { api, ApiError, type Backups, type StartOver } from '$lib/api';
+	import { api, ApiError, type Backups, type StagedBackup, type StartOver } from '$lib/api';
 	import { bytes, clockTime, longDate, number, plural, time } from '$lib/format';
 	import { settingsEditor } from '$lib/settings.svelte';
 	import { station } from '$lib/station.svelte';
@@ -26,7 +26,7 @@
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
-		if (b?.task.running) timer = setTimeout(load, 1500);
+		if (b?.task.running || b?.full.downloading) timer = setTimeout(load, 1500);
 	}
 	onMount(() => {
 		load();
@@ -53,8 +53,37 @@
 	let typed = $state('');
 	let removed = $state<StartOver | null>(null);
 
+	let refused = $state<string | null>(null); // (said beside the button: the top of the page is out of sight)
+	/** A backup that is still being made: what starting over now would do to it, and so why to wait. */
+	const wait = $derived(
+		b?.full.downloading
+			? {
+					title: 'Wait for the full backup to finish',
+					why: 'Wrennie is still copying your recordings into the backup. If you started over now, the recordings it hasn’t copied yet would be deleted from the station and missing from the backup. You can start over as soon as the download finishes.'
+				}
+			: b?.task.running
+				? {
+						title: 'Wait for the backup to finish',
+						why: 'Wrennie is still saving your detections. If you started over now, they could be missing from the backup. You can start over as soon as it finishes.'
+					}
+				: null
+	);
+	/** What it would delete, one kind to a line. */
+	const goes = $derived.by(() => {
+		if (!over) return [];
+		const some = (n: number, words: string) => (n ? [words] : []);
+		return [
+			...some(over.detections, `${plural(over.detections, 'detection')} from ${plural(over.days, 'day')}`),
+			...some(over.recordings, `${plural(over.recordings, 'recording')} of birds`),
+			...some(over.other_recordings, `${plural(over.other_recordings, 'recording')} of other sounds`),
+			...some(over.answers, `${plural(over.answers, 'answer')} given in Review`),
+			...some(over.deleted, `${plural(over.deleted, 'item')} in Recently deleted`)
+		];
+	});
+
 	async function askStartOver() {
 		removed = null;
+		refused = null;
 		typed = '';
 		try {
 			over = await api.startOverPreview();
@@ -65,19 +94,21 @@
 	async function startOver() {
 		if (!over) return;
 		busy = true;
-		error = null;
+		refused = null;
 		try {
 			removed = await api.startOver(typed);
 			over = null;
 			void station.load();
 			void station.refreshReviewCount();
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			refused = e instanceof Error ? e.message : String(e);
 		} finally {
 			busy = false;
 			await load();
 		}
 	}
+	/** A full backup has begun to download: the page says so until the station has sent the last of it. */
+	const downloading = () => void setTimeout(load, 700);
 	/** The restore that couldn't be done is tried at the next start, once there is room for it. */
 	async function tryAgain() {
 		busy = true;
@@ -96,21 +127,45 @@
 
 	// A backup sent from this device: read a piece at a time, checked by the station as it arrives.
 	let picker = $state<HTMLInputElement | null>(null);
+	let unsent = $state<string | null>(null); // why one couldn't be taken, or restored
 	let sending = $state<{ name: string; sent: number; total: number } | null>(null);
 	async function sendBackup(file: File | undefined) {
 		if (!file) return;
-		error = null;
+		unsent = null;
 		note = null;
 		sending = { name: file.name, sent: 0, total: file.size };
 		try {
 			await api.uploadBackup(file, (sent, total) => (sending = { name: file.name, sent, total }));
 		} catch (e) {
-			error = e instanceof ApiError || e instanceof Error ? e.message : String(e);
+			unsent = e instanceof ApiError || e instanceof Error ? e.message : String(e);
 		} finally {
 			sending = null;
 			if (picker) picker.value = '';
 			await load();
 		}
+		if (!unsent) await look('restore-offered');
+	}
+	/** Bring a part of the page into view, and have it read out. */
+	async function look(id: string) {
+		await tick();
+		const at = document.getElementById(id);
+		at?.focus({ preventScroll: true });
+		at?.scrollIntoView({ block: 'nearest' });
+	}
+	/** What it holds has been seen, and it is to be restored. */
+	async function accept() {
+		busy = true;
+		unsent = null;
+		note = null;
+		try {
+			await api.acceptRestore();
+		} catch (e) {
+			unsent = e instanceof ApiError || e instanceof Error ? e.message : String(e);
+		} finally {
+			busy = false;
+			await load();
+		}
+		if (!unsent) await look('restore-waiting');
 	}
 	/** A backup's own stamp (YYYYMMDD-HHMMSS, UTC) as a moment. */
 	const stamped = (s: string | null | undefined) => {
@@ -175,6 +230,18 @@
 	</span>
 {/snippet}
 
+{#snippet lacks(held: StagedBackup)}
+	{#if held.missing}
+		<strong>{plural(held.missing, 'recording')} {held.missing === 1 ? 'is' : 'are'} missing from this backup. {held.missing === 1 ? 'Its detection is' : 'Their detections are'} in it.</strong>
+	{/if}
+	{#if held.damaged}
+		<strong>{plural(held.damaged, 'recording')} in this backup {held.damaged === 1 ? 'is damaged. It’s' : 'are damaged. They’re'} empty or cut short.</strong>
+	{/if}
+	{#if held.linked}
+		<strong>{plural(held.linked, 'recording')} {held.linked === 1 ? 'was' : 'were'} kept in {old}’s own folder, which isn’t on this station.</strong>
+	{/if}
+{/snippet}
+
 {#if error}<p class="form-error" role="alert">{error}</p>{/if}
 
 <SettingGroup
@@ -201,7 +268,7 @@
 		</div>
 	{/if}
 	{#if b?.restore_pending}
-		<div class="pending">
+		<div class="pending" id="restore-waiting" tabindex="-1">
 			<Icon name="refresh" size={16} />
 			{#if b.restore_full}
 				{@const made = stamped(b.restore_full.created)}
@@ -211,12 +278,7 @@
 					with {plural(b.restore_full.recordings ?? 0, 'recording')}. The station’s current recordings will be replaced by the ones in the
 					backup. Its current detections and settings will be saved in a new backup first.
 					</span>
-					{#if b.restore_full.missing}
-						<strong>{plural(b.restore_full.missing, 'recording')} {b.restore_full.missing === 1 ? 'is' : 'are'} missing from this backup. {b.restore_full.missing === 1 ? 'Its detection is' : 'Their detections are'} in it.</strong>
-					{/if}
-					{#if b.restore_full.linked}
-						<strong>{plural(b.restore_full.linked, 'recording')} {b.restore_full.linked === 1 ? 'was' : 'were'} kept in {old}’s own folder, which isn’t on this station.</strong>
-					{/if}
+					{@render lacks(b.restore_full)}
 					{@render passwords(!!b.restore_full.secrets)}
 				</span>
 			{:else}
@@ -283,8 +345,9 @@
 	lead="The backups above include the station’s detections and settings, but not its recordings. A full backup includes the recordings too. It’s created while it downloads, so it takes up almost no space on the station. It’s a standard .tar file that any computer can open."
 >
 	<div class="block row-actions">
-		<a class="btn btn-ink" href="/api/v2/backups/full.tar" download><Icon name="download" size={16} />Download a full backup</a>
-		{#if b}<span class="hint">About {bytes(b.full.bytes)}, with {plural(b.full.recordings, 'recording')}{b.secrets ? '. Contains passwords' : ''}</span>{/if}
+		<a class="btn btn-ink" href="/api/v2/backups/full.tar" download onclick={downloading}><Icon name="download" size={16} />Download a full backup</a>
+		{#if b?.full.downloading}<span class="hint" role="status">A full backup is downloading. Keep your browser open until it finishes.</span>
+		{:else if b}<span class="hint">About {bytes(b.full.bytes)}, with {plural(b.full.recordings, 'recording')}{b.secrets ? '. Contains passwords' : ''}</span>{/if}
 	</div>
 	{#if b?.full.linked}
 		<div class="block">
@@ -300,11 +363,36 @@
 
 <SettingGroup title="Restore from a file" titleId="restore-file">
 	{#snippet intro()}
-		Use a backup or full backup you downloaded, from this station or another one. The station checks the file, then restores it the next time
-		Wrennie starts. Nothing changes until then. (For a backup made by {old}, see
+		Use a backup or full backup you downloaded, from this station or another one. The station checks the file and shows you what’s in it.
+		Nothing changes until you choose to restore it. (For a backup made by {old}, see
 		<a href="/station/settings/advanced#moving-title">Coming from {old}</a>.)
 	{/snippet}
-	<div class="block">
+	<div class="block stack">
+	{#if unsent}<p class="form-error" role="alert">{unsent}</p>{/if}
+	{#if b?.restore_offered && !sending}
+		{@const held = b.restore_offered}
+		{@const made = stamped(held.created)}
+		<div class="pending offered" id="restore-offered" tabindex="-1" role="group" aria-label="The backup you uploaded">
+			<Icon name="storage" size={16} />
+			<span class="told">
+				<strong>{held.kind === 'full' ? 'Full backup' : 'Backup'}{held.station ? ` of ${held.station}` : ''}{made ? `, made ${when(made)}` : ''}</strong>
+				{#if held.kind === 'full'}
+					<span>
+						It has {plural(held.recordings ?? 0, 'recording')}. If you restore it, they’ll replace {b.full.recordings === 1 ? 'the one recording' : `the ${number(b.full.recordings)} recordings`} on
+						the station now. The station’s current detections and settings will be saved in a new backup first.
+					</span>
+				{:else}
+					<span>It has detections, reviews, notes and settings, but no recordings. If you restore it, the station’s current data will be saved in a new backup first.</span>
+				{/if}
+				{@render lacks(held)}
+				{@render passwords(!!held.secrets)}
+			</span>
+			<span class="pending-actions">
+				<button class="btn btn-ink sm" type="button" onclick={accept} disabled={busy}>{busy ? 'Checking…' : 'Restore this backup'}</button>
+				<button class="btn btn-line sm" type="button" onclick={() => api.cancelRestore().then(load)} disabled={busy}>Don’t restore</button>
+			</span>
+		</div>
+	{/if}
 	<input
 		bind:this={picker}
 		class="visually-hidden"
@@ -348,13 +436,13 @@
 <SettingGroup
 	title="Start over"
 	titleId="start-over"
-	lead="This removes every detection and recording so you can start fresh. The station keeps its settings, accounts, alerts, weather history and your notes, along with each bird’s photo and rules."
+	lead="Delete everything the station has heard and start fresh. This doesn’t change your settings, accounts, alerts, notes or weather history, or the photo and rules for each bird."
 >
 	<div class="block stack">
 	{#if removed}
 		<p class="done" role="status">
-			Done. {plural(removed.detections, 'detection')} and {plural(removed.recordings, 'recording')} were removed, freeing
-			{bytes(removed.bytes)}. The station is still listening and has started a new history.
+			Done. {plural(removed.detections, 'detection')} and {plural(removed.recordings + removed.other_recordings, 'recording')} were deleted, which freed
+			{bytes(removed.bytes)}. The station is still listening, and new detections will appear as it hears birds.
 		</p>
 	{/if}
 	{#if !over}
@@ -363,39 +451,53 @@
 		</div>
 	{:else}
 		<div class="over">
-			<p>
-				<strong>This can’t be undone.</strong>
-				{#if over.detections || over.recordings}
-					This removes {plural(over.detections, 'detection')} from {plural(over.days, 'day')}, {plural(over.recordings, 'recording')} and
-					{over.answers === 1 ? 'the one answer' : `the ${number(over.answers)} answers`} given in Review, and frees about {bytes(over.bytes)}.
+			{#if goes.length}
+				<h3 class="deletes">Starting over will delete:</h3>
+				<ul>
+					{#each goes as line (line)}<li>{line}</li>{/each}
+				</ul>
+				<p>
+					This can’t be undone. The only way to get anything back is to restore a backup. Deleting it all frees about {bytes(over.bytes)}.
+					{#if over.linked}
+						{over.linked === 1 ? 'The one recording' : `The ${number(over.linked)} recordings`} in {old}’s own folder won’t be deleted.
+					{/if}
+				</p>
+				{#if wait}
+					<div class="waits" role="status">
+						<Icon name="clock" size={18} />
+						<div>
+							<h3>{wait.title}</h3>
+							<p>{wait.why}</p>
+						</div>
+					</div>
 				{:else}
-					There’s nothing to remove yet.
+					<h3 class="next">Save a copy first</h3>
+					<p>
+						A backup saves your detections, answers and notes. A full backup saves your recordings too, and downloads to this device.
+						{newest ? `Your latest backup is from ${when(newest.created_utc_ms)}.` : 'You don’t have a backup yet.'}
+					</p>
+					<div class="row-actions">
+						<button class="btn btn-line" type="button" onclick={backUp} disabled={!b}><Icon name="storage" size={16} />Make a backup</button>
+						<a class="btn btn-line" href="/api/v2/backups/full.tar" download onclick={downloading}><Icon name="download" size={16} />Download a full backup</a>
+					</div>
+					<label class="field confirm">
+						<span class="label">To delete everything, type “{over.confirm}”</span>
+						<input bind:value={typed} autocomplete="off" autocapitalize="off" spellcheck="false" />
+					</label>
 				{/if}
-			</p>
-			<p>
-				{#if newest}
-					The newest backup is from {when(newest.created_utc_ms)}.
-				{:else}
-					There is no backup yet.
-				{/if}
-				If you make a backup now, you could restore the detections, answers and notes later. A full backup would also let you restore the recordings.
-			</p>
-			<div class="row-actions">
-				<button class="btn btn-line" type="button" onclick={backUp} disabled={!b || b.task.running}>
-					<Icon name="storage" size={16} />{b?.task.running ? 'Backing up…' : 'Back up first'}
-				</button>
-				<a class="btn btn-line" href="/api/v2/backups/full.tar" download><Icon name="download" size={16} />Download a full backup first</a>
-			</div>
-			<label class="field confirm">
-				<span class="label">Type “{over.confirm}” to go ahead</span>
-				<input bind:value={typed} autocomplete="off" autocapitalize="off" spellcheck="false" />
-			</label>
-			<div class="row-actions">
-				<button class="btn btn-quiet" type="button" onclick={() => (over = null)} disabled={busy}>Keep everything</button>
-				<button class="btn btn-danger go" type="button" onclick={startOver} disabled={busy || typed.trim().toLowerCase() !== over.confirm}>
-					{busy ? 'Removing…' : 'Remove everything heard'}
-				</button>
-			</div>
+				{#if refused}<p class="form-error" role="alert">{refused}</p>{/if}
+				<div class="row-actions">
+					<button class="btn btn-quiet" type="button" onclick={() => (over = null)} disabled={busy}>Cancel</button>
+					{#if !wait}
+						<button class="btn btn-danger go" type="button" onclick={startOver} disabled={busy || typed.trim().toLowerCase() !== over.confirm}>
+							{busy ? 'Deleting…' : 'Delete everything and start over'}
+						</button>
+					{/if}
+				</div>
+			{:else}
+				<p>There’s nothing to delete yet.</p>
+				<div class="row-actions"><button class="btn btn-quiet" type="button" onclick={() => (over = null)}>Close</button></div>
+			{/if}
 		</div>
 	{/if}
 	</div>
@@ -508,6 +610,18 @@
 		display: grid;
 		gap: 6px;
 	}
+	/* One that was sent, and is only being looked at: nothing on the station waits for it. */
+	.pending.offered {
+		align-items: flex-start;
+		background: var(--moss-soft);
+		color: var(--ink-2);
+	}
+	.offered strong {
+		color: var(--ink);
+	}
+	.offered .pending-actions {
+		flex-basis: 100%;
+	}
 	.pending-actions {
 		display: flex;
 		gap: 8px;
@@ -537,8 +651,42 @@
 		line-height: 1.5;
 		color: var(--ink-2);
 	}
-	.over strong {
+	.over h3 {
+		margin: 0;
+		font-size: 15px;
+		font-weight: 650;
+		color: var(--ink);
+	}
+	.over h3.deletes {
 		color: var(--danger);
+	}
+	.over h3.next {
+		padding-top: 16px;
+		border-top: 1px solid var(--line);
+	}
+	.over ul {
+		display: grid;
+		gap: 2px;
+		margin: 0;
+		padding-left: 20px;
+		color: var(--ink);
+	}
+	/* While a backup is still being made: why it is worth waiting for, in place of the last step. */
+	.waits {
+		display: flex;
+		gap: 12px;
+		padding: 14px 16px;
+		border-radius: var(--radius-sm);
+		background: var(--ember-soft);
+		color: var(--ink);
+	}
+	.waits :global(svg) {
+		flex: none;
+		margin-top: 2px;
+		color: var(--ember);
+	}
+	.waits p {
+		margin: 4px 0 0;
 	}
 	.confirm {
 		max-width: 320px;

@@ -17,7 +17,7 @@ from ...models.base import NON_BIRD_CLASSES
 from ...notify import compose, delivery
 from ...notify.channels import ChannelError, apprise_addresses, apprise_unknown, is_apprise_yaml
 from ...notify.phones import PHONES
-from ...notify.targets import GAP_MINUTES, MONITOR_MINUTES, Target, TargetRejected, Targets
+from ...notify.targets import ALERT_FIELDS, GAP_MINUTES, MONITOR_MINUTES, Target, TargetRejected, Targets
 from ...store import Repository
 from ..context import App, Db, Me
 
@@ -28,6 +28,8 @@ Level = Literal["reports", "unusual", "firsts", "everything"]
 
 
 class TargetIn(BaseModel):
+    """A new place. The choices left out start as the other places have them (``Targets.shared``)."""
+
     kind: Kind
     name: str = Field(default="", max_length=60)
     level: Level = "unusual"
@@ -171,19 +173,15 @@ def set_alert_bird(body: AlertBirdIn, ctx: App, con: Db) -> dict:
 @router.post("/targets")
 def add_target(body: TargetIn, request: Request, ctx: App, con: Db, identity: Me) -> dict:
     store = Targets(con, SecretStore(ctx.data.root))
+    # What isn't chosen here starts as the other places have it.
+    start = store.shared(body.kind)
+    if {"quiet_from", "quiet_to"} & body.model_fields_set:
+        start |= {"quiet_from": body.quiet_from, "quiet_to": body.quiet_to}
+    for name in {"level", "daily_summary", "weekly_report"} & body.model_fields_set:
+        start[name] = getattr(body, name)
+    start["config"] = {**start.get("config", {}), **body.config}
     try:
-        target_id = store.add(
-            body.kind,
-            body.name,
-            now_ms=ctx.clock(),
-            level=body.level,
-            daily_summary=body.daily_summary,
-            weekly_report=body.weekly_report,
-            quiet_from=body.quiet_from,
-            quiet_to=body.quiet_to,
-            config=body.config,
-            secret=body.secret,
-        )
+        target_id = store.add(body.kind, body.name, now_ms=ctx.clock(), secret=body.secret, **start)
     except TargetRejected as exc:
         raise HTTPException(422, str(exc)) from exc
     target = store.get(target_id)
@@ -265,7 +263,10 @@ def finish_phone(code: str, body: PhoneIn, request: Request, ctx: App, con: Db) 
             taken, name = {t.name for t in store.all()}, f"My {body.name if body.name in PHONES else 'phone'}"
             names = (name if n == 1 else f"{name} {n}" for n in range(1, len(taken) + 2))
             free = next(n for n in names if n not in taken)
-            target = store.get(store.add("phone", free, now_ms=ctx.clock(), secret={"push": body.push}))
+            told = {"push": body.push}
+            target = store.get(
+                store.add("phone", free, now_ms=ctx.clock(), secret=told, **store.shared("phone"))
+            )
         tried = _try(target, ctx, con)
         if not tried["ok"]:
             raise TargetRejected(tried["message"])
@@ -428,11 +429,15 @@ def push_subscribe(body: PushIn, ctx: App, con: Db, identity: Me) -> dict:
 
     if not body.keys.get("p256dh") or not body.keys.get("auth"):
         raise HTTPException(422, "The browser didn't send its keys.")
-    push.subscribe(con, identity.user_id, body.endpoint, body.keys["p256dh"], body.keys["auth"], ctx.clock())
     store = Targets(con, SecretStore(ctx.data.root))
     target = next((t for t in store.all() if t.kind == "push"), None)
     if target is None:
-        target = store.get(store.add("push", "Pop-ups", now_ms=ctx.clock()))
+        target = store.get(store.add("push", "Pop-ups", now_ms=ctx.clock(), **store.shared("push")))
+    elif not push.devices(con) and (start := store.shared("push")):
+        # Every browser had been taken off: it is new here again, and what it was set to goes.
+        start["config"] = {**dict.fromkeys(ALERT_FIELDS), **start.get("config", {})}
+        store.update(target.id, start)
+    push.subscribe(con, identity.user_id, body.endpoint, body.keys["p256dh"], body.keys["auth"], ctx.clock())
     # (Whatever failed before was another browser's trouble: this one hears from the next alert on.)
     return {"target": store.afresh(target.id).public()}
 

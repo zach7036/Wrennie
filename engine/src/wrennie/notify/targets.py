@@ -53,6 +53,10 @@ CONFIG_FIELDS = {
 }
 GAP_MINUTES = 30  # unless the target says otherwise
 MONITOR_MINUTES = 5
+NO_ALERTS = ("birdweather", "monitor")  # these hear of no birds: they have none of the choices above
+# A program reads what these are sent, so their wording is made for it: never passed on, or taken over.
+AUTOMATIONS = ("webhook", "mqtt")
+PICTURED = ("email", "push", "apprise")  # where the bird's photo can go along
 # What a place can't be sent to without. (MQTT's password is up to its broker.) It is missing when a
 # backup without passwords was restored: the station then keeps only those that still fit.
 NEEDED = {
@@ -262,6 +266,53 @@ class Targets:
         """The phone whose browser has this address at its push service, if it is a place already."""
         phones = (t for t in self.all() if t.kind == "phone")
         return next((t for t in phones if (t.secret.get("push") or {}).get("endpoint") == endpoint), None)
+
+    def shared(self, kind: str) -> dict:
+        """What a new place of this kind starts with (for ``add``): whatever the places there are have
+        all set the same, so that settings made for all of them hold for the next one too. Where they
+        differ, it starts with Wrennie's own. A place that hears of no birds, only the reports, isn't
+        gone by: a new phone would never say anything, and nobody would know why."""
+        if kind in NO_ALERTS:
+            return {}
+        from .push import devices
+
+        others = [
+            t
+            for t in self.all()
+            if t.kind not in NO_ALERTS and t.level != "reports" and (t.kind != "push" or devices(self.con))
+        ]
+
+        def same(places: list[Target], read):
+            values = [read(t) for t in places]
+            return values[0] if values and all(v == values[0] for v in values) else None
+
+        start: dict = {}
+        if level := same(others, lambda t: t.level):
+            start["level"] = level
+        if quiet := same(others, lambda t: (t.quiet_from, t.quiet_to)):
+            start["quiet_from"], start["quiet_to"] = quiet
+        if kind != "push":  # (a pop-up is too short for the summary and the report)
+            readers = [t for t in others if t.kind != "push"]
+            if same(readers, lambda t: t.daily_summary):
+                start["daily_summary"] = True
+            if same(readers, lambda t: t.weekly_report):
+                start["weekly_report"] = True
+        config = {}
+        gap = same(others, lambda t: t.config.get("gap_minutes", GAP_MINUTES))
+        if gap not in (None, GAP_MINUTES):
+            config["gap_minutes"] = gap
+        if same(others, lambda t: t.config.get("possible", False)):
+            config["possible"] = True
+        if kind in PICTURED and same(
+            [t for t in others if t.kind in PICTURED], lambda t: t.config.get("photo", False)
+        ):
+            config["photo"] = True
+        if kind not in AUTOMATIONS:
+            names = (*TEMPLATE_FIELDS, "one_per_bird")
+            people = [t for t in others if t.kind not in AUTOMATIONS]
+            wording = same(people, lambda t: {n: t.config[n] for n in names if t.config.get(n)})
+            config |= wording or {}
+        return {**start, "config": config} if config else start
 
     def add(
         self,

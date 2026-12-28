@@ -44,7 +44,7 @@ test('Backups: recordings that only play from the old station are named as not i
 	let linked = 1204;
 	await page.route('**/api/v2/backups', async (route) => {
 		const real = await (await route.fetch()).json();
-		return route.fulfill({ json: { ...real, full: { bytes: 5.2e8, recordings: 312, linked, linked_bytes: 1.94e9 } } });
+		return route.fulfill({ json: { ...real, full: { bytes: 5.2e8, recordings: 312, linked, linked_bytes: 1.94e9, downloading: false } } });
 	});
 	await page.goto('/station/settings/backups');
 	await settled(page);
@@ -91,18 +91,46 @@ test('Backups: everything with recordings comes down as one file, and goes back 
 	await expect(page.getByRole('alert')).toContainText('isn’t a full backup made by Wrennie');
 	expect((await get(page, '/api/v2/backups')).restore_pending).toBeNull();
 
-	// The real one is checked as it arrives and waits for a restart; until then nothing has changed.
-	await restore.locator('input[type=file]').setInputFiles(path);
-	const waiting = page.locator('.pending');
-	await expect(waiting).toContainText('Restart Wrennie to finish restoring the full backup', { timeout: 30_000 });
+	// The real one is checked as it arrives. What it holds is said where it was sent from, and nothing waits for a restart.
+	const sent = async () => {
+		await restore.locator('input[type=file]').setInputFiles(path);
+		await expect(offered).toContainText('Full backup of ', { timeout: 30_000 });
+	};
+	const offered = restore.getByRole('group', { name: 'The backup you uploaded' });
+	const count = new Intl.NumberFormat('en-US').format(before.full.recordings);
+	await sent();
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	await expect(offered).toBeFocused();
+	await expect(offered).toContainText(`It has ${count} recordings. If you restore it, they’ll replace the ${count} recordings on the station now.`);
+	const seen = await get(page, '/api/v2/backups');
+	expect(seen.restore_pending).toBeNull();
+	// Every recording is in it and whole, so nothing is said of any; and what becomes of the passwords is said.
+	expect([seen.restore_offered.missing, seen.restore_offered.damaged, seen.restore_offered.linked]).toEqual([0, 0, 0]);
+	await expect(offered).not.toContainText(/missing|damaged/);
+	await expect(offered).toContainText('This backup doesn’t contain passwords. The station keeps its own for cameras and alerts that are the same in the backup.');
+	await fitsAndReads(page, 'on Backups with a backup to decide on');
+	const waiting = page.locator('#restore-waiting');
+	await expect(waiting).toHaveCount(0);
+
+	// Not wanted after all: it goes, and nothing has changed.
+	await offered.getByRole('button', { name: 'Don’t restore' }).click();
+	await expect(offered).toHaveCount(0);
+	expect((await get(page, '/api/v2/backups')).restore_offered).toBeNull();
+
+	// Wanted: now it waits for a restart, and still nothing has changed.
+	await sent();
+	await offered.getByRole('button', { name: 'Restore this backup' }).click();
+	await expect(offered).toHaveCount(0);
+	await expect(waiting).toBeInViewport();
+	await expect(waiting).toContainText('Restart Wrennie to finish restoring the full backup');
 	await expect(waiting).toContainText('The station’s current recordings will be replaced');
 	const staged = await get(page, '/api/v2/backups');
 	expect(staged.restore_pending).toBe('full');
 	expect(staged.restore_full.recordings).toBe(before.full.recordings);
-	// Every recording is in it, so none is said to be missing; and what becomes of the passwords is said.
-	expect([staged.restore_full.missing, staged.restore_full.linked]).toEqual([0, 0]);
-	await expect(waiting).not.toContainText('missing');
-	await expect(waiting).toContainText('This backup doesn’t contain passwords. The station keeps its own for cameras and alerts that are the same in the backup.');
+	// A file that is no good doesn't undo that choice.
+	await restore.locator('input[type=file]').setInputFiles({ name: 'holiday.tar', mimeType: 'application/x-tar', buffer: Buffer.from('not a backup at all '.repeat(100)) });
+	await expect(restore.getByRole('alert')).toContainText('isn’t a full backup made by Wrennie');
+	await expect(waiting).toBeVisible();
 	expect((await get(page, '/api/v2/now')).today).toEqual(heard);
 	await fitsAndReads(page, 'on Backups with a full backup waiting');
 
@@ -122,7 +150,7 @@ test('Before a restore: the recordings a backup is missing, and whether it conta
 		item('wrennie-upload-20261218-091500.tar.gz', 'upload', null)
 	];
 	const full = { kind: 'full', created: '20261220-141500', station: 'Maple Lane', recordings: 1200, bytes: 9_000_000_000, secrets: false, missing: 3, linked: 12 };
-	let state: Record<string, unknown> = { items, secrets: true, restore_pending: 'full', restore_full: full, restore_problem: null };
+	let state: Record<string, unknown> = { items, secrets: true, restore_pending: 'full', restore_full: full, restore_problem: null, restore_offered: null };
 	await page.route('**/api/v2/backups', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { ...real, ...state } }) : route.fallback()));
 	await page.goto('/station/settings/backups');
 	await settled(page);
@@ -149,6 +177,25 @@ test('Before a restore: the recordings a backup is missing, and whether it conta
 	await page.reload();
 	await expect(waiting).toContainText(`Restart Wrennie to finish restoring ${items[1].name}.`);
 	await expect(waiting).toContainText('This backup doesn’t contain passwords.');
+
+	// While it is only looked at, all of that is said where it was sent from, before anything is chosen.
+	state = { ...state, restore_pending: null, restore_offered: { ...full, name: 'full', damaged: 2 } };
+	await page.reload();
+	const offered = page.getByRole('region', { name: 'Restore from a file' }).getByRole('group', { name: 'The backup you uploaded' });
+	await expect(waiting).toHaveCount(1); // (this one: nothing waits for a restart)
+	for (const words of [/Full backup of Maple Lane, made .*December 20/, 'It has 1,200 recordings.', '3 recordings are missing from this backup.', '2 recordings in this backup are damaged. They’re empty or cut short.', 'This backup doesn’t contain passwords.'])
+		await expect(offered).toContainText(words);
+	await fitsAndReads(page, 'on Backups with an incomplete backup to decide on');
+	state = { ...state, restore_offered: { kind: 'backup', name: items[2].name, created: '20261218-091500', station: 'Maple Lane', secrets: true } };
+	await page.reload();
+	await expect(offered).toContainText(/Backup of Maple Lane, made .*December 18/);
+	await expect(offered).toContainText('It has detections, reviews, notes and settings, but no recordings.');
+	await expect(offered).toContainText('This backup contains passwords for cameras and alerts.');
+	// One that can't be restored says why, there.
+	await page.route('**/api/v2/backups/restore/accept', (route) => route.fulfill({ status: 422, json: { detail: 'Not enough space to restore that backup.' } }));
+	await offered.getByRole('button', { name: 'Restore this backup' }).click();
+	await expect(page.getByRole('region', { name: 'Restore from a file' }).getByRole('alert')).toHaveText('Not enough space to restore that backup.');
+	await expect(offered).toBeVisible();
 });
 
 test('A place alerts go to whose password wasn’t in the backup asks to be set up again', async ({ page }) => {
@@ -203,11 +250,59 @@ test('A restore that couldn’t be done is said, with why, and tried again only 
 	await expect(page.locator('.form-error')).toHaveCount(0);
 });
 
-test('Start over offers the full backup first', async ({ page }) => {
+test('Start over names everything it would remove, and waits for a full backup to finish', async ({ page }) => {
+	const real = await get(page, '/api/v2/backups');
+	let downloading = false;
+	await page.route('**/api/v2/backups', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { ...real, full: { ...real.full, downloading } } }) : route.fallback()));
+	let goes = { detections: 1204, days: 45, recordings: 312, other_recordings: 14, linked: 0, deleted: 3, answers: 1, bytes: 2.1e9 };
+	const asked: unknown[] = [];
+	await page.route('**/api/v2/start-over', (route) => {
+		if (route.request().method() === 'GET') return route.fulfill({ json: { ...goes, confirm: 'start over', version: '1.0.0' } });
+		asked.push(route.request().postDataJSON()); // (never the demo's own)
+		return route.fulfill({ status: 409, json: { detail: 'A full backup is still downloading. Try again after it finishes.' } });
+	});
 	await page.goto('/station/settings/backups');
 	await settled(page);
 	const over = page.getByRole('region', { name: 'Start over' });
-	await over.getByRole('button', { name: 'Start over…' }).click();
-	await expect(over.getByRole('link', { name: 'Download a full backup first' })).toHaveAttribute('href', '/api/v2/backups/full.tar');
-	await over.getByRole('button', { name: 'Keep everything' }).click();
+	const open = async () => over.getByRole('button', { name: 'Start over…' }).click();
+	await open();
+	await expect(over.getByRole('listitem')).toHaveText(['1,204 detections from 45 days', '312 recordings of birds', '14 recordings of other sounds', '1 answer given in Review', '3 items in Recently deleted']);
+	await expect(over).toContainText('This can’t be undone. The only way to get anything back is to restore a backup. Deleting it all frees about 2.1 GB.');
+	const full = over.getByRole('link', { name: 'Download a full backup' });
+	await expect(full).toHaveAttribute('href', '/api/v2/backups/full.tar');
+	const go = over.getByRole('button', { name: 'Delete everything and start over' });
+	const words = over.getByLabel('To delete everything, type “start over”');
+	await words.fill('start over');
+	await expect(go).toBeEnabled();
+
+	// While the backup it offers is on its way, the page says what starting over would do to it, in place of the last step.
+	await full.evaluate((el) => el.addEventListener('click', (e) => e.preventDefault())); // (only the press: nothing is downloaded)
+	downloading = true;
+	await full.click();
+	await expect(over.getByRole('status')).toContainText('Wait for the full backup to finish');
+	await expect(over.getByRole('status')).toContainText('the recordings it hasn’t copied yet would be deleted from the station and missing from the backup.');
+	await expect(go).toHaveCount(0);
+	await expect(words).toHaveCount(0);
+	await expect(full).toHaveCount(0); // (one at a time)
+	await fitsAndReads(page, 'on Backups with a full backup on its way');
+	downloading = false;
+	await expect(go).toBeEnabled();
+	await expect(over.getByRole('status')).toHaveCount(0);
+	// The station has the last word, said beside the button.
+	await go.click();
+	await expect(over.getByRole('alert')).toHaveText('A full backup is still downloading. Try again after it finishes.');
+	expect(asked).toEqual([{ confirm: 'start over' }]);
+	await over.getByRole('button', { name: 'Cancel' }).click();
+
+	// A station that has heard only other sounds has something to lose too; one with nothing hasn't.
+	goes = { detections: 0, days: 0, recordings: 0, other_recordings: 1, linked: 2, deleted: 0, answers: 0, bytes: 60_000 };
+	await open();
+	await expect(over.getByRole('listitem')).toHaveText(['1 recording of other sounds']);
+	await expect(over).toContainText(/The 2 recordings in BirdNET-Pi( Enhanced)?’s own folder won’t be deleted\./);
+	await over.getByRole('button', { name: 'Cancel' }).click();
+	goes = { ...goes, other_recordings: 0, linked: 0, bytes: 0 };
+	await open();
+	await expect(over).toContainText('There’s nothing to delete yet.');
+	await expect(go).toHaveCount(0);
+	await over.getByRole('button', { name: 'Close' }).click();
 });

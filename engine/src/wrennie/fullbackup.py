@@ -3,8 +3,9 @@
 It is written straight to whoever is downloading it, piece by piece: nothing as large as a station's
 recordings is ever kept a second time on the station's own disk (only the database is copied first,
 so that what is sent is one consistent moment). It is read back the same way when it is uploaded to
-be restored: each file goes to a staging folder as it arrives, is checked there, and takes the
-station's place only when Wrennie next starts.
+be restored: each file goes to a folder of its own as it arrives, and is checked there. Only when
+all of it is good does it take the staging folder (one that was waiting there stays until then), and
+it takes the station's place when someone has said so and Wrennie next starts.
 
 In the file, in this order: ``manifest.json`` (what this is, and the size and SHA-256 of the
 database and settings), ``wrennie.db``, ``wrennie.json``, ``secrets.json`` when the station's backups
@@ -14,7 +15,8 @@ recordings that couldn't be put in whole.
 
 A recording that is missing never stops a restore: one bad file mustn't make a whole backup
 useless. But it is always said, before anything is replaced: when a backup is read back, what it
-holds is compared with what its own database knows of, so it can't pass for complete.
+holds is compared with what its own database knows of, so it can't pass for complete. The same goes
+for one that is empty, or shorter than the database says it was when it was saved.
 
 Nothing in an uploaded file is trusted. Only plain files with the names above are taken, each is
 written inside the staging folder and nowhere else, and every one must match its hash before the
@@ -25,6 +27,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import itertools
 import json
 import logging
 import os
@@ -33,7 +36,7 @@ import sqlite3
 import tarfile
 import tempfile
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
 
 from . import __version__
@@ -42,7 +45,8 @@ from .settings import DataDir
 
 FOLDERS = ("clips", "trash", "media")  # everything a recording, a deleted one or a picture lives in
 TOP = ("manifest.json", "wrennie.db", "wrennie.json", "secrets.json", "recordings.json")
-STAGING = "restore-staging"
+ARRIVING = "restore-arriving"  # one that is being uploaded
+STAGING = "restore-staging"  # one that arrived whole
 READY = "ready.json"
 BLOCK = 512
 CHUNK = 1 << 20
@@ -76,8 +80,11 @@ def carried(data: DataDir, database: Path | None = None) -> Iterator[tuple[str, 
                     "UNION SELECT clip_path FROM other_sounds WHERE clip_path IS NOT NULL ORDER BY 1"
                 )
             ]
-        except sqlite3.DatabaseError:
-            paths = []
+        except sqlite3.DatabaseError as exc:
+            # (Without the list it would hold no recordings at all, and pass for a small station's.)
+            raise BackupError(
+                f"The list of recordings couldn't be read, so there is no backup: {exc}."
+            ) from exc
         finally:
             con.close()
         for path in paths:
@@ -161,6 +168,9 @@ class Outgoing:
                 schema = schema_version(con)
             finally:
                 con.close()
+            # (The list of recordings is read here and now: one that can't be is said before the download.)
+            self._files = carried(data, copy)
+            self._begun = next(self._files, None)
             self._first = {"wrennie.db": copy}
             if data.settings_path.exists():
                 self._first["wrennie.json"] = copied(data.settings_path, work)
@@ -187,7 +197,7 @@ class Outgoing:
             self._work.cleanup()
             raise
 
-    def pieces(self) -> Iterator[bytes]:
+    def pieces(self) -> Generator[bytes]:
         """The .tar, piece by piece. The database's copy is removed when the last piece has gone
         (or when whoever was downloading gives up)."""
         try:
@@ -195,7 +205,7 @@ class Outgoing:
             for name, path in self._first.items():
                 yield from self._file(name, path)
             listed: dict[str, dict] = {}
-            for name, path in carried(self.data, self._first["wrennie.db"]):
+            for name, path in itertools.chain([self._begun] if self._begun else [], self._files):
                 yield from self._file(name, path, listed)
             body = json.dumps({"count": len(listed), "files": listed, "missing": self.missing}).encode()
             if self.missing:
@@ -272,17 +282,22 @@ class Incoming:
 
     def __init__(self, data: DataDir, expected_bytes: int | None = None) -> None:
         self.data = data
-        self.staging = data.root / STAGING
-        shutil.rmtree(self.staging, ignore_errors=True)
+        self.staging = data.root / ARRIVING
+        sweep(data)
         free = shutil.disk_usage(data.root).free
         # (With the copy of the station as it is that is made before it is replaced: found out now,
         # not after hours of sending.)
         now = data.db_path.stat().st_size if data.db_path.exists() else 0
         need = (expected_bytes or 0) + int(now * 1.3) + SPARE
         if expected_bytes is not None and free < need:
+            waiting = staged(data) is not None
             raise BackupError(
                 f"Not enough space for that backup: it needs about {need / 1e6:,.0f} MB "
                 f"and {free / 1e6:,.0f} MB is free."
+                + (
+                    " The backup you uploaded before takes up space too. “Don’t restore” removes it."
+                    * waiting
+                )
             )
         self.staging.mkdir(parents=True)
         self.received = 0
@@ -412,6 +427,7 @@ class Incoming:
     def finish(self) -> dict:
         """Everything has arrived: check it all, and mark the staging folder ready. Returns what
         the backup holds. Raises BackupError, leaving nothing behind, when it doesn't check out."""
+        from .backup import cancel
         from .store.db import latest_schema
 
         try:
@@ -463,13 +479,19 @@ class Incoming:
                 # (Only part of it could be read when the backup was made: the rest is zeros.)
                 self.staging.joinpath(*name.split("/")).unlink(missing_ok=True)
                 del carried[name]
+            whole = {n for n in carried if n.startswith("clips/")}
+            # Empty, or shorter than it was when it was saved. (Its hash is right: it was so on the station.)
+            damaged = {
+                n for n in whole & own.keys() if not carried[n]["bytes"] or carried[n]["bytes"] < own[n]
+            }
             summary = {
                 "kind": "full",
                 "created": self.manifest.get("created"),
                 "station": self.manifest.get("station"),
                 "wrennie": self.manifest.get("wrennie"),
                 "secrets": "secrets.json" in self.manifest["files"],
-                "recordings": sum(1 for n in carried if n.startswith("clips/")),
+                "recordings": len(whole - damaged),
+                "damaged": len(damaged),
                 # Recordings its detections had that it can't bring back: ones it doesn't hold whole, and
                 # ones that only played from a BirdNET-Pi's own folder, which isn't here.
                 "missing": sum(1 for n in own if n not in carried),
@@ -477,6 +499,8 @@ class Incoming:
                 "bytes": self.received,
             }
             (self.staging / READY).write_text(json.dumps(summary), encoding="utf-8")
+            cancel(self.data)  # what was waiting to be restored gives way, now that this one is good
+            os.rename(self.staging, self.data.root / STAGING)
             return summary
         except BaseException:
             self.discard()
@@ -489,17 +513,22 @@ class Incoming:
         shutil.rmtree(self.staging, ignore_errors=True)
 
 
-def _known(con: sqlite3.Connection) -> tuple[list[str], list[str]]:
-    """The recordings a database knows of: its own, by their names in a full backup, and the paths
-    of those that are only linked from a BirdNET-Pi."""
-    own, linked = [], []
-    for path, external in con.execute("SELECT path, external FROM clips"):
-        linked.append(path) if external else own.append(f"clips/{path}")
+def _known(con: sqlite3.Connection) -> tuple[dict[str, int], list[str]]:
+    """The recordings a database knows of: its own, by their names in a full backup, with the size each
+    had when it was saved (0: not noted); and the paths of those that are only linked from a BirdNET-Pi."""
+    own, linked = {}, []
+    for path, size, external in con.execute("SELECT path, bytes, external FROM clips"):
+        if external:
+            linked.append(path)
+        else:
+            own[f"clips/{path}"] = size or 0
     try:
-        sounds = con.execute("SELECT clip_path FROM other_sounds WHERE clip_path IS NOT NULL").fetchall()
+        sounds = con.execute(
+            "SELECT clip_path, clip_bytes FROM other_sounds WHERE clip_path IS NOT NULL"
+        ).fetchall()
     except sqlite3.OperationalError:  # (a database from before other sounds were noted)
         sounds = []
-    return own + [f"clips/{r[0]}" for r in sounds], linked
+    return own | {f"clips/{path}": size or 0 for path, size in sounds}, linked
 
 
 def shortfall(held: dict) -> list[str]:
@@ -510,6 +539,11 @@ def shortfall(held: dict) -> list[str]:
         out.append(
             f"{missing:,} recording{' is' if one else 's are'} missing from this backup. "
             f"{'Its detection is' if one else 'Their detections are'} in it."
+        )
+    if damaged := held.get("damaged"):
+        out.append(
+            f"{damaged:,} recording{' in this backup is damaged. It is' if damaged == 1 else 's in this backup are damaged. They are'} "
+            "empty or cut short."
         )
     if linked := held.get("linked"):
         out.append(
@@ -534,6 +568,11 @@ def staged(data: DataDir) -> dict | None:
 
 def discard(data: DataDir) -> None:
     shutil.rmtree(data.root / STAGING, ignore_errors=True)
+
+
+def sweep(data: DataDir) -> None:
+    """Remove what an upload that didn't finish left."""
+    shutil.rmtree(data.root / ARRIVING, ignore_errors=True)
 
 
 def apply(

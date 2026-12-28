@@ -11,7 +11,9 @@ from __future__ import annotations
 import datetime as dt
 import io
 import json
+import logging
 import shutil
+import sqlite3
 import zipfile
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -28,8 +30,11 @@ from ...oldapp import named, named_all
 from ...store import Repository, schema_version
 from ...timeutil import day_bounds_utc_ms, from_utc_ms
 from ..context import App, AppContext, Db, Me
+from .backups import FULL_LOCK
+from .backups import _lock as backup_lock
 from .backups import _task as backup_task
 
+log = logging.getLogger("wrennie.backup")
 router = APIRouter(prefix="/api/v2")
 
 
@@ -390,9 +395,31 @@ def start_over(body: StartOverIn, request: Request, ctx: App, con: Db, identity:
         raise HTTPException(422, f"Type “{startover.CONFIRM}” to go ahead.")
     if ctx.importer.running:
         raise HTTPException(409, "History is being brought over right now. Wait for it to finish first.")
-    if backup_task(ctx).state.get("running"):
-        raise HTTPException(409, "A backup is being made right now. Wait for it to finish first.")
-    removed = startover.start_over(ctx.data)
+    # (Neither kind of backup is under way, and neither begins while this lasts: the recordings of a
+    # full one are read until the last moment of its download.)
+    downloading = backup_lock(ctx, FULL_LOCK)
+    if not downloading.acquire(blocking=False):
+        raise HTTPException(
+            409,
+            "A full backup is still downloading. If you started over now, the recordings that haven’t been "
+            "copied yet would be missing from it. Try again after it finishes.",
+        )
+    try:
+        with backup_task(ctx).still() as still:
+            if not still:
+                raise HTTPException(
+                    409,
+                    "A backup is still being made. If you started over now, your detections could be missing "
+                    "from it. Try again after it finishes.",
+                )
+            removed = startover.start_over(ctx.data)
+    except (sqlite3.Error, OSError) as exc:
+        log.exception("starting over didn't work")
+        raise HTTPException(
+            503, f"Starting over didn’t work, so nothing was deleted. Try again in a few minutes. ({exc})"
+        ) from exc
+    finally:
+        downloading.release()
     ctx.insights_cache.clear()
     ctx.changed(con)
     _audit(ctx, con, request, identity, "started_over", detections=removed["detections"])
