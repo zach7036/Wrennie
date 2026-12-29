@@ -1,7 +1,3 @@
-> [!IMPORTANT]
-> **Not released yet.** Wrennie 1.0 is nearly ready and is still being tested. There is nothing to
-> install yet, and the links to its website start working when it is out.
-
 <div align="center">
 
 # Wrennie
