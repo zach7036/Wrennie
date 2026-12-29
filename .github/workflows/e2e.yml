@@ -19,10 +19,16 @@ concurrency:
 
 jobs:
   screens:
+    name: ${{ matrix.project }}
     runs-on: ubuntu-24.04
-    # The whole run takes 20 to 25 minutes on these machines: the limit is there to stop one that
-    # hangs, not one that is a little slow (a run was cancelled at 25:05 with every test passed).
-    timeout-minutes: 45
+    # Side by side, each with a demo station of its own: one after another they had grown to 45
+    # minutes, and a run was cancelled at that limit with every test passed so far. Each takes about
+    # 15 now. The limit is there to stop one that hangs, not one that is a little slow.
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [desktop, dark, phone]
+    timeout-minutes: 40
     env:
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
     steps:
@@ -47,13 +53,13 @@ jobs:
           for _ in $(seq 60); do curl -fs http://127.0.0.1:8390/api/v2/health > /dev/null && break; sleep 1; done
       - name: Check every screen
         working-directory: web
-        run: npx playwright test
+        run: npx playwright test --project=${{ matrix.project }}
         env:
           WRENNIE_BROWSER: chrome
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: screen-traces
+          name: screen-traces-${{ matrix.project }}
           path: web/test-results
           retention-days: 7
       - if: failure()
