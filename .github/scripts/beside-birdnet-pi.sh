@@ -171,7 +171,7 @@ timeout 300 sudo setsid -w bash "$repo/deploy/install.sh" --bundle "$bundle" --y
 planned "BirdNET-Pi keeps this disk nearly full" "the installer didn't say BirdNET-Pi keeps its disk nearly full"
 planned "MB of its oldest recordings, to get back under" "the installer didn't say what sharing the disk costs BirdNET-Pi"
 planned "detection stays in BirdNET-Pi's history" "the installer didn't say that only recordings are deleted, never what BirdNET-Pi heard"
-planned "Your birds are still named by BirdNET" "the installer didn't say that the model is BirdNET still"
+planned "Your birds are still identified by BirdNET" "the installer didn't say that the model is BirdNET still"
 planned "run this again with --share-disk" "the installer didn't say how to go ahead on a disk it would share"
 [ "$STOPPED" = 3 ] || { cat /tmp/plan.txt; wrong "the installer didn't stop for leave to share BirdNET-Pi's disk (it ended with $STOPPED)"; }
 [ ! -e /opt/wrennie ] || wrong "Wrennie was installed without leave to share BirdNET-Pi's disk"

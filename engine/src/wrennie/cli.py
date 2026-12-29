@@ -69,9 +69,8 @@ def also_listening(host: str, port: int, also: str | None) -> socket.socket | No
 
 
 def _serve(data: DataDir, args: argparse.Namespace, live=None, bus=None) -> None:
-    import uvicorn
-
     from .api import create_app
+    from .api.serving import server as serving
 
     web = _web_dir(args)
     if args.host not in ("127.0.0.1", "localhost", "::1"):
@@ -96,9 +95,7 @@ def _serve(data: DataDir, args: argparse.Namespace, live=None, bus=None) -> None
         )
     if data.load().demo:
         log.info("This is the Maple Lane demo: sign in as demo, password maple-lane")
-    # (No logging set-up of the server's own: what it has to say goes where everything else does.)
-    config = uvicorn.Config(app, host=args.host, port=args.port, log_level="warning", log_config=None)
-    server = uvicorn.Server(config)
+    server = serving(app, host=args.host, port=args.port)
     also = also_listening(args.host, args.port, os.environ.get("WRENNIE_ALSO_PORT"))
     # Where it answers, for the app to say (its own port first): see the /switch route.
     os.environ["WRENNIE_PORTS"] = ",".join(
@@ -109,7 +106,7 @@ def _serve(data: DataDir, args: argparse.Namespace, live=None, bus=None) -> None
             server.run()
         else:
             log.info("Wrennie answers on port %d too", also.getsockname()[1])
-            server.run(sockets=[config.bind_socket(), also])
+            server.run(sockets=[server.config.bind_socket(), also])
     except KeyboardInterrupt:  # (Ctrl+C in a terminal: the server has shut down by now)
         pass
     if not server.started:

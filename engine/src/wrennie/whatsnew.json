@@ -1,5 +1,24 @@
 [
   {
+    "version": "1.0.1",
+    "date": "2026-12-29",
+    "headline": "Clearer messages while Wrennie updates.",
+    "changes": [
+      {
+        "title": "You can see when it’s updating",
+        "text": "Every page now tells you when an update is being installed and when Wrennie is restarting. The page reconnects when Wrennie is ready."
+      },
+      {
+        "title": "Quicker restarts",
+        "text": "Wrennie no longer waits for open pages when it restarts. A bird that’s singing at that moment is saved instead of lost."
+      },
+      {
+        "title": "Fewer warnings",
+        "text": "One failed try in the background no longer shows a warning. You’ll still see one if something keeps failing."
+      }
+    ]
+  },
+  {
     "version": "1.0.0",
     "date": "2026-12-29",
     "headline": "The next version of BirdNET-Pi Enhanced, built from scratch.",

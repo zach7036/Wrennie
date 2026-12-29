@@ -38,6 +38,7 @@ log = logging.getLogger("wrennie.jobs")
 
 LEASE_KEY = "jobs.leader"
 POKE_PREFIX = "jobs.poke."
+FAILING_PREFIX = "jobs.failing."  # of a job that failed the last time: since when, and how often in a row
 LEASE_MS = 60_000
 RENEW_S = 20.0
 JUMP_MS = 120_000  # the wall clock moved this much more (or less) than time passed: it was reset
@@ -65,6 +66,25 @@ def poke(con: sqlite3.Connection, name: str, due_utc_ms: int) -> None:
         "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING",
         (POKE_PREFIX + name, str(due_utc_ms)),
     )
+
+
+def failing(con: sqlite3.Connection) -> dict[str, dict]:
+    """The jobs that failed the last time they ran: ``{name: {"since_utc_ms", "times"}}``, where
+    ``times`` is how often in a row. Most are over by the next try (the database was busy for a
+    moment, the internet away)."""
+    found = {}
+    for key, value in con.execute(
+        "SELECT key, value FROM meta WHERE key LIKE ?", (FAILING_PREFIX + "%",)
+    ).fetchall():
+        try:
+            said = json.loads(value)
+            found[key[len(FAILING_PREFIX) :]] = {
+                "since_utc_ms": int(said["since_utc_ms"]),
+                "times": int(said["times"]),
+            }
+        except (ValueError, KeyError, TypeError):
+            continue
+    return found
 
 
 def active(con: sqlite3.Connection, now_ms: int) -> bool:
@@ -113,6 +133,7 @@ class Runner:
         self.owner = f"{os.getpid()}-{uuid.uuid4().hex[:8]}"
         self.leader = False
         self._next: dict[str, int] = {}
+        self._failing: dict[str, dict] = {}  # (as ``failing`` says, kept here to write only what changes)
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
@@ -214,7 +235,9 @@ class Runner:
     def load(self, con: sqlite3.Connection, now_ms: int) -> None:
         """The schedule as stored; a job that has never run starts shortly."""
         stored = {r[0]: r[1] for r in con.execute("SELECT name, next_run_utc_ms FROM job_state")}
+        before = failing(con)
         with self._lock:
+            self._failing = {name: before[name] for name in self.jobs if name in before}
             for name, job in self.jobs.items():
                 due = stored.get(name)
                 if due is None:
@@ -278,7 +301,24 @@ class Runner:
             "last_message = excluded.last_message, runs = runs + 1, failures = failures + excluded.failures",
             (job.name, nxt, started, took, status, note, int(status == "failed")),
         )
+        self._note_failing(con, job.name, status == "failed", started)
         return status
+
+    def _note_failing(self, con: sqlite3.Connection, name: str, failed: bool, now_ms: int) -> None:
+        """Keep since when a job has failed, and how often in a row, until it works again."""
+        with self._lock:
+            before = self._failing.pop(name, None)
+            if failed:
+                before = before or {"since_utc_ms": now_ms, "times": 0}
+                self._failing[name] = {**before, "times": before["times"] + 1}
+            said = self._failing.get(name)
+        if said is not None:
+            con.execute(
+                "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                (FAILING_PREFIX + name, json.dumps(said)),
+            )
+        elif before is not None:
+            con.execute("DELETE FROM meta WHERE key = ?", (FAILING_PREFIX + name,))
 
     def _work_loop(self, kind: str) -> None:
         con = connect(self.db_path)

@@ -94,7 +94,7 @@ This guide says "BirdNET-Pi" for BirdNET-Pi and for BirdNET-Pi Enhanced alike. T
 the station, the app is called what they know it as: on a computer whose BirdNET-Pi is Enhanced
 (it has Enhanced's page for checking for a release, or was fetched from Enhanced's repository),
 the installer, the uninstaller and every screen say "BirdNET-Pi Enhanced" in full, so it is never
-taken for BirdNET, the model that names the birds in all three.
+taken for BirdNET, the model that identifies the birds in all three.
 
 BirdNET-Pi is stopped, never removed: its programs, its recordings, its database and its settings
 stay where they are, and **Go back to BirdNET-Pi** (Settings → Advanced, or
@@ -136,9 +136,9 @@ takes over, and whenever it couldn't. Beside a BirdNET-Pi:
 - BirdNET+ V3.0, the model Wrennie listens with, is a newer version of the BirdNET model BirdNET-Pi
   uses, so BirdNET-Pi's own files aren't it (BirdNET-Pi keeps them, and goes on using them). The
   installer downloads it from its makers' release (about 200 MB, once; each file is checked), so
-  Wrennie can name birds as soon as you open it. With no internet just then, or with `--no-model`,
+  Wrennie can identify birds as soon as you open it. With no internet just then, or with `--no-model`,
   the installer carries on without it and Wrennie offers to download it when you open it: until
-  it has it, it can't name any birds, and it starts listening by itself once it does.
+  it has it, it can't identify any birds, and it starts listening by itself once it does.
 - It brings in BirdNET-Pi's history (with `--beside`, it asks first), reading a consistent copy of
   `birds.db` made with SQLite's online backup while BirdNET-Pi carries on. Its recordings are linked where they are:
   they play in Wrennie from BirdNET-Pi's own folder, and Wrennie never tidies, moves or deletes them.
@@ -218,7 +218,7 @@ BirdNET-Pi to try, that couldn't take over just then, or that has gone back, doe
 **Settings → Advanced → Coming from BirdNET-Pi → Switch over to Wrennie**. It says what will happen
 and asks first. Either way it is the same thing, done by the same helper.
 
-The birds are still named by BirdNET. BirdNET is the model, and BirdNET-Pi and Wrennie are two
+The birds are still identified by BirdNET. BirdNET is the model, and BirdNET-Pi and Wrennie are two
 apps around it: what stops is the BirdNET-Pi app, and Wrennie listens with BirdNET+ V3.0, the
 newer version of the model BirdNET-Pi uses. Then:
 

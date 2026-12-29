@@ -25,8 +25,9 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from pathlib import Path
 
-from . import USER_AGENT, __version__
+from . import USER_AGENT, __version__, system
 from .settings import DataDir
 from .update import RELEASES, newest_release, parts, restore_waits
 
@@ -34,6 +35,7 @@ KEY = "update.latest"
 URL = RELEASES
 HOLD_S = 24 * 3600  # how long a release has been out before a station installs it unasked
 LONGEST_S = 2 * 3600  # as long as an update may take (TimeoutStartSec in wrennie-update.service)
+TAKEN_UP_S = 120  # the updater takes up what is asked of it within this (at once, where it is set up)
 Opener = Callable[..., object]
 
 
@@ -42,7 +44,12 @@ class NoRelease(Exception):
 
 
 def newer(candidate: str | None, than: str = __version__) -> bool:
-    return bool(candidate) and parts(candidate) > parts(than)
+    """Whether ``candidate`` is a later version than ``than``. A trial (1.0.1-test.1) comes just before
+    the version it is a trial of, and after every one before that."""
+    if not candidate:
+        return False
+    whole, _, trial = than.partition("-")
+    return parts(candidate) >= parts(whole) if trial else parts(candidate) > parts(whole)
 
 
 def _plain(exc: Exception) -> str:
@@ -155,25 +162,49 @@ def _started() -> float:
         return 0.0
 
 
-def underway(data: DataDir) -> bool:
-    """Whether an update has been asked for or is being installed. (Not one that a power cut stopped:
-    what was going on before the computer started is over, whatever its status says, and so is one
-    from longer ago than the updater may take.)"""
-    now, started = time.time(), _started()
+def _asked(data: DataDir, within_s: float) -> bool:
+    """Whether an update was asked for that recently, and the updater hasn't taken it up yet."""
     try:
-        if abs(now - (data.root / "update-request").stat().st_mtime) < LONGEST_S:
-            return True
+        return abs(time.time() - (data.root / "update-request").stat().st_mtime) < within_s
     except OSError:
-        pass
+        return False
+
+
+def _at_it(data: DataDir) -> dict | None:
+    """What the updater says of the update it is at, if it is at one. (Not one that a power cut
+    stopped: what was going on before the computer started is over, whatever its status says, and so
+    is one from longer ago than the updater may take.)"""
     try:
         status = json.loads((data.root / "update-status.json").read_text(encoding="utf-8"))
-        return (
-            status.get("state") in ("downloading", "installing")
-            and abs(now - status["at_utc_ms"] / 1000) < LONGEST_S
-            and status["at_utc_ms"] / 1000 > started
-        )
+        since = status["at_utc_ms"] / 1000
+        at_it = status.get("state") in ("downloading", "installing") and abs(time.time() - since) < LONGEST_S
+        return status if at_it and since > _started() else None
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return False
+        return None
+
+
+def underway(data: DataDir) -> bool:
+    """Whether an update has been asked for or is being installed."""
+    return _asked(data, LONGEST_S) or _at_it(data) is not None
+
+
+def being_installed(data: DataDir, con: sqlite3.Connection) -> dict | None:
+    """The update being installed, for every page to say calmly what is going on (None: there is none):
+    its ``version`` (None while that isn't known), and the ``stage`` it is at, "installing" beside the
+    version that runs, or "finishing" once the new one runs and the updater is making sure of it.
+    ``pi`` is whether the computer, which should stay plugged in, is a Raspberry Pi."""
+    status = _at_it(data)
+    # (Asked for and not taken up within two minutes, nothing is being installed: the updater isn't there.)
+    if status is None and not _asked(data, TAKEN_UP_S):
+        return None
+    version = (status or {}).get("version")
+    if not isinstance(version, str) or not parts(version):
+        version = version if version == __version__ else state(con).get("version")
+    return {
+        "version": version,
+        "stage": "finishing" if status is not None and version == __version__ else "installing",
+        "pi": (system.machine(Path("/")) or "").startswith("Raspberry Pi"),
+    }
 
 
 def run(data: DataDir, *, now_ms: int | None = None, opener: Opener | None = None) -> str:

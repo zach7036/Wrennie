@@ -321,3 +321,43 @@ def test_sound_ends_with_the_microphone_it_comes_from(listening):
 
     assert end_of("/api/v2/live/audio?preroll=2", admin, started_again)
     assert end_of("/api/v2/live/audio?preroll=2", admin, sources.clear)  # paused: nothing to listen to
+
+
+def test_an_open_page_does_not_hold_up_a_stop(tmp_path):
+    """The server waits for the answers it is giving, and an open page's never end: with one open, a
+    restart (and every update) took the minute and a half until systemd ended the program."""
+    import http.client
+
+    from wrennie import jobs
+    from wrennie.api.serving import server
+
+    s = Station(tmp_path)
+    source = microphone(tone(1000, 2))
+    app = create_app(s.data, live=lambda: [source])
+    cookies = "; ".join(f"{k}={v}" for k, v in signed_in(app, s.data).cookies.items())
+    serving = server(app, host="127.0.0.1", port=0)
+    running = threading.Thread(target=serving.run, daemon=True)
+    running.start()
+    until = time.monotonic() + 20
+    while not (serving.started and app.state.wrennie.runner.leader) and time.monotonic() < until:
+        time.sleep(0.05)
+    port = serving.servers[0].sockets[0].getsockname()[1]
+    pages = []
+    for path in ("/api/v2/stream", "/api/v2/stream", "/api/v2/live/audio"):
+        page = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+        page.request("GET", path, headers={"Cookie": cookies})
+        answer = page.getresponse()
+        assert answer.status == 200 and answer.read(8), path
+        pages.append((page, answer))
+    assert jobs.active(s.con, round(time.time() * 1000))
+
+    asked = time.monotonic()
+    serving.should_exit = True  # as SIGTERM has it
+    running.join(15)
+    assert not running.is_alive() and time.monotonic() - asked < 10
+    for page, answer in pages:
+        answer.read()  # each ended as an answer does, not cut off
+        page.close()
+    # It stopped in good order: the next start takes the background work up at once, where it
+    # waited a minute for the lease of a program that was gone.
+    assert not jobs.active(s.con, round(time.time() * 1000))

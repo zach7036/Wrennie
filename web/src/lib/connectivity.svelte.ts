@@ -10,15 +10,25 @@
  * at again, and every few minutes. A page of the version before says so, and the next page opened
  * is loaded afresh (routes/+layout.svelte). This works at a plain http address too, where a browser
  * has no service worker to tell of a new version.
+ *
+ * And: whether an update is being installed. The station restarts at the end of one, so it doesn't
+ * answer for a while, and that is as it should be: the app says what is going on instead of
+ * warning of it (someone worried by a warning may pull the plug). Only when the station stays away
+ * for longer than an update can explain is it said to be out of reach.
  */
 
 import { updated } from '$app/state';
+import type { Updating } from './api';
 
 /** How often to ask a station that isn't answering whether it's there again. */
 const KNOCK_EVERY_MS = 5000;
 /** A page that loads itself again doesn't do so twice within this: nobody is there to stop it. */
 const AFRESH_EVERY_MS = 10 * 60 * 1000;
 const AFRESH_KEY = 'wrennie.afresh';
+/** How long a station that was being updated may stay away before that is a problem. (One that has to
+ * go back to its old version is away for some five minutes.) */
+const AWAY_MS = 10 * 60 * 1000;
+const UPDATING_KEY = 'wrennie.updating';
 
 class Connectivity {
 	/** When the answers on screen were fetched, while the station can't be reached. */
@@ -27,10 +37,41 @@ class Connectivity {
 	down = $state(false);
 	/** It wasn't answering and now is: what's on screen may be old, or missing, until it's loaded again. */
 	back = $state(false);
+	/** The update being installed, as the station last said it. It is kept in the browser too, for a page
+	 * opened (or loaded again) while the station restarts. */
+	updating = $state<Updating | null>(null);
+	/** It was being updated, and has been away for longer than that explains. */
+	#overdue = $state(false);
+	#patience: ReturnType<typeof setTimeout> | null = null;
 	/** This page is being loaded again: nothing on it needs to ask before it goes. */
 	reloading = false;
 	#waiting: ServiceWorker | null = null;
 	#knocking: ReturnType<typeof setInterval> | null = null;
+
+	constructor() {
+		try {
+			const kept = JSON.parse(localStorage.getItem(UPDATING_KEY) ?? 'null');
+			if (kept && Math.abs(Date.now() - kept.at) < AWAY_MS) this.updating = kept.updating;
+		} catch {
+			/* no storage: a page opened just then says that the station isn't answering */
+		}
+	}
+
+	/** The station isn't answering because it restarts, at the end of an update. */
+	get restarting(): boolean {
+		return this.down && this.updating !== null && !this.#overdue;
+	}
+
+	/** The station said whether an update is being installed. */
+	sawUpdating(updating: Updating | null) {
+		this.updating = updating;
+		try {
+			if (updating) localStorage.setItem(UPDATING_KEY, JSON.stringify({ at: Date.now(), updating }));
+			else localStorage.removeItem(UPDATING_KEY);
+		} catch {
+			/* no storage: this page still knows */
+		}
+	}
 
 	/** The station was updated since this page was loaded: it has a newer version of the app. */
 	get outdated(): boolean {
@@ -82,14 +123,20 @@ class Connectivity {
 		this.back = false;
 		if (this.down) return;
 		this.down = true;
+		if (this.updating) this.#patience = setTimeout(() => (this.#overdue = true), AWAY_MS);
 		this.#knocking = setInterval(() => void this.knock(), KNOCK_EVERY_MS);
 	}
 
 	#found() {
 		if (this.#knocking) clearInterval(this.#knocking);
 		this.#knocking = null;
+		if (this.#patience) clearTimeout(this.#patience);
+		this.#patience = null;
+		this.#overdue = false;
 		if (!this.down) return;
 		this.down = false;
+		// (It restarted, so the new version runs by now. The station says shortly how it stands.)
+		if (this.updating) this.updating = { ...this.updating, stage: 'finishing' };
 		this.back = true;
 		void this.check(); // it may have been away to be updated
 	}

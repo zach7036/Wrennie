@@ -849,8 +849,38 @@ def test_the_check_up_says_what_is_wrong_and_what_to_do(tmp_path, monkeypatch):
     )
     assert later["place"]["state"] == "look" and later["place"]["link"]["href"].endswith("#where-title")
     assert later["background"]["state"] == "ok" and later["birdnet"]["state"] == "off"
-    s.con.execute("DELETE FROM meta WHERE key = 'jobs.leader'")
+    # One failed try in the background is nothing to see to. It is once it goes on failing, said by what
+    # the work is, with the name the logs have for it.
+    s.con.execute(
+        "INSERT INTO job_state (name, last_run_utc_ms, last_status, last_message) VALUES ('notify', ?, 'failed', ?)",
+        (NOW - 5_000, "database is locked"),
+    )
+    minute = 60_000
+    for since, times in ((None, 0), (NOW - 5_000, 1), (NOW - minute, 6), (NOW - 60 * minute, 1)):
+        if since is not None:
+            s.repo.set_meta("jobs.failing.notify", json.dumps({"since_utc_ms": since, "times": times}))
+        assert _checked(s)["background"]["state"] == "ok", (since, times)
+    s.repo.set_meta("jobs.failing.notify", json.dumps({"since_utc_ms": NOW - 6 * minute, "times": 36}))
+    failing = _checked(s)["background"]
+    assert failing["state"] == "look" and failing["link"]["href"] == "/station/logs"
+    assert failing["text"] == (
+        "This keeps failing: sending alerts (“notify” in the logs). Everything else in the background is running."
+    )
+    # While an update is installed, neither that nor the restart at its end is anything wrong.
+    with monkeypatch.context() as during:
+        during.setattr("wrennie.releases.underway", lambda _data: True)
+        assert _checked(s)["background"]["state"] == "ok"
+        s.con.execute("DELETE FROM meta WHERE key = 'jobs.leader'")
+        updating = _checked(s)["background"]
+        assert updating["state"] == "ok" and updating["text"].startswith("An update is being installed.")
+    s.con.execute("DELETE FROM job_state WHERE name = 'notify'")
     assert _checked(s)["background"]["state"] == "problem"  # nothing is keeping the station's jobs up
+    # Just after a start, the work and the listening are on their way: not stopped, nothing to press.
+    _engine_says(s, running=False)
+    soon = _checked(s, listens_soon=True, works_soon=True)
+    assert {soon[key]["state"] for key in ("background", "listening")} == {"ok"}
+    assert soon["listening"]["fix"] is None and "in a moment" in soon["listening"]["text"]
+    assert _checked(s)["listening"]["state"] == "problem"
 
     # An update that was undone is said once more, in plain words.
     (s.data.root / "update-status.json").write_text(

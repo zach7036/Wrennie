@@ -1,5 +1,6 @@
 import { api, type Health, type Station, type UpdateState } from './api';
 import { auth } from './auth.svelte';
+import { connectivity } from './connectivity.svelte';
 
 /** The newer version someone chose not to hear about again, in this browser. */
 const SEEN_KEY = 'wrennie.update.seen';
@@ -13,6 +14,8 @@ class StationState {
 	engine = $state<Health['status'] | null>(null);
 	/** Why nothing is captured, when that is on purpose (paused, or every microphone off). */
 	pause = $state<Health['pause']>(null);
+	/** Wrennie started a moment ago, and will be listening shortly. */
+	starting = $state(false);
 	/** Updating, for whoever runs the station: what runs here and what the last look found. */
 	software = $state<UpdateState | null>(null);
 	#seen = $state<string | null>(null);
@@ -25,8 +28,9 @@ class StationState {
 		}
 	}
 
-	/** A newer version that is out, until it is installed or put aside ("Not now"). */
+	/** A newer version that is out, until it is installed (or is being installed) or put aside ("Not now"). */
 	get newer(): string | null {
+		if (connectivity.updating) return null;
 		const latest = this.software?.latest;
 		return latest?.available && latest.version && latest.version !== this.#seen ? latest.version : null;
 	}
@@ -75,6 +79,10 @@ class StationState {
 	sawHealth(health: Health) {
 		this.engine = health.status;
 		this.pause = health.pause ?? null;
+		this.starting = health.starting ?? false;
+		const before = connectivity.updating;
+		connectivity.sawUpdating(health.updating ?? null);
+		if (before && !connectivity.updating) void this.refreshSoftware(); // it is over: how did it go?
 	}
 
 	async refreshSoftware() {

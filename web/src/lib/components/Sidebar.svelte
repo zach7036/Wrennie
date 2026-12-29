@@ -12,6 +12,7 @@
 	import { page } from '$app/state';
 	import { activity } from '$lib/activity.svelte';
 	import { auth } from '$lib/auth.svelte';
+	import { connectivity } from '$lib/connectivity.svelte';
 	import { plural, time } from '$lib/format';
 	import { live } from '$lib/live.svelte';
 	import { station } from '$lib/station.svelte';
@@ -30,7 +31,7 @@
 	];
 
 	const active = (href: string) => (href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href));
-	const listening = $derived(live.connected && station.engine === 'ok');
+	const listening = $derived(live.connected && !connectivity.restarting && station.engine === 'ok');
 
 	// Live activity: on every page but Today, whose own first panel it is. (It was left off Live
 	// as well, for "Just heard" there; but it belongs in the menu on that page too.)
@@ -47,11 +48,13 @@
 	const heard = $derived(
 		activity.visits.slice(0, lines).map((v) => ({ ...v, ongoing: listening && activity.stationNow - v.end_utc_ms <= activity.gapMs }))
 	);
+	// Not listening just now because an update is being installed, or because Wrennie only just started.
+	const onItsWay = $derived(!listening && (station.engine !== 'paused' || connectivity.restarting) && (connectivity.updating ? 'Updating…' : live.connected && station.starting ? 'Starting…' : null));
 	// (A share link's visitor is told whether it listens, not what is wrong with it.)
-	const warn = $derived(auth.can('viewer') && (station.engine === 'degraded' || station.engine === 'waiting'));
+	const warn = $derived(!onItsWay && auth.can('viewer') && (station.engine === 'degraded' || station.engine === 'waiting'));
 	const weather = $derived(station.info?.weather ?? null);
 	const stateText = $derived(
-		!live.connected
+		onItsWay ? onItsWay : !live.connected
 			? 'Connecting…'
 			: station.engine === 'ok'
 				? 'Listening'

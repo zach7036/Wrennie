@@ -125,6 +125,41 @@ def test_a_failing_job_is_recorded_and_tried_again_later(db):
     con.close()
 
 
+def test_a_job_that_fails_is_known_to_have_since_when_until_it_works_again(db):
+    """One failed try is told from a job that keeps failing, across a restart too."""
+    clocks = Clocks(NOW)
+    broken = [True]
+
+    def notify():
+        if broken[0]:
+            raise RuntimeError("database is locked")
+        return "nothing new"
+
+    job, well = Job("notify", notify, every_s=10), Job("tidy", lambda: "done", every_s=900)
+    con = connect(db)
+    r = runner(db, [job, well], clocks)
+    r.load(con, clocks.wall)
+    r.run_job(con, well)
+    assert jobs.failing(con) == {}
+    r.run_job(con, job)
+    assert jobs.failing(con) == {"notify": {"since_utc_ms": NOW, "times": 1}}
+    clocks.advance(10)
+    again = runner(db, [job, well], clocks)  # Wrennie was started again meanwhile
+    again.load(con, clocks.wall)
+    again.run_job(con, job)
+    assert jobs.failing(con) == {"notify": {"since_utc_ms": NOW, "times": 2}}
+    broken[0] = False
+    again.run_job(con, job)
+    assert jobs.failing(con) == {}
+    broken[0] = True
+    clocks.advance(10)
+    again.run_job(con, job)  # a new failure counts from its own start
+    assert jobs.failing(con) == {"notify": {"since_utc_ms": clocks.wall, "times": 1}}
+    con.execute("UPDATE meta SET value = 'odd' WHERE key = 'jobs.failing.notify'")
+    assert jobs.failing(con) == {}
+    con.close()
+
+
 def test_a_burst_of_pokes_runs_a_job_once_soon(db):
     clocks = Clocks(NOW)
     job = Job("snapshot", lambda: "ok", every_s=900)

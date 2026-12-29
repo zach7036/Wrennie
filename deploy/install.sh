@@ -34,8 +34,8 @@
 #   sudo ./install.sh --bundle wrennie-1.0.0.tar.gz         # a release (its .sig beside it)
 #   sudo ./install.sh --from-source /path/to/Wrennie       # a checkout (web/build built)
 #
-# It also downloads BirdNET+ V3.0, the model that names the birds, from its makers' release (each
-# file is checked), so the station is ready to listen when it is first opened. With no internet
+# It also downloads BirdNET+ V3.0, the model that identifies the birds, from its makers'
+# release (each file is checked), so the station is ready to listen when it is first opened. With no internet
 # just then, or with --no-model, the app offers to download it instead.
 #
 # Options: --yes (don't ask), --port N, --beside (leave BirdNET-Pi running, with Wrennie beside it to
@@ -594,7 +594,7 @@ if [[ -n $BNP_HOME && $SYSTEMD == 1 ]]; then
   elif [[ $OWN == 0 ]] && command -v arecord >/dev/null && ! arecord -l 2>/dev/null | grep -q '^card '; then
     STAYS=microphone
   elif [[ $MODEL == 0 && $MODEL_NEW_MB != 0 ]]; then
-    STAYS=model  # (--no-model: with nothing to name a bird by, Wrennie doesn't take a station over)
+    STAYS=model  # (--no-model: with nothing to identify a bird by, Wrennie doesn't take a station over)
   else
     MOVE=1
   fi
@@ -632,7 +632,7 @@ elif [[ $STAYS == microphone ]]; then
   note "  for Wrennie to take over. With one plugged in, switch over in Wrennie: Settings → Advanced"
 elif [[ $STAYS == model ]]; then
   note "Leave BirdNET-Pi running for now, with Wrennie beside it: without BirdNET (--no-model) Wrennie"
-  note "  can't name a bird. Download it in Wrennie, then switch over there: Settings → Advanced"
+  note "  can't identify birds. Download it in Wrennie, then switch over there: Settings → Advanced"
 elif [[ $STAYS == asked ]]; then
   note "Leave BirdNET-Pi running, with Wrennie beside it to try (--beside). Switching over to Wrennie is"
   note "  then in its Settings → Advanced"
@@ -709,17 +709,17 @@ else
   note "Serve the app at http://$HOST.local:$PORT"
 fi
 if [[ $MODEL == 1 ]]; then
-  note "Download BirdNET+ V3.0, the model that names the birds (about $MODEL_FETCH_MB MB, once, from its makers' own"
+  note "Download BirdNET+ V3.0, the model that identifies the birds (about $MODEL_FETCH_MB MB, once, from its makers' own"
   note "  release; each file is checked), unless it is here already: Wrennie is then ready to listen"
 else
-  note "Leave room for BirdNET+ V3.0, the model that names the birds (about $MODEL_FETCH_MB MB): Wrennie offers to"
-  note "  download it when you first open it (until then it can't name any birds)"
+  note "Leave room for BirdNET+ V3.0, the model that identifies the birds (about $MODEL_FETCH_MB MB): Wrennie offers to"
+  note "  download it when you first open it (until then it can't identify any birds)"
 fi
 if [[ $MOVE == 1 ]]; then
-  note "  (Your birds are still named by BirdNET: V3.0 is the newer version of the model BirdNET-Pi uses."
+  note "  (Your birds are still identified by BirdNET: V3.0 is the newer version of the model BirdNET-Pi uses."
   note "  BirdNET-Pi keeps its own, older one, for going back.)"
 elif [[ -n $BNP_HOME ]]; then
-  note "  (Your birds are still named by BirdNET: V3.0 is the newer version of the model BirdNET-Pi uses."
+  note "  (Your birds are still identified by BirdNET: V3.0 is the newer version of the model BirdNET-Pi uses."
   note "  BirdNET-Pi keeps its own, older one, and goes on using it.)"
 fi
 
@@ -983,7 +983,7 @@ if [[ $IMPORT == 1 && $HISTORY_ROOM == 1 && $ALREADY == 0 && -n $BNP_HOME && -f 
     fi
   fi
 fi
-# BirdNET itself: downloaded now, so the station can name birds as soon as it is opened. (Its files
+# BirdNET itself: downloaded now, so the station can identify birds as soon as it is opened. (Its files
 # are here already when Wrennie was on this computer before.) A download that doesn't work stops
 # nothing: the app offers it again.
 MODEL_HERE=0 MODEL_NEW=0
@@ -1041,10 +1041,10 @@ answers() {  # answers PORT -> 0 once Wrennie answers there (it stops and starts
   return 1
 }
 if [[ $MOVE == 1 && $MODEL_HERE == 0 ]]; then
-  # A station that can't name a bird is no station: BirdNET-Pi goes on until Wrennie can.
-  SAID="BirdNET couldn't be downloaded, and without it Wrennie can't name a bird: BirdNET-Pi goes on running the station. Download it in Wrennie (Settings → Advanced), then switch over there."
+  # A station that can't identify birds is no station: BirdNET-Pi goes on until Wrennie can.
+  SAID="BirdNET couldn't be downloaded, and without it Wrennie can't identify birds: BirdNET-Pi goes on running the station. Download it in Wrennie (Settings → Advanced), then switch over there."
   say "Not moving the station yet"
-  note "BirdNET couldn't be downloaded, and without it Wrennie can't name a bird: BirdNET-Pi goes on"
+  note "BirdNET couldn't be downloaded, and without it Wrennie can't identify birds: BirdNET-Pi goes on"
   note "  running the station. Run this again, or download it in Wrennie and switch over there."
 elif [[ $MOVE == 1 && $NO_HISTORY == 1 ]]; then
   SAID="BirdNET-Pi's history couldn't be brought over, so BirdNET-Pi goes on running the station. Try the history again in Wrennie (Settings → Advanced). To move without it, switch over there."
@@ -1109,10 +1109,10 @@ else
   note "Open $WHERE"
 fi
 if [[ $MODEL_HERE == 0 ]]; then
-  note "BirdNET+ V3.0, the model that names the birds, hasn't been downloaded yet: Wrennie offers to download it"
+  note "BirdNET+ V3.0, the model that identifies the birds, hasn't been downloaded yet: Wrennie offers to download it"
   note "  (about $MODEL_FETCH_MB MB) when you open it, and starts listening once it has it."
 elif [[ $MODEL_NEW == 1 ]]; then
-  note "BirdNET+ V3.0, the model that names the birds, is downloaded and checked: Wrennie can name birds"
+  note "BirdNET+ V3.0, the model that identifies the birds, is downloaded and checked: Wrennie can identify birds"
   note "  as soon as it hears them."
 fi
 if [[ $TOOK_OVER == 1 ]]; then
@@ -1216,7 +1216,7 @@ elif [[ $STAYS == cameras ]]; then
 elif [[ $STAYS == microphone ]]; then
   progress beside ready "No microphone was found on this computer for Wrennie to take over. Plug one in, then switch over in Wrennie (Settings → Advanced)."
 elif [[ $STAYS == model ]]; then
-  progress beside ready "Wrennie was installed without BirdNET, so it can't name a bird yet. Download it in Wrennie, then switch over there (Settings → Advanced)."
+  progress beside ready "Wrennie was installed without BirdNET, so it can't identify birds yet. Download it in Wrennie, then switch over there (Settings → Advanced)."
 else
   progress beside ready
 fi

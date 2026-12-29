@@ -29,6 +29,26 @@ FRESH_MS = 60_000  # the engine's last word is this recent while it runs
 QUIET_HOURS = 36  # listening this long without one counted bird is worth a look
 BACKUP_DAYS = 8  # the nightly backup has been missing for this long
 LOW_MEMORY = 0.08  # less than this share of memory left for programs
+# A background job is worth a look once it has failed this often in a row, and for this long. One
+# failed try isn't (alerts, say, are tried again ten seconds later).
+FAILED_TIMES = 2
+FAILED_FOR_MS = 5 * 60_000
+# What each job does, as it is said to a person. (The logs have it by its short name.)
+WORK = {
+    "snapshot": "working out Insights",
+    "backup": "the nightly backup",
+    "upkeep": "looking after the database",
+    "tidy": "removing old recordings",
+    "trash": "emptying Recently deleted",
+    "spot_checks": "choosing spot checks",
+    "sound_alikes": "looking for birds that are often mixed up",
+    "likely": "checking which birds are likely here",
+    "space": "watching the free space",
+    "birdnet_pi": "keeping up with BirdNET-Pi",
+    "summaries": "the daily and weekly reports",
+    "sound_check": "the sound check",
+    "notify": "sending alerts",
+}
 GB = 1_000_000_000
 # The newest counted detection and its bird's name. The join's order is fixed (CROSS JOIN): walk the
 # detections from the newest and stop at the first, whatever SQLite's statistics suggest.
@@ -115,9 +135,17 @@ def engine_state(con: sqlite3.Connection, now_ms: int) -> tuple[str, dict | None
 
 
 def _listening(
-    state: str, status: dict | None, now_ms: int, tz: ZoneInfo, settings: Settings, beside: bool
+    state: str,
+    status: dict | None,
+    now_ms: int,
+    tz: ZoneInfo,
+    settings: Settings,
+    beside: bool,
+    soon: bool = False,
 ) -> list[dict]:
     title = "Listening"
+    if soon and state in ("stopped", "degraded", "idle"):
+        return [_item("listening", title, "ok", "Wrennie just started. It will be listening in a moment.")]
     if state == "ok":
         items = [_item("listening", title, "ok", "The station is listening.")]
     elif state == "paused":
@@ -628,26 +656,38 @@ def _place(settings: Settings) -> dict:
     )
 
 
-def _background(con: sqlite3.Connection, now_ms: int) -> dict:
+def _background(con: sqlite3.Connection, now_ms: int, *, updating: bool = False, soon: bool = False) -> dict:
+    title = "Background work"
+    if updating:
+        # An update keeps the computer busy enough to hold a job up, and restarts Wrennie at its end:
+        # neither is anything to see to.
+        return _item(
+            "background", title, "ok", "An update is being installed. This will be checked again afterwards."
+        )
     if jobs.active(con, now_ms):
+        since = jobs.failing(con)
         failed = [
             r["name"]
             for r in con.execute("SELECT name FROM job_state WHERE last_status = 'failed' ORDER BY name")
             # Said under their own names: the weather, the sensors and the photos above, and the
             # look for a newer version below (once it has failed for long enough to matter).
             if r["name"] not in ("weather", "sensors", "photos", "updates")
+            and (kept := since.get(r["name"])) is not None
+            and kept["times"] >= FAILED_TIMES
+            and now_ms - kept["since_utc_ms"] >= FAILED_FOR_MS
         ]
         if failed:
+            said = ", ".join(f"{WORK.get(name, name)} (“{name}” in the logs)" for name in failed)
             return _item(
                 "background",
-                "Background work",
+                title,
                 "look",
-                f"Running, but this didn’t work the last time: {', '.join(failed)}. Check the logs for details.",
+                f"This keeps failing: {said}. Everything else in the background is running.",
                 link=("/station/logs", "Logs"),
             )
-        return _item(
-            "background", "Background work", "ok", "Insights, backups, tidying and alerts are up to date."
-        )
+        return _item("background", title, "ok", "Insights, backups, tidying and alerts are up to date.")
+    if soon:
+        return _item("background", title, "ok", "Wrennie just started. This will be running in a moment.")
     return _item(
         "background",
         "Background work",
@@ -736,22 +776,28 @@ def run(
     power_ready: bool = False,
     beside: bool | None = None,
     theirs: bool = False,
+    listens_soon: bool = False,
+    works_soon: bool = False,
 ) -> dict:
     """The whole check-up. ``details`` is what the computer says of itself (``system.info``),
     passed in so a test can stand in for the machine; ``power_ready`` whether the station can be
     asked to restart Wrennie and set its clock; ``beside`` whether a BirdNET-Pi is on the same
-    computer (None: as the service was told), and ``theirs`` whether it is what runs the station."""
+    computer (None: as the service was told), and ``theirs`` whether it is what runs the station.
+    ``listens_soon`` and ``works_soon``: Wrennie started a moment ago, so its listening, or its
+    background work, may still be on its way."""
+    from . import releases
+
     details = details if details is not None else system.info()
     beside = beside_birdnet_pi() if beside is None else beside
     state, status = engine_state(con, now_ms)
     items: list[dict] = []
-    items += _listening(state, status, now_ms, tz, settings, beside)
+    items += _listening(state, status, now_ms, tz, settings, beside, listens_soon)
     items.append(_birdnet(settings, data))
     items.append(_last_bird(con, state, status, now_ms, tz))
     items.append(_disk(settings, data, theirs))
     items.append(_clock(details, power_ready))
     items += [i for i in (_heat(details), _power(details), _memory(details)) if i is not None]
-    items.append(_background(con, now_ms))
+    items.append(_background(con, now_ms, updating=releases.underway(data), soon=works_soon))
     items.append(_backup(data, now_ms, tz))
     items += _weather(con, settings, now_ms, tz)
     items.append(_photos(con, settings))

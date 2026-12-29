@@ -4,6 +4,7 @@
 	 * same things the computer's top bar holds (search, the live sound, what is new, you).
 	 */
 	import { page } from '$app/state';
+	import { connectivity } from '$lib/connectivity.svelte';
 	import { live } from '$lib/live.svelte';
 	import { searchUI } from '$lib/search.svelte';
 	import { station } from '$lib/station.svelte';
@@ -13,7 +14,7 @@
 	import Logo from './Logo.svelte';
 	import NewsBell from './NewsBell.svelte';
 
-	const listening = $derived(live.connected && station.engine === 'ok');
+	const listening = $derived(live.connected && !connectivity.restarting && station.engine === 'ok');
 
 	const onLive = $derived(page.url.pathname.startsWith('/live'));
 </script>

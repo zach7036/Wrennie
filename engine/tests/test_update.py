@@ -499,6 +499,10 @@ def test_a_trial_is_updated_like_any_version(tmp_path, installed):
     from wrennie import releases, whatsnew
 
     assert releases.newer("0.1.0", "0.1.0-test.12") and not releases.newer(None, "0.1.0-test.12")
+    # The version before that one isn't: a station trying 1.0.1 would have gone back to 1.0.0 overnight.
+    assert not releases.newer("1.0.0", "1.0.1-test.1") and not releases.newer("0.9.12", "1.0.1-test.1")
+    assert releases.newer("1.0.1", "1.0.1-test.1") and releases.newer("1.1.0", "1.0.1-test.1")
+    assert releases.newer("1.0.1", "1.0.0") and not releases.newer("1.0.0", "1.0.0")
     assert whatsnew.numbers("0.1.0-test.12") == whatsnew.numbers("0.1.0")
 
 
@@ -629,6 +633,64 @@ def test_a_restore_and_an_update_wait_for_each_other(tmp_path, monkeypatch):
         status.write_text(json.dumps(over))
         assert not releases.underway(data), over
     assert admin.post(accept, json=chosen).status_code == 200 and backup.pending(data) == backup.FULL
+    app.state.wrennie.pool.close()
+
+
+def test_every_page_can_say_that_an_update_is_being_installed(tmp_path, monkeypatch):
+    """From the moment it is asked for until the updater is done, /health says which version is being
+    installed and how far it is, so a page says that and not that something is wrong."""
+    from fastapi.testclient import TestClient
+
+    from tests.conftest import signed_in
+    from wrennie import __version__, releases, system
+    from wrennie.api import create_app
+    from wrennie.settings import DataDir
+    from wrennie.store import connect, migrate
+
+    monkeypatch.setenv("WRENNIE_INSTALL_ROOT", str(tmp_path / "opt"))
+    monkeypatch.setattr(releases, "_started", lambda: 0.0)
+    data = DataDir(tmp_path)
+    con = connect(data.db_path)
+    migrate(con)
+    con.execute(
+        "INSERT INTO meta (key, value) VALUES (?, ?)", (releases.KEY, json.dumps({"version": "99.1.0"}))
+    )
+    con.commit()
+    con.close()
+    app = create_app(data, run_jobs=False)
+    admin, visitor = signed_in(app, data), TestClient(app)
+    request, status = data.root / "update-request", data.root / "update-status.json"
+
+    def said() -> dict | None:
+        """As the Station page's own question has it too. (Someone not signed in isn't told what
+        kind of computer it is.)"""
+        told, visitors = (c.get("/api/v2/health").json()["updating"] for c in (admin, visitor))
+        assert told == admin.get("/api/v2/update").json()["updating"]
+        assert visitors == (told and {"version": told["version"], "stage": told["stage"]})
+        return told
+
+    assert said() is None
+    asked = admin.post("/api/v2/update", json={"version": "latest"}).json()
+    assert asked["updating"] == {"version": "99.1.0", "stage": "installing", "pi": False} == said()
+    # Asked for, and nobody there to take it up: nothing is being installed.
+    long_ago = time.time() - releases.TAKEN_UP_S - 5
+    os.utime(request, (long_ago, long_ago))
+    assert said() is None and releases.underway(data)
+    request.unlink()
+
+    now = round(time.time() * 1000)
+    monkeypatch.setattr(system, "machine", lambda _root: "Raspberry Pi 5 Model B Rev 1.0")
+    for state, version, stage in (
+        ("downloading", "latest", "installing"),
+        ("installing", "99.1.0", "installing"),
+        ("installing", __version__, "finishing"),  # the new version answers by now
+    ):
+        status.write_text(json.dumps({"state": state, "version": version, "at_utc_ms": now}))
+        shown = __version__ if stage == "finishing" else "99.1.0"
+        assert said() == {"version": shown, "stage": stage, "pi": True}, state
+    for over in ("done", "failed", "rolled back"):
+        status.write_text(json.dumps({"state": over, "version": "99.1.0", "at_utc_ms": now}))
+        assert said() is None, over
     app.state.wrennie.pool.close()
 
 

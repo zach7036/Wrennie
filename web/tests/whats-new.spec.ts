@@ -102,11 +102,13 @@ test('What’s new can be read again from the Station page, and several versions
 	await expect(box).toBeVisible();
 	await expect(box).toContainText('Release notes');
 	await expect(box).toContainText(said.notes[0].changes[0].title);
-	// This version's own notes are short enough to be read without scrolling, in a laptop's window.
+	// The newest version's notes are short enough to be read without scrolling, in a laptop's window.
+	// (Those of the versions before it are under them.)
 	const size = page.viewportSize()!;
 	if (size.width > 600) {
 		await page.setViewportSize({ width: size.width, height: 734 });
-		expect(await box.locator('.notes').evaluate((el) => el.scrollHeight - el.clientHeight), 'nothing to scroll').toBeLessThanOrEqual(0);
+		const below = await box.locator('.notes').evaluate((el) => el.querySelector('ul')!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom);
+		expect(below, 'nothing to scroll').toBeLessThanOrEqual(0);
 		await page.setViewportSize(size);
 	}
 	await expect(box.getByText('You can find this again')).toHaveCount(0); // (this is where it is read again)

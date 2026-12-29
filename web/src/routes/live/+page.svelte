@@ -337,6 +337,7 @@
 				? { tone: 'wait', title: 'Reconnecting…', detail: 'The station stopped sending sound. Trying again every few seconds.', still: true, icon: 'refresh' }
 				: { tone: 'wait', title: 'Can’t reach the microphone', detail: `Trying again in a moment. ${below}`, still: true, icon: 'refresh' };
 		if (streamState === 'connecting') return { tone: 'wait', title: 'Connecting…', detail: 'Asking the station for its microphone.', still: true };
+		if (health?.starting) return { tone: 'wait', title: 'Starting…', detail: 'Wrennie just started. It will be listening in a moment.', still: false, icon: 'refresh' };
 		switch (health?.status) {
 			case 'paused':
 				return health.pause?.by === 'sources' || health.pause?.by === 'none'

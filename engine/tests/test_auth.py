@@ -154,7 +154,7 @@ def test_roles(station):
     health = viewer.get("/api/v2/health").json()
     assert "database" in health and "jobs" in health
     anonymous = TestClient(app).get("/api/v2/health").json()
-    assert set(anonymous) == {"status", "version", "heard_utc_ms", "setup_needed"}
+    assert set(anonymous) == {"status", "version", "heard_utc_ms", "starting", "updating", "setup_needed"}
 
 
 def test_the_updater_can_ask_when_a_microphone_last_gave_sound(fresh):

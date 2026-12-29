@@ -81,8 +81,9 @@ jobs:
       - name: Claim the station, so there's something to keep
         run: |
           cd /
-          openssl rand -hex 16 | sudo -u wrennie /opt/wrennie/current/venv/bin/wrennie user add ci-owner \
-            --password-stdin --data /var/lib/wrennie
+          openssl rand -hex 16 > /tmp/ci-owner
+          sudo -u wrennie /opt/wrennie/current/venv/bin/wrennie user add ci-owner \
+            --password-stdin --data /var/lib/wrennie < /tmp/ci-owner
           curl -fs http://127.0.0.1:8390/api/v2/health | python3 -c '
           import json, sys
           health = json.load(sys.stdin)
@@ -137,7 +138,36 @@ jobs:
           # (The updater's word of how it went is left the same careful way.)
           sudo -u wrennie rm -f /var/lib/wrennie/update-status.json
           sudo -u wrennie ln -s /root/untouchable /var/lib/wrennie/update-status.json
+          # With a page open all the while, as whoever pressed "Update now" has one, and /health asked twice
+          # a second for what every page says of the update.
+          curl -fs -c /tmp/jar -H 'Content-Type: application/json' -o /dev/null \
+            -d "{\"name\": \"ci-owner\", \"password\": \"$(cat /tmp/ci-owner)\"}" http://127.0.0.1:8390/api/v2/auth/login
+          curl -sN -b /tmp/jar http://127.0.0.1:8390/api/v2/stream > /tmp/page.txt &
+          while true; do
+            echo "$(date +%s.%N) $(curl -s -m 2 http://127.0.0.1:8390/api/v2/health)" >> /tmp/told.txt
+            sleep 0.5
+          done &
+          asking=$!
           sudo /opt/wrennie/current/venv/bin/python -m wrennie.update --bundle "$(ls "$RUNNER_TEMP"/b/wrennie-*.tar.gz)"
+          sleep 2
+          kill "$asking"
+          test -s /tmp/page.txt
+          python3 -c '
+          import json
+          told = [(float(at), json.loads(said) if said.strip() else None) for at, _, said in
+                  (line.partition(" ") for line in open("/tmp/told.txt"))]
+          heard = [at for at, said in told if said]
+          away = max(b - a for a, b in zip(heard, heard[1:]))
+          print(f"away for {away:.1f} s")
+          assert away < 40, "the open page held up the restart"
+          said = [s["updating"] for _, s in told if s]
+          assert {"version": "99.0.1", "stage": "installing"} in said, said[-3:]
+          assert said[-1] is None, said[-1]'
+          sudo journalctl -u wrennie --no-pager > /tmp/journal.txt
+          if grep -E "stop-sigterm.* timed out|status=9/KILL" /tmp/journal.txt; then
+            echo "::error::Wrennie had to be ended by force"
+            exit 1
+          fi
           test "$(basename "$(readlink -f /opt/wrennie/current)")" = 99.0.1
           sudo test ! -L /var/lib/wrennie/update-status.json
           test "$(sudo cat /root/untouchable)" = keep

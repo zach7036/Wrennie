@@ -159,7 +159,7 @@
 				<li class:wait={!came.model_ready}>
 					<span class="tick" aria-hidden="true">{#if came.model_ready}<Icon name="check" size={14} weight={2.6} />{/if}</span>
 					<span class="what">
-						<strong>BirdNET, the model that names your birds</strong>
+						<strong>BirdNET, the model that identifies your birds</strong>
 						{#if came.model === 'birdnet-3.0'}
 							<span>
 								It’s still BirdNET, in a newer version. BirdNET+ V3.0 knows nearly 10,000 birds, compared with about 6,500 in the

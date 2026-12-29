@@ -72,7 +72,12 @@
 			void listen.look(); // the microphone may have been shared, or kept back, in Settings
 			void connectivity.check();
 		}, 5 * 60 * 1000);
-		const healthTimer = setInterval(() => station.refreshHealth(), 60 * 1000);
+		// (Every ten seconds while an update is installed: it is over within minutes.)
+		let asked = 0;
+		const healthTimer = setInterval(() => {
+			asked = (asked + 1) % 6;
+			if (!asked || (connectivity.updating && !connectivity.down)) void station.refreshHealth();
+		}, 10 * 1000);
 		stopStation = () => {
 			unsubscribe();
 			clearInterval(timer);
@@ -208,7 +213,12 @@
 	</svelte:boundary>
 {/snippet}
 
-{#if unreachable && !auth.me}
+{#if unreachable && !auth.me && connectivity.restarting}
+	<div class="offline card">
+		<h1>Wrennie is restarting</h1>
+		<p>It’s finishing an update. This page will open when Wrennie is ready.</p>
+	</div>
+{:else if unreachable && !auth.me}
 	<div class="offline card">
 		<h1>The station isn’t answering</h1>
 		<p>{unreachable}. Check that Wrennie is running, then reload this page.</p>
@@ -225,7 +235,11 @@
 		<div class="wrap">
 		<div class="topbar"><TopBar /></div>
 		<main id="main" tabindex="-1">
-		{#if connectivity.down}
+		{#if connectivity.restarting}
+			<p class="banner update-note" role="status">
+				<span class="banner-text"><strong>Wrennie is restarting to finish the update.</strong> This page will reconnect when it’s ready.</span>
+			</p>
+		{:else if connectivity.down}
 			<div class="banner offline-note" role="status">
 				<span class="banner-icon"><Icon name="alert" size={18} /></span>
 				<span class="banner-text">
@@ -238,19 +252,31 @@
 				</span>
 				<button class="btn btn-line small" type="button" onclick={tryAgain} disabled={trying}>{trying ? 'Trying…' : 'Try again'}</button>
 			</div>
-		{:else if connectivity.back && !connectivity.outdated}
+		{:else if connectivity.updating?.stage === 'installing' && !connectivity.outdated}
+			<p class="banner update-note" role="status">
+				<span class="banner-text">
+					<strong>Installing {connectivity.updating.version ? `Wrennie ${connectivity.updating.version}` : 'an update'}.</strong>
+					This can take a few minutes. Please keep {connectivity.updating.pi ? 'your Pi' : 'the station'} plugged in.
+				</span>
+			</p>
+		{:else if connectivity.back && !connectivity.outdated && !connectivity.updating}
 			<p class="banner update-note" role="status">
 				<span class="banner-text"><strong>The station is back.</strong> Reload this page to see the latest.</span>
 				<button class="btn btn-ink small" type="button" onclick={() => location.reload()}>Reload</button>
 			</p>
 		{/if}
-		{#if connectivity.outdated}
+		{#if connectivity.outdated && !connectivity.restarting}
 			<p class="banner update-note" role="status">
 				<span class="banner-text"><strong>Wrennie was updated.</strong> Reload to use the new version.</span>
 				<button class="btn btn-ink small" type="button" onclick={() => connectivity.reload()}>Reload</button>
 			</p>
 		{/if}
-		{#if station.error && !station.info}
+		{#if station.error && !station.info && connectivity.restarting}
+			<div class="offline card">
+				<h1>Wrennie is restarting</h1>
+				<p>It’s finishing an update. This page will open when Wrennie is ready.</p>
+			</div>
+		{:else if station.error && !station.info}
 			<div class="offline card">
 				<h1>The station isn’t answering</h1>
 				<p>{station.error}. Check that the Wrennie engine is running, then reload this page.</p>

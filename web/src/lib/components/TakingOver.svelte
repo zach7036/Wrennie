@@ -129,7 +129,7 @@
 	{:else if where.switched}
 		<p class="say">
 			<strong class="done">Wrennie has taken {old}’s place.</strong> {old} is stopped, and everything in it is still there.
-			{#if still}Your birds are still named by BirdNET, in a newer version (BirdNET+ V3.0).{/if} {#if where.port_80}The web address you used for
+			{#if still}Your birds are still identified by BirdNET, in a newer version (BirdNET+ V3.0).{/if} {#if where.port_80}The web address you used for
 			{old} now opens Wrennie too.{/if}
 		</p>
 		{#if failed}<p class="form-error" role="alert">Going back didn’t work. {set(failed.message)}</p>{/if}
@@ -161,7 +161,7 @@
 		</p>
 		{#if still}
 			<p class="say">
-				<strong>Your birds are still named by BirdNET, in a newer version.</strong> Wrennie uses BirdNET+ V3.0, which knows nearly 10,000
+				<strong>Your birds are still identified by BirdNET, in a newer version.</strong> Wrennie uses BirdNET+ V3.0, which knows nearly 10,000
 				birds, compared with about 6,500 in the version {old} uses.
 			</p>
 		{/if}
@@ -213,7 +213,7 @@
 			</li>
 			{#if still}
 				<li>
-					<strong>Your birds are still named by BirdNET</strong>, in a newer version that knows nearly 10,000 birds instead of about 6,500.
+					<strong>Your birds are still identified by BirdNET</strong>, in a newer version that knows nearly 10,000 birds instead of about 6,500.
 				</li>
 			{/if}
 			{#if microphone}

@@ -139,7 +139,9 @@
 	 * the page's own.
 	 */
 	const lead = $derived(health && health.status !== 'ok' ? (found.find((i) => i.key === 'listening') ?? null) : null);
-	const needs = $derived(found.filter((i) => i.key !== 'listening'));
+	// (What an update does to the background work while it is installed is nothing to see to, also where
+	// the check-up on screen is from just before it.)
+	const needs = $derived(found.filter((i) => i.key !== 'listening' && !(connectivity.updating && i.key === 'background')));
 	const SHOWN = 3;
 	/** What needs someone, counted in the check-up's own words, so this page and that one say the same. */
 	const needsWords = $derived.by(() => {
@@ -157,6 +159,9 @@
 			last && lastDay
 				? ` The last bird was ${lastDay === station.info?.local_date ? `at ${time(last, tz)}` : `on ${longDate(lastDay)}, at ${time(last, tz)}`}.`
 				: '';
+		// An update's last step, and the moments after any start: listening is on its way.
+		if (connectivity.restarting) return { title: 'Restarting…', line: 'Listening will start again when the update is done.', tone: 'off', icon: 'refresh' };
+		if (health.starting) return { title: 'Starting…', line: `Wrennie just started. It will be listening in a moment.${lastBird}`, tone: 'off', icon: 'refresh' };
 		switch (health.status) {
 			case 'ok': {
 				const line = `Listening since ${sinceWord(engine?.started_utc_ms ?? now)}.${lastBird}`;
@@ -357,7 +362,8 @@
 		updateNote = null;
 		try {
 			station.software = await api.requestUpdate();
-			updateNote = 'The update is starting. The station will download and check the new version, then restart in a minute or two.';
+			connectivity.sawUpdating(station.software.updating ?? null);
+			window.scrollTo({ top: 0, behavior: 'smooth' }); // (where every page says that it is being installed)
 		} catch (e) {
 			updateNote = e instanceof Error ? e.message : String(e);
 		}
@@ -379,6 +385,9 @@
 	const softwareLine = $derived.by(() => {
 		const s = software;
 		if (!s) return '';
+		const going = connectivity.updating;
+		if (going?.stage === 'installing')
+			return `${going.version ? `Wrennie ${going.version}` : 'An update'} is being installed. The station will restart automatically when it’s ready.`;
 		const latest = s.latest;
 		let line: string;
 		if (latest.available) {
@@ -530,6 +539,8 @@
 		const micState = !running
 			? held
 				? 'Paused'
+				: h.starting
+					? 'Starting…'
 				: h.status === 'degraded'
 					? 'Not reporting'
 					: h.status === 'waiting'
@@ -667,6 +678,8 @@
 			title: admin ? 'Updates' : 'Software',
 			state: !sw
 				? `Wrennie ${version}`
+				: connectivity.updating
+					? connectivity.updating.stage === 'installing' ? `Installing ${connectivity.updating.version ?? 'an update'}` : 'Finishing…'
 				: latest?.available
 					? `${latest.version} is out`
 					: stumbled
@@ -744,7 +757,17 @@
 	{/if}
 </header>
 
-{#if error && !health}
+{#if error && !health && connectivity.restarting}
+	<section class="card answer off" aria-labelledby="answer-title">
+		<div class="say">
+			<span class="sign" aria-hidden="true"><Icon name="refresh" size={30} weight={2.2} /></span>
+			<div class="words">
+				<h2 class="headline" id="answer-title">Restarting…</h2>
+				<p>This page will fill in when the update is done.</p>
+			</div>
+		</div>
+	</section>
+{:else if error && !health}
 	<section class="card answer problem" aria-labelledby="answer-title">
 		<div class="say">
 			<span class="sign" aria-hidden="true"><Icon name="alert" size={30} weight={2} /></span>
@@ -777,7 +800,7 @@
 				{/if}
 				{#if lead && said[lead.key]}<p class="tool-note" class:failed={!said[lead.key].ok} role="status">{said[lead.key].text}</p>{/if}
 			</div>
-			{#if admin}
+			{#if admin && !connectivity.restarting}
 				<div class="controls" id="tools" role="group" aria-label="Looking after the station">
 					{#if pause?.by === 'pause'}
 						<button class="btn btn-ink" type="button" onclick={resume} disabled={busy}><Icon name="play" size={14} />Listen again</button>
@@ -804,7 +827,7 @@
 			{/if}
 		</div>
 
-		{#if needs.length}
+		{#if needs.length && !connectivity.restarting}
 			<ul class="needs" aria-label="What needs you">
 				{#each needs.slice(0, SHOWN) as item (item.key)}
 					<li class={item.state}>
@@ -888,7 +911,9 @@
 				</p>
 				{#if updateNote}<p class="small-note" role="status">{updateNote}</p>{/if}
 				<div class="row-actions">
-					{#if software?.installed && software.latest.available}
+					{#if connectivity.updating}
+						<!-- (Nothing to press while an update is installed.) -->
+					{:else if software?.installed && software.latest.available}
 						<button class="btn btn-ink" type="button" onclick={update} disabled={software.requested}>
 							<Icon name="refresh" size={16} />{software.requested ? 'Update requested' : `Update to ${software.latest.version}`}
 						</button>

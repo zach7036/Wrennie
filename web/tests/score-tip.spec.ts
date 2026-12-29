@@ -92,10 +92,9 @@ test('it names a bird said no to a few times, waits while recordings are answere
 });
 
 test('several birds are named together, and all of them count as told', async ({ page }) => {
-	// (The shortest names, whatever was heard last: on a phone a long one takes two lines, and with two of
-	// those the pop-up scrolls a little, as it is meant to.)
+	// (The longest names heard here: on a phone each takes two lines, and the pop-up still shows whole.)
 	const list = (await (await page.request.get('/api/v2/species')).json()).items as { species_id: number; sci_name: string; common_name: string }[];
-	const three = list.sort((a, b) => a.common_name.length - b.common_name.length || a.species_id - b.species_id).slice(0, 3);
+	const three = list.sort((a, b) => b.common_name.length - a.common_name.length || a.species_id - b.species_id).slice(0, 3);
 	const told = await due(page, three.map((b, i) => ({ species_id: b.species_id, sci_name: b.sci_name, common_name: b.common_name, wrong: 9 - i })));
 	const size = page.viewportSize()!;
 	await page.setViewportSize({ width: size.width, height: 734 });

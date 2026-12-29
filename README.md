@@ -143,7 +143,7 @@ Wrennie is source-available: its code, design and drawings are under the
 
 Required Notice: Copyright 2026 Zach Waddle (https://zach7036.github.io/wrennie/)
 
-Birds are named by BirdNET+ V3.0 (Apache 2.0), made by the K. Lisa Yang Center for Conservation
+Birds are identified by BirdNET+ V3.0 (Apache 2.0), made by the K. Lisa Yang Center for Conservation
 Bioacoustics at the Cornell Lab of Ornithology and Chemnitz University of Technology. Wrennie is not
 made or endorsed by the BirdNET team. It is a new codebase, not a fork of BirdNET-Pi, whose authors
 ([mcguirepr89](https://github.com/mcguirepr89/BirdNET-Pi),

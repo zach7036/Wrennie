@@ -420,6 +420,7 @@ test('Settings → Notifications: settings for all devices at once, and for one 
 	await expect.poll(every('quiet_from')).toEqual([null, '21:00', null]);
 	await its.getByLabel(/A weekly report/).check();
 	await expect.poll(every('weekly_report')).toEqual([false, true, false]);
+	await settled(page); // (the page has its answer too, before the settings of all devices are drawn)
 	expect(every('level')()).toEqual(['everything', 'reports', 'everything']);
 	expect(each('gap_minutes')()).toEqual([60, 120, 60]);
 

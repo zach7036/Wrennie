@@ -41,6 +41,7 @@ def _state(ctx: AppContext, con) -> dict:
         "installed": _installed(),  # set up by install.sh, so it can update itself
         "requested": (ctx.data.root / "update-request").exists(),
         "status": status,
+        "updating": releases.being_installed(ctx.data, con),
         # What the last look for a newer version found (releases.state), and what the station is
         # asked to do about one.
         "latest": latest,

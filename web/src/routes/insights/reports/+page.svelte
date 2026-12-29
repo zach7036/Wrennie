@@ -62,10 +62,13 @@
 		const [y, m, d] = iso.split('-').map(Number);
 		return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(undefined, { timeZone: 'UTC', weekday: 'long' });
 	};
-	/** A stretch of days by name: "September 21 – 27", "September 28 – October 4", "September", "2026". */
+	/** A stretch of days by name: "September 21 – 27", "September 28 – October 4", "September", "2026". One
+	 * that runs over New Year says both years, "December 28, 2026 – January 3, 2027", also where the year
+	 * is otherwise left out. */
 	function stretch(first: string, last: string, kind: ReportPeriod, withYear = true): string {
 		const year = first.slice(0, 4);
 		if (kind === 'year') return year;
+		if (last.slice(0, 4) !== year) return `${monthDay(first)}, ${year} – ${monthDay(last)}, ${last.slice(0, 4)}`;
 		if (kind === 'month' && first.slice(8) === '01' && last.slice(0, 7) === first.slice(0, 7) && Number(last.slice(8)) >= 28)
 			return withYear ? monthYear(first) : monthYear(first).replace(/,?\s*\d{4}$/, '');
 		const sameMonth = first.slice(0, 7) === last.slice(0, 7);

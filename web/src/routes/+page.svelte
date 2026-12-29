@@ -191,7 +191,7 @@
 		const part = minutesNow < 300 ? 'night' : minutesNow < 720 ? 'morning' : minutesNow < 1020 ? 'afternoon' : minutesNow < 1260 ? 'evening' : 'night';
 		if (n === 0) {
 			if (station.engine === 'paused') return station.pause?.by === 'pause' ? 'Listening is paused.' : 'Nothing is listening.';
-			if (station.engine && !listening) return station.engine === 'idle' || station.engine === 'waiting' ? 'Not listening yet.' : 'Not listening right now.';
+			if (station.engine && !listening) return station.starting || station.engine === 'idle' || station.engine === 'waiting' ? 'Not listening yet.' : 'Not listening right now.';
 			return beforeSunrise ? 'Listening through the night.' : 'Listening for the first bird.';
 		}
 		return `A ${n >= 20 ? 'busy' : n >= 8 ? 'lively' : 'quiet'} ${part}.`;
@@ -205,7 +205,7 @@
 	const lede = $derived.by(() => {
 		if (!now) return '';
 		if (now.today.species === 0) {
-			if (station.engine && !listening) return `Detections will appear here once the station ${station.engine === 'idle' || station.engine === 'waiting' ? 'starts listening' : 'is listening again'}.`;
+			if (station.engine && !listening) return `Detections will appear here once the station ${station.starting || station.engine === 'idle' || station.engine === 'waiting' ? 'starts listening' : 'is listening again'}.`;
 			return beforeSunrise ? 'The dawn chorus usually starts before sunrise.' : '';
 		}
 		if (news.length) return '';

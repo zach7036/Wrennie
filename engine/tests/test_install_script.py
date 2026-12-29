@@ -71,7 +71,7 @@ def test_recordings_are_told_from_what_was_heard():
     assert "Only the sound goes" in INSTALLER[DOING:]
     # Someone coming from BirdNET-Pi is told the model is BirdNET still, in a newer version.
     assert (
-        "Your birds are still named by BirdNET: V3.0 is the newer version of the model BirdNET-Pi uses."
+        "Your birds are still identified by BirdNET: V3.0 is the newer version of the model BirdNET-Pi uses."
         in plan
     )
 
@@ -82,7 +82,7 @@ def test_birdnet_is_downloaded_while_installing():
     offers it again). ``--no-model`` leaves it to the app."""
     assert "--no-model) MODEL=0; shift ;;" in INSTALLER
     plan = INSTALLER[INSTALLER.index("# -- the plan") : DOING]
-    said = plan.index('note "Download BirdNET+ V3.0, the model that names the birds')
+    said = plan.index('note "Download BirdNET+ V3.0, the model that identifies the birds')
     assert plan.rindex("if [[ $MODEL == 1 ]]; then", 0, said) > plan.rindex("\nfi\n", 0, said)
     assert "Wrennie offers to" in plan[said:]  # (what --no-model says instead)
     # Beside a BirdNET-Pi: the model is BirdNET still, and BirdNET-Pi's own is left to it.

@@ -25,7 +25,7 @@ GUIDE = REPO / "docs" / "BIRDNET_PI_PARITY.md"
 MOVING_OVER = """\
 ## Moving over
 
-Your birds are still named by BirdNET. BirdNET is the model; BirdNET-Pi and Wrennie are two apps
+Your birds are still identified by BirdNET. BirdNET is the model; BirdNET-Pi and Wrennie are two apps
 around it, and Wrennie listens with BirdNET+ V3.0, the newer version of the model your BirdNET-Pi
 uses.
 

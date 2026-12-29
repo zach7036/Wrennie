@@ -32,6 +32,8 @@ from ..store.queries import Evidence
 from ..timeutil import from_utc_ms, zone
 from .livefeed import LiveFeed
 
+STARTING_S = 180.0  # how long after a start what isn't running yet is said to be starting
+
 
 class AppContext:
     def __init__(
@@ -51,6 +53,8 @@ class AppContext:
         self.feed = LiveFeed(data.db_path)
         self.insights_cache = InsightsCache()
         self.runner: jobs.Runner | None = None
+        self.born = time.monotonic()
+        self.stopping = False  # the server was asked to stop (serving.py): what goes on and on ends now
         self.throttle = Throttle()  # slows repeated wrong passwords
         self.sessions: dict[str, tuple[float, Identity | None]] = {}  # the auth middleware's memory
         self.setup_code: str | None = None  # while the station has no accounts
@@ -73,6 +77,15 @@ class AppContext:
     def forget_sessions(self) -> None:
         """A session ended or an account changed: look everyone up afresh."""
         self.sessions.clear()
+
+    def just_started(self) -> bool:
+        """Whether Wrennie started a moment ago, so what isn't running yet is still on its way
+        (BirdNET's model alone takes a slow memory card a good part of a minute to read)."""
+        return time.monotonic() - self.born < STARTING_S
+
+    def listens_soon(self) -> bool:
+        """Whether the listening that runs beside the app (``wrennie up``) may still be starting."""
+        return self.live is not None and self.just_started()
 
     def theirs(self) -> bool:
         """Whether the BirdNET-Pi on this computer runs the station: it is there, and Wrennie hasn't

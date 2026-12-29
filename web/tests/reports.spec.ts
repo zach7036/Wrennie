@@ -99,14 +99,33 @@ test('Reports: a tab of Insights, and Back leaves it in one press', async ({ pag
 });
 
 test('Reports: the link an alert carries opens its own week', async ({ page }) => {
-	const year = (await get(page, '/api/v2/insights/year')).year;
-	// A week in the middle of the station's history, by any day in it.
-	const then = await get(page, `/api/v2/insights/reports?period=week&day=${year}-09-10`);
+	// A week in the middle of the station's history, by any day in it (whatever the time of year).
+	const today = (await get(page, '/api/v2/station')).local_date;
+	const day = new Date(Date.parse(today) - 60 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+	const then = await get(page, `/api/v2/insights/reports?period=week&day=${day}`);
 	await page.goto(`/insights/reports?period=week&day=${then.first}`);
 	await settled(page);
 	await expect(page.locator('table.birds tbody tr')).toHaveCount(then.birds.length);
 	await expect(page.locator('header p')).toContainText(`Listened on ${then.now.listening_days} of 7 days`);
 	await expect(page.locator('.bars .col')).toHaveCount(7);
+});
+
+test('Reports: a week that runs over New Year says both years', async ({ page }) => {
+	const week = await get(page, '/api/v2/insights/reports');
+	let of = { first: '2026-12-28', last: '2027-01-03', before: { first: '2026-12-21', last: '2026-12-27' } };
+	await page.route('**/api/v2/insights/reports**', (route) =>
+		route.fulfill({ json: { ...week, ...of, complete: true, before: { ...(week.before ?? week.now), ...of.before } } })
+	);
+	await page.goto('/insights/reports');
+	await settled(page);
+	const title = page.getByRole('heading', { level: 1 });
+	await expect(title).toHaveText('December 28, 2026 – January 3, 2027');
+	expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 'as wide as the window').toBeLessThanOrEqual(0);
+	// The week after compares itself with it, and any other week says its year once.
+	of = { first: '2027-01-04', last: '2027-01-10', before: { first: '2026-12-28', last: '2027-01-03' } };
+	await page.reload();
+	await expect(title).toHaveText('January 4 – 10, 2027');
+	if (week.before) await expect(page.locator('header p')).toContainText('(December 28, 2026 – January 3, 2027)');
 });
 
 test('Year & records: how the list grew, what stood out, and a picture', async ({ page }) => {
@@ -196,7 +215,7 @@ test('a bird’s page says when in the year it is heard most', async ({ page }) 
 	const peak = page.locator('#peak');
 	if (details.peak.available) {
 		// (A station that has listened through most of a year knows; the cardinal is here all year.)
-		await expect(peak).toContainText(details.peak.even ? 'all year round' : 'heard on');
+		await expect(peak).toContainText(details.peak.even ? 'about equally all year' : 'heard on');
 	} else {
 		// Too young a station to say: it says so, and how far along it is, rather than claim a peak.
 		await expect(peak).toContainText('Its peak weeks will show here once the station has listened for most of a year');

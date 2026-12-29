@@ -35,14 +35,14 @@ def gone(
     request: Request, allowed: Callable[[Identity], Awaitable[bool] | bool], every_s: float | None = None
 ) -> Callable[[], Awaitable[bool]]:
     """Whether an answer that goes on and on should end: the listener went away, or isn't allowed it
-    any more. (Permission used to be looked at only as it began: a share link taken back, an
+    any more, or Wrennie is stopping (which waits for every answer to end). (Permission used to be looked at only as it began: a share link taken back, an
     account disabled or live sound turned off left whoever was listening already listening on.)"""
     every = ALLOWED_S if every_s is None else every_s
     asked, may = time.monotonic(), True
 
     async def over() -> bool:
         nonlocal asked, may
-        if await request.is_disconnected():
+        if request.app.state.wrennie.stopping or await request.is_disconnected():
             return True
         if may and time.monotonic() - asked >= every:
             asked = time.monotonic()

@@ -664,6 +664,10 @@ export interface Health {
 	 * again), every microphone and stream turned off, or none set up beside a BirdNET-Pi (whose
 	 * microphone Wrennie doesn't take). Null while it listens. */
 	pause?: { by: 'pause' | 'sources' | 'none'; until_utc_ms: number | null } | null;
+	/** Wrennie started a moment ago, and the part that listens is on its way: not "stopped". */
+	starting?: boolean;
+	/** The update being installed, if one is. */
+	updating?: Updating | null;
 	engine: null | {
 		running: boolean;
 		updated_utc_ms: number;
@@ -1704,11 +1708,22 @@ export interface Logs {
 }
 
 /** Updating Wrennie: what runs here, what the last look for a newer version found, and what the station does about one. */
+/** An update being installed: the version (null while it isn't known), and whether it is still being
+ * put in place beside the one that runs, or runs already and is being checked. */
+export interface Updating {
+	version: string | null;
+	stage: 'installing' | 'finishing';
+	/** The computer is a Raspberry Pi (said only to people with an account). */
+	pi?: boolean;
+}
+
 export interface UpdateState {
 	version: string;
 	/** Set up by the installer, so it can update itself. */
 	installed: boolean;
 	requested: boolean;
+	/** The update being installed, if one is (as in Health). */
+	updating?: Updating | null;
 	/** A backup is waiting to be restored when Wrennie restarts: nothing is updated until that is done or canceled. */
 	restore_waits: boolean;
 	status: {
@@ -1788,7 +1803,7 @@ export const session: { csrf: () => string | null; signedOut: () => void; format
  */
 export class NoAnswer extends Error {
 	constructor() {
-		super('The station isn’t answering right now');
+		super(connectivity.restarting ? 'Wrennie is restarting to finish an update' : 'The station isn’t answering right now');
 		this.name = 'NoAnswer';
 	}
 }

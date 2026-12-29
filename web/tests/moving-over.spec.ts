@@ -303,14 +303,14 @@ test('Switching over from a BirdNET-Pi on the same computer, and going back', as
 	await expect(taking.locator('p').first()).toContainText('Right now, both are running on this computer. BirdNET-Pi is still in charge of the microphone');
 	await expect(taking.locator('p').nth(1)).toContainText('Switch over, and Wrennie runs your station by itself. It’s a completely new app, built from the ground up');
 	// What stops is an app. The model is BirdNET still, in a newer version: said before anything is asked.
-	await expect(taking).toContainText('Your birds are still named by BirdNET, in a newer version.');
+	await expect(taking).toContainText('Your birds are still identified by BirdNET, in a newer version.');
 	await expect(taking).toContainText('BirdNET+ V3.0, which knows nearly 10,000 birds, compared with about 6,500 in the version BirdNET-Pi uses');
 	await expect(taking).toContainText('BirdNET-Pi is stopped, not removed');
 	await expect(taking).toContainText('Wrennie will listen to USB PnP Sound Device.'); // (one microphone: nothing to choose)
 	await taking.getByRole('button', { name: 'Switch over to Wrennie' }).click();
 	let box = await fitsShortWindow('Switch over to Wrennie?');
 	await expect(box.getByRole('listitem').first()).toContainText('Wrennie runs your station by itself. It’s a completely new app, built from the ground up');
-	await expect(box).toContainText('Your birds are still named by BirdNET, in a newer version');
+	await expect(box).toContainText('Your birds are still identified by BirdNET, in a newer version');
 	await expect(box).toContainText('If there’s no sound, BirdNET-Pi goes back to how it was');
 	await expect(box).toContainText('The BirdNET-Pi app finishes analyzing its last recordings');
 	await expect(box).toContainText('Nothing in BirdNET-Pi is deleted');
@@ -329,7 +329,7 @@ test('Switching over from a BirdNET-Pi on the same computer, and going back', as
 	await expect(taking).toContainText('Wrennie has taken BirdNET-Pi’s place.', { timeout: 15_000 });
 	await expect(taking.getByRole('heading', { name: 'Wrennie runs your station now' })).toBeVisible(); // done wins over to-do
 	await expect(taking).toContainText(/The web address you used for\s+BirdNET-Pi( Enhanced)? now opens Wrennie too\./);
-	await expect(taking).toContainText('Your birds are still named by BirdNET, in a newer version (BirdNET+ V3.0).');
+	await expect(taking).toContainText('Your birds are still identified by BirdNET, in a newer version (BirdNET+ V3.0).');
 	await expect(taking.getByRole('button', { name: 'Switch over to Wrennie' })).toHaveCount(0); // done wins over to-do
 	await taking.getByText('What was done').click();
 	await expect(taking.getByRole('listitem')).toHaveText(steps);
@@ -651,7 +651,7 @@ test('A station that has moved: its welcome says what came over, and what didn�
 	await expect(line('Its recordings')).toContainText(`136,410 recordings play here (6.1 GB), straight from ${OLD}’s folder`);
 	await expect(line('Listening')).toContainText(`Wrennie now listens to Microphone itself. ${OLD} is stopped`);
 	// What stops is an app. The model is BirdNET still, in its newer version.
-	await expect(line('BirdNET, the model that names your birds')).toContainText(`It’s still BirdNET, in a newer version. BirdNET+ V3.0 knows nearly 10,000 birds, compared with about 6,500 in the version ${OLD} uses.`);
+	await expect(line('BirdNET, the model that identifies your birds')).toContainText(`It’s still BirdNET, in a newer version. BirdNET+ V3.0 knows nearly 10,000 birds, compared with about 6,500 in the version ${OLD} uses.`);
 	await expect(line('The address you know')).toContainText(`It now opens Wrennie instead of ${OLD}.`);
 	await expect(line('How it was set up')).toContainText('3 settings are just as you had them.');
 	// What came is in view as the page opens, and the way in stays in a short window.

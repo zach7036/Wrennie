@@ -237,18 +237,24 @@
 			min-height: 58px;
 			padding-block: 6px;
 		}
+		/* (A long name takes two lines here. With three of those the pop-up still shows whole.) */
+		.who strong {
+			line-height: 1.25;
+		}
 		header {
-			padding: 18px 20px 12px;
+			gap: 4px;
+			padding: 16px 20px 10px;
 		}
 		ul {
 			gap: 6px;
 			padding: 0 20px;
 		}
 		.how {
-			padding: 12px 20px 14px;
+			gap: 4px;
+			padding: 10px 20px 12px;
 		}
 		footer {
-			padding: 12px 20px 16px;
+			padding: 10px 20px 14px;
 		}
 	}
 </style>

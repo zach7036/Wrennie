@@ -1327,8 +1327,10 @@ two threads of their own, never on the engine's analysis thread: `jobs` for work
 the disk, and `outbox` for work that waits on the network. Only one process runs jobs for a station:
 the one holding a lease in the database, renewed every 20 seconds. Each job's schedule and last result
 live in `job_state`, so a restart keeps to the schedule and a job missed while the station was off runs
-once when it is back. A Pi has no clock of its own: nothing runs while the clock is plainly unset, and a
-jump in the wall clock replans every job.
+once when it is back. Since when and how often in a row a job has failed is kept too (`jobs.failing`):
+the check-up speaks of one that failed at least twice, for five minutes, not of a single try.
+A Pi has no clock of its own: nothing runs while the clock is plainly unset, and a jump in the wall
+clock replans every job.
 
 | Job | When | What |
 |---|---|---|
@@ -1777,6 +1779,17 @@ and says what came back, or what is wrong, in plain words, and keeps nothing.
   station's health every five seconds, says the moment it answers again, fetches afresh what
   every page shares (its name, its state, the review count, the photos), and offers the page
   again; a page that never opened, because nobody was known to be signed in, opens by itself.
+- **While an update is installed**, `/health` says which (`updating`: `releases.being_installed`, from
+  the request, the updater's own word and the version that runs), and every page says it calmly: that
+  it is being installed, and, once the station stops answering, that Wrennie restarts to finish it.
+  Only a station that stays away for ten minutes is then said to be out of reach. What an update does
+  to the background work is no finding of the check-up, and for the first minutes after any start
+  what isn't running yet is said to be starting (`starting`), not to have stopped.
+- **Stopping** (`wrennie/api/serving.py`). The live feed and live sound go on for as long as a page is
+  open, and the web server waits for what it is answering before it stops. So those answers end when
+  the server is asked to stop, and whatever else is being answered has twenty seconds. Otherwise
+  systemd ends the program by force a minute and a half later, with a bird half saved and the
+  background work's lease still held.
 - **Alerts on a device** (Web Push, `wrennie/notify/push.py`, the `push` extra): a browser that asks
   gives the station its push address; alerts are encrypted to that browser and signed with the
   station's own VAPID key, made on first use and kept in `secrets.json`. Ended subscriptions are

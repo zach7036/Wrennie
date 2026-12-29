@@ -1116,7 +1116,7 @@ def main(argv: list[str] | None = None) -> int:
         problem = model_problem(data.load(), data)
         if problem is not None:
             print(
-                f"{problem[1]} Without it Wrennie can't name a bird, so BirdNET-Pi goes on running the station.",
+                f"{problem[1]} Without it Wrennie can't identify birds, so BirdNET-Pi goes on running the station.",
                 file=sys.stderr,
             )
         return int(problem is not None)

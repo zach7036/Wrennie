@@ -92,7 +92,7 @@ def test_each_person_is_told_once(repo, data):
     told("test-admin", "0.0.9")
     told("test-member", "0.0.9")
     unread = admin.get("/api/v2/me/whatsnew").json()["unread"]
-    assert [note["version"] for note in unread] == [whatsnew.notes()[0]["version"]]
+    assert [note["version"] for note in unread] == [note["version"] for note in whatsnew.notes()]
     assert unread[0]["headline"] and unread[0]["changes"][0]["title"]
     assert admin.get("/api/v2/me/whatsnew").json()["unread"] == unread  # until it has been read
     # Choosing how the app looks doesn't lose track of it, and never shows it as a choice of theirs.
@@ -104,7 +104,7 @@ def test_each_person_is_told_once(repo, data):
     assert admin.get("/api/v2/me/whatsnew").json()["unread"] == []
     assert told("test-admin") == __version__
     assert admin.get("/api/v2/me/prefs").json()["prefs"] == {"theme": "dark"}
-    assert len(member.get("/api/v2/me/whatsnew").json()["unread"]) == 1
+    assert member.get("/api/v2/me/whatsnew").json()["unread"] == unread
 
     # Nobody who isn't signed in is told anything.
     from fastapi.testclient import TestClient

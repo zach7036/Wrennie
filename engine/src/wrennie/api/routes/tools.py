@@ -81,6 +81,8 @@ def _checkup(ctx: AppContext, con) -> dict:
         power_ready=power.available(),
         beside=ctx.beside.home is not None,
         theirs=ctx.theirs(),
+        listens_soon=ctx.listens_soon(),
+        works_soon=ctx.runner is not None and ctx.just_started(),
     )
     result["summary"] = checkup.summary(result)
     return named_all(result, ctx.beside.name)
