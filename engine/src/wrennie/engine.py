@@ -56,6 +56,7 @@ STANDING_TTL_S = 300  # how often the birds' standing here is looked up again
 WATCH_S = 2.0  # how often the settings files are checked for a change
 FRESH_S = 10.0  # how long after a save its revision is checked too (see Engine._check_settings)
 SPACE_CHECK_S = 30.0  # how often the free space is looked at before keeping a recording
+SLOW_START_S = 120.0  # a microphone or stream that hasn't started by then is said to be in trouble
 RESTART_KEY = "engine.restart"  # a counter in ``meta``: the app bumps it to have every source started again
 # With less free space than this no recording is kept, whatever the settings say: a full disk
 # stops the database too, and then detections would be lost as well.
@@ -152,6 +153,7 @@ class _Stream:
         self.thread: threading.Thread | None = None
         self.key = getattr(source, "settings_key", None)  # what it was built from, to spot changes
         self.state = "starting"
+        self.born = time.monotonic()
         self.message = ""
         self.restarts = 0
         self.dropped_seconds = 0.0
@@ -175,10 +177,14 @@ class _Stream:
 
     def describe(self) -> dict:
         lag = (self.ring.end - self.windower.next_start) / self.rate
+        state, message = self.state, self.message
+        if state == "starting" and time.monotonic() - self.born > SLOW_START_S:
+            # Starting takes a moment, and is no trouble. This long is.
+            state, message = "error", "it still hasn’t started after two minutes"
         return {
             **self.source.describe(),
-            "state": self.state,
-            "message": self.message,
+            "state": state,
+            "message": message,
             "restarts": self.restarts,
             "lag_seconds": round(max(0.0, lag), 2),
             "dropped_seconds": round(self.dropped_seconds, 1),

@@ -13,7 +13,7 @@
 	import { listen, TAPE_SECONDS } from '$lib/listen.svelte';
 	import { live } from '$lib/live.svelte';
 	import { player } from '$lib/player.svelte';
-	import { station } from '$lib/station.svelte';
+	import { startingLine, station } from '$lib/station.svelte';
 
 
 	// The microphone's sound comes through lib/listen.svelte.ts, which keeps it playing on other
@@ -297,7 +297,7 @@
 	const rows = $derived(recent.slice(0, 8));
 	const mic = $derived(health?.engine?.sources[listen.source] ?? health?.engine?.sources[0] ?? null);
 	const heard = $derived(info?.sources[listen.source] ?? info?.sources[0] ?? null);
-	const engineOn = $derived(health?.status === 'ok');
+	const engineOn = $derived(health?.status === 'ok' && !health.starting);
 
 	/** How long a pause lasts, as it follows "paused": "until 3:42 PM", "until midnight", "until someone starts it again". */
 	function untilText(ms: number | null): string {
@@ -337,7 +337,7 @@
 				? { tone: 'wait', title: 'Reconnecting…', detail: 'The station stopped sending sound. Trying again every few seconds.', still: true, icon: 'refresh' }
 				: { tone: 'wait', title: 'Can’t reach the microphone', detail: `Trying again in a moment. ${below}`, still: true, icon: 'refresh' };
 		if (streamState === 'connecting') return { tone: 'wait', title: 'Connecting…', detail: 'Asking the station for its microphone.', still: true };
-		if (health?.starting) return { tone: 'wait', title: 'Starting…', detail: 'Wrennie just started. It will be listening in a moment.', still: false, icon: 'refresh' };
+		if (health?.starting) return { tone: 'wait', title: 'Starting…', detail: startingLine(health), still: false, icon: 'refresh' };
 		switch (health?.status) {
 			case 'paused':
 				return health.pause?.by === 'sources' || health.pause?.by === 'none'
@@ -522,11 +522,13 @@
 			<div class="kv">
 				{#if mic || heard}
 					<div>
-						<span class="icon-tile" class:gold={!!mic && mic.state !== 'running'}><Icon name="mic" size={20} /></span>
+						<span class="icon-tile" class:gold={!!mic && mic.state !== 'running' && mic.state !== 'starting'}><Icon name="mic" size={20} /></span>
 						<span class="fact">
 							<b>{mic?.name ?? heard?.name}</b>
 							<span>
-								{#if mic && mic.state !== 'running'}
+								{#if mic?.state === 'starting'}
+									Starting…
+								{:else if mic && mic.state !== 'running'}
 									{mic.message || `Microphone ${mic.state}`}
 								{:else}
 									{mic ? 'Capturing sound' : 'Sending its sound'}{heard ? ` · ${heard.rate / 1000} kHz` : ''}
@@ -551,8 +553,8 @@
 				{#if health}
 					{#if !health.engine || !engineOn}
 						<div>
-							<span class="icon-tile gold"><Icon name="alert" size={20} /></span>
-							<span class="fact"><b>{stage.tone === 'on' ? 'Not listening' : stage.title}</b><span>Nothing is being named or counted.</span></span>
+							<span class="icon-tile" class:gold={!health.starting}><Icon name={health.starting ? 'refresh' : 'alert'} size={20} /></span>
+							<span class="fact"><b>{health.starting ? 'Starting…' : stage.tone === 'on' ? 'Not listening' : stage.title}</b><span>{health.starting ? 'Birds will be identified and counted in a moment.' : 'No birds are being identified or counted.'}</span></span>
 						</div>
 					{:else if mic}
 						<div>

@@ -664,7 +664,8 @@ export interface Health {
 	 * again), every microphone and stream turned off, or none set up beside a BirdNET-Pi (whose
 	 * microphone Wrennie doesn't take). Null while it listens. */
 	pause?: { by: 'pause' | 'sources' | 'none'; until_utc_ms: number | null } | null;
-	/** Wrennie started a moment ago, and the part that listens is on its way: not "stopped". */
+	/** Wrennie started a moment ago, or its microphones did ("Restart listening", the end of a pause), and
+	 * it will be listening shortly: no problem, and not "stopped". */
 	starting?: boolean;
 	/** The update being installed, if one is. */
 	updating?: Updating | null;
@@ -681,6 +682,7 @@ export interface Health {
 		sources: {
 			name: string;
 			kind: string;
+			/** "running"; "starting" (for two minutes at most, then that is an error too); "error"; "stopped". */
 			state: string;
 			message: string;
 			lag_seconds: number;
@@ -1366,6 +1368,8 @@ export interface WhatsNewNote {
 export interface WhatsNewInfo {
 	version: string;
 	unread: WhatsNewNote[];
+	/** Wrennie is new to this person, who set the station up: ``unread`` is all it has to offer. */
+	first?: boolean;
 	notes: WhatsNewNote[];
 }
 
@@ -1803,7 +1807,7 @@ export const session: { csrf: () => string | null; signedOut: () => void; format
  */
 export class NoAnswer extends Error {
 	constructor() {
-		super(connectivity.restarting ? 'Wrennie is restarting to finish an update' : 'The station isn’t answering right now');
+		super(connectivity.restarting ? connectivity.restarting.what.replace(/\.$/, '') : 'The station isn’t answering right now');
 		this.name = 'NoAnswer';
 	}
 }
@@ -1831,6 +1835,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 		throw new NoAnswer();
 	}
 	connectivity.saw(res);
+	if (connectivity.gateway(res)) throw new NoAnswer();
 	if (res.status === 401 && !path.startsWith('/api/v2/auth/')) session.signedOut();
 	if (!res.ok) {
 		let detail = res.statusText;

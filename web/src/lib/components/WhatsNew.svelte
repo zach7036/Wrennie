@@ -2,13 +2,21 @@
 	/**
 	 * What's new: what changed in the version just installed, each change in a line, and one way
 	 * on: "Got it". Shown once to each person (see ``whatsnew.svelte.ts``). It fits a short window
-	 * whole: a long list scrolls inside, and the button stays in view.
+	 * whole: a long list scrolls inside, and the button stays in view. While there is more of the list
+	 * below, "More below" says so and goes there (many phones and Macs show no scrollbar until something
+	 * is scrolled).
 	 */
 	import { goto } from '$app/navigation';
 	import Icon from './Icon.svelte';
 	import { whatsNew } from '$lib/whatsnew.svelte';
 
 	let dialog = $state<HTMLDialogElement | null>(null);
+	let list = $state<HTMLElement | null>(null);
+	let onward = $state<HTMLButtonElement | null>(null);
+	let further = $state<HTMLButtonElement | null>(null);
+	/** The list is longer than the pop-up shows; and there is more of it below what is in view. */
+	let scrolls = $state(false);
+	let more = $state(false);
 	const notes = $derived(whatsNew.showing);
 	const open = $derived(notes.length > 0);
 	const one = $derived(notes.length === 1 ? notes[0] : null);
@@ -18,6 +26,26 @@
 		if (open && !dialog.open) dialog.showModal();
 		else if (!open && dialog.open) dialog.close();
 	});
+
+	function measure() {
+		if (!list) return;
+		scrolls = list.scrollHeight > list.clientHeight + 1;
+		const left = list.scrollHeight - list.clientHeight - list.scrollTop > 8;
+		// (The button goes once the end is in view: the keyboard goes on to "Got it".)
+		if (more && !left && further && document.activeElement === further) onward?.focus();
+		more = left;
+	}
+	$effect(() => {
+		if (!list) return;
+		const watch = new ResizeObserver(measure);
+		watch.observe(list);
+		for (const part of list.children) watch.observe(part); // (its words may take more lines later)
+		return () => watch.disconnect();
+	});
+	/** On by nearly what is in view, so that the last lines read are still there. */
+	function down() {
+		list?.scrollBy({ top: list.clientHeight - 130, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+	}
 
 	/** A day as it is said in a sentence, where the notes give one. */
 	const day = (iso: string) => {
@@ -38,11 +66,13 @@
 	{#if open}
 		<div class="box">
 			<header>
-				<p class="over"><Icon name="sparkle" size={14} />{whatsNew.again ? 'Release notes' : 'Wrennie was updated'}</p>
-				<h2 id="whatsnew-title">{one ? `What’s new in Wrennie ${one.version}` : whatsNew.again ? 'What’s new in each version' : 'What’s new since you last looked'}</h2>
+				<p class="over"><Icon name="sparkle" size={14} />{whatsNew.first ? 'Welcome to Wrennie' : whatsNew.again ? 'Release notes' : 'Wrennie was updated'}</p>
+				<h2 id="whatsnew-title">{one ? `What’s new in Wrennie ${one.version}` : whatsNew.first ? 'What’s new in Wrennie' : whatsNew.again ? 'What’s new in each version' : 'What’s new since you last looked'}</h2>
 				{#if one}<p class="lead">{one.headline}{#if day(one.date)}{' '}<span class="date">· {day(one.date)}</span>{/if}</p>{/if}
 			</header>
-			<div class="notes">
+			<div class="holds">
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex (a list that scrolls has to be reachable by keyboard) -->
+			<div class="notes" class:more bind:this={list} onscroll={measure} role="group" aria-labelledby="whatsnew-title" tabindex={scrolls ? 0 : undefined}>
 				{#each notes as note (note.version)}
 					{#if !one}
 						<h3>Wrennie {note.version}{#if day(note.date)}{' '}<span class="date">· {day(note.date)}</span>{/if}</h3>
@@ -64,11 +94,15 @@
 					</ul>
 				{/each}
 			</div>
+			{#if more}
+				<div class="fade"><button class="further" type="button" bind:this={further} onclick={down}>More below<Icon name="arrowDown" size={15} weight={2.4} /></button></div>
+			{/if}
+			</div>
 			<footer>
 				{#if !whatsNew.again}<p class="hint">You can find this again on the Station page, under Updates.</p>{/if}
 				<!-- (The way on is where the keyboard starts: Enter is "Got it".) -->
 				<!-- svelte-ignore a11y_autofocus -->
-				<button class="btn btn-ink" type="button" autofocus onclick={() => whatsNew.close()}>{whatsNew.again ? 'Close' : 'Got it'}</button>
+				<button class="btn btn-ink" type="button" autofocus bind:this={onward} onclick={() => whatsNew.close()}>{whatsNew.again ? 'Close' : 'Got it'}</button>
 			</footer>
 		</div>
 	{/if}
@@ -130,11 +164,57 @@
 		color: var(--ink-3);
 	}
 	/* The changes: they scroll here if there are more than the window holds. */
+	.holds {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+	}
 	.notes {
 		min-height: 0;
 		overflow-y: auto;
+		scrollbar-width: thin;
+		scrollbar-color: var(--ink-3) transparent;
 		padding: 0 26px 6px;
 		border-top: 1px solid var(--line);
+	}
+	.notes.more {
+		scroll-padding-bottom: 96px; /* (a link reached by keyboard comes to rest above the button) */
+	}
+	.notes:focus-visible {
+		outline-offset: -3px;
+	}
+	/* There is more: the last lines in view fade out behind the button that goes there. */
+	.fade {
+		position: absolute;
+		inset: auto 14px 0 0;
+		height: 100px;
+		display: flex;
+		align-items: flex-end;
+		justify-content: center;
+		padding: 0 0 10px 14px;
+		pointer-events: none;
+		background: linear-gradient(to bottom, transparent, var(--surface) 50%);
+	}
+	.further {
+		pointer-events: auto;
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		min-height: 36px;
+		padding: 0 16px;
+		border: 1px solid var(--moss);
+		border-radius: 999px;
+		background: var(--moss-soft);
+		color: var(--moss-ink);
+		font: inherit;
+		font-size: 14px;
+		font-weight: 650;
+		cursor: pointer;
+		box-shadow: var(--shadow);
+	}
+	.further:hover {
+		border-color: var(--moss-ink);
 	}
 	h3 {
 		margin-top: 16px;

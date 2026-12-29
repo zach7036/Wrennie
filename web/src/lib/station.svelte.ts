@@ -5,6 +5,15 @@ import { connectivity } from './connectivity.svelte';
 /** The newer version someone chose not to hear about again, in this browser. */
 const SEEN_KEY = 'wrennie.update.seen';
 
+/** What to say while the station isn't listening yet, a moment after a start: Wrennie's own, or only its
+ * microphones' ("Restart listening", the end of a pause). */
+export function startingLine(health: Health): string {
+	const engine = health.engine;
+	if (health.status !== 'ok' || !engine || engine.updated_utc_ms - engine.started_utc_ms < 60_000) return 'Wrennie just started. It will be listening in a moment.';
+	const what = engine.sources.length > 1 ? 'microphones are' : engine.sources[0]?.kind === 'stream' ? 'stream is' : 'microphone is';
+	return `The ${what} starting. Wrennie will be listening in a moment.`;
+}
+
 class StationState {
 	info = $state<Station | null>(null);
 	/** How many birds Review asks about. */
@@ -14,7 +23,7 @@ class StationState {
 	engine = $state<Health['status'] | null>(null);
 	/** Why nothing is captured, when that is on purpose (paused, or every microphone off). */
 	pause = $state<Health['pause']>(null);
-	/** Wrennie started a moment ago, and will be listening shortly. */
+	/** Wrennie or its microphones started a moment ago, and it will be listening shortly. */
 	starting = $state(false);
 	/** Updating, for whoever runs the station: what runs here and what the last look found. */
 	software = $state<UpdateState | null>(null);

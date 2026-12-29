@@ -5,7 +5,7 @@
 	 * setting with what is set now, and the tools for looking after the station.
 	 */
 	import { afterNavigate } from '$app/navigation';
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import ConfirmDialog from '$components/ConfirmDialog.svelte';
 	import Icon, { type IconName } from '$components/Icon.svelte';
 	import SettingsList from '$components/SettingsList.svelte';
@@ -15,7 +15,7 @@
 	import { auth } from '$lib/auth.svelte';
 	import { connectivity } from '$lib/connectivity.svelte';
 	import { searchUI } from '$lib/search.svelte';
-	import { station } from '$lib/station.svelte';
+	import { startingLine, station } from '$lib/station.svelte';
 	import { whatsNew } from '$lib/whatsnew.svelte';
 	import { degrees, tempUnit } from '$lib/weather';
 	import { oldApp } from '$lib/oldapp';
@@ -101,9 +101,30 @@
 		};
 	});
 
+	// Listening starts within seconds: looked at more often until it has.
+	const starting = $derived(health?.starting ?? false);
+	$effect(() => {
+		if (!starting) return;
+		const soon = setInterval(refresh, 4000);
+		return () => clearInterval(soon);
+	});
+	// Back from a restart: how everything is now, and nothing left of what was asked for before it.
+	$effect(() => {
+		if (!connectivity.back) return;
+		untrack(() => {
+			powerNote = null;
+			said = {};
+			void refresh();
+			void refreshSystem();
+			void refreshCheckup();
+		});
+	});
+
 	const tz = $derived(station.tz);
 	const engine = $derived(health?.engine ?? null);
 	const mic = $derived(engine?.sources[0] ?? null);
+	/** A microphone or stream that isn't giving any sound. (One that is starting is no trouble.) */
+	const trouble = $derived(engine?.sources.some((x) => x.state !== 'running' && x.state !== 'starting') ?? false);
 	const pause = $derived(health?.pause ?? null);
 	const helper = $derived(system?.helper.available ?? false);
 	// Everything the page opens with has been asked for (so nothing it says is taken back a moment later).
@@ -159,15 +180,18 @@
 			last && lastDay
 				? ` The last bird was ${lastDay === station.info?.local_date ? `at ${time(last, tz)}` : `on ${longDate(lastDay)}, at ${time(last, tz)}`}.`
 				: '';
-		// An update's last step, and the moments after any start: listening is on its way.
-		if (connectivity.restarting) return { title: 'Restarting…', line: 'Listening will start again when the update is done.', tone: 'off', icon: 'refresh' };
-		if (health.starting) return { title: 'Starting…', line: `Wrennie just started. It will be listening in a moment.${lastBird}`, tone: 'off', icon: 'refresh' };
+		// A restart, and the moments after any start: listening is on its way.
+		if (connectivity.restarting) return { title: 'Restarting…', line: connectivity.restarting.listens, tone: 'off', icon: 'refresh' };
+		if (health.starting) return { title: 'Starting…', line: `${startingLine(health)}${lastBird}`, tone: 'off', icon: 'refresh' };
 		switch (health.status) {
 			case 'ok': {
 				const line = `Listening since ${sinceWord(engine?.started_utc_ms ?? now)}.${lastBird}`;
 				if (needs.length) return { title: needsWords, line, tone: needs[0].state === 'problem' ? 'problem' : 'look', icon: 'alert' };
-				return mic && mic.state !== 'running'
-					? { title: 'Listening, with a problem.', line, tone: 'look', icon: 'alert' }
+				if (trouble) return { title: 'Listening, with a problem.', line, tone: 'look', icon: 'alert' };
+				// (One of several, started again: the others are listening.)
+				const late = engine?.sources.find((x) => x.state === 'starting');
+				return late
+					? { title: 'Listening.', line: `${late.name} is still starting.${lastBird}`, tone: 'ok', icon: 'check' }
 					: { title: 'Everything is working.', line, tone: 'ok', icon: 'check' };
 			}
 			case 'paused':
@@ -281,6 +305,7 @@
 		fixing = item.key;
 		try {
 			const answered = await api.fix(item.fix.name);
+			if (item.fix.name === 'restart-wrennie') connectivity.expect('wrennie');
 			said = { ...said, [item.key]: { ok: true, text: answered.said } };
 			// What was asked for happens within a few seconds: look again once it has.
 			if (again) clearTimeout(again);
@@ -339,6 +364,7 @@
 		busy = true;
 		try {
 			await api.power(powerAsk);
+			connectivity.expect(powerAsk === 'restart' ? 'wrennie' : powerAsk === 'reboot' ? 'computer' : null);
 			powerNote = POWER[powerAsk].said;
 		} catch (e) {
 			powerNote = e instanceof Error ? e.message : String(e);
@@ -536,7 +562,9 @@
 								{ k: 'Delay behind real time', v: mic && running ? `About ${Math.max(1, Math.round(mic.lag_seconds + 1.5))} seconds` : '—' }
 							]
 						: [{ k: 'Engine', v: 'Not started on this station yet' }];
-		const micState = !running
+		const micState = connectivity.restarting
+			? 'Restarting…'
+			: !running
 			? held
 				? 'Paused'
 				: h.starting
@@ -551,7 +579,7 @@
 					? 'Some gaps'
 					: 'Healthy'
 				: mic.state === 'starting'
-					? 'Starting'
+					? 'Starting…'
 					: 'Trouble';
 		out.push({
 			key: 'microphone',
@@ -763,7 +791,7 @@
 			<span class="sign" aria-hidden="true"><Icon name="refresh" size={30} weight={2.2} /></span>
 			<div class="words">
 				<h2 class="headline" id="answer-title">Restarting…</h2>
-				<p>This page will fill in when the update is done.</p>
+				<p>{connectivity.restarting.opens}</p>
 			</div>
 		</div>
 	</section>
@@ -986,7 +1014,7 @@
 							started it.
 						</p>
 					{/if}
-					{#if powerNote}<p class="small-note" role="status">{powerNote}</p>{:else if refused}<p class="small-note" role="status">The last request wasn’t carried out: {refused}</p>{/if}
+					{#if powerNote}{#if !connectivity.restarting}<p class="small-note" role="status">{powerNote}</p>{/if}{:else if refused}<p class="small-note" role="status">The last request wasn’t carried out: {refused}</p>{/if}
 				</section>
 			{/if}
 

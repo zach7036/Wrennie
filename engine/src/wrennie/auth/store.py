@@ -206,6 +206,11 @@ class AuthStore:
             (user_id, json.dumps(prefs, sort_keys=True), now_ms),
         )
 
+    def first_user(self) -> int | None:
+        """The account the station was set up with (the oldest it still has)."""
+        row = self.con.execute("SELECT id FROM users ORDER BY created_utc_ms, id LIMIT 1").fetchone()
+        return row[0] if row else None
+
     def told_of(self, user_id: int) -> str | None:
         """The version of Wrennie this person was last told the news of (see ``whatsnew``)."""
         version = self.prefs(user_id).get(TOLD_OF)

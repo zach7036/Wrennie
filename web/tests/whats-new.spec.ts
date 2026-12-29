@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { clearOfBars } from './bars';
 
 // What's new: said once to each person after a new version is installed. The demo station hasn't
@@ -22,6 +22,32 @@ test.beforeEach(async ({ page }) => {
 	const answer = await page.request.post('/api/v2/auth/login', { data: DEMO });
 	expect(answer.ok(), 'signing in to the demo station').toBeTruthy();
 });
+
+/** Everything in the pop-up can be read to its end, and says so for as long as there is more. */
+async function moreBelow(page: Page, box: Locator) {
+	const more = box.getByRole('button', { name: 'More below' });
+	const list = box.locator('.notes');
+	const left = () => list.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+	expect(await left(), 'there is more than fits').toBeGreaterThan(8);
+	await expect(more).toBeInViewport({ ratio: 1 });
+	await expect(box.getByRole('button', { name: 'Got it' })).toBeInViewport({ ratio: 1 });
+	// It goes on by a little less than what was in view, so nothing is passed over, to the end.
+	for (let press = 0; press < 12 && (await more.isVisible()); press++) {
+		const [at, tall] = await list.evaluate((el) => [el.scrollTop, el.clientHeight]);
+		await more.focus();
+		await page.keyboard.press('Enter');
+		await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(at);
+		await page.waitForTimeout(700); // (it glides there)
+		expect((await list.evaluate((el) => el.scrollTop)) - at, 'nothing is passed over').toBeLessThan(tall);
+	}
+	await expect(more).toHaveCount(0);
+	expect(await left()).toBeLessThanOrEqual(8);
+	await expect(box.getByRole('button', { name: 'Got it' }), 'the keyboard goes on to it').toBeFocused();
+	await expect(box.getByRole('listitem').last()).toBeInViewport({ ratio: 1 });
+	// Back up: there is more below again.
+	await list.evaluate((el) => (el.scrollTop = 0));
+	await expect(more).toBeVisible();
+}
 
 async function settled(page: Page) {
 	await page.waitForLoadState('networkidle', { timeout: 20_000 }).catch(() => {});
@@ -65,6 +91,7 @@ test('After an update, what’s new is said once, and “Got it” is all it ask
 	await expect(box.getByRole('button', { name: 'Got it' })).toBeFocused(); // (Enter is the way on)
 	await expect(box).toContainText('You can find this again on the Station page, under Updates.');
 	await expect(box.getByRole('button', { name: 'Got it' })).toBeInViewport();
+	await expect(box.getByRole('button', { name: 'More below' }), 'all of it is in view').toHaveCount(0);
 	await reads(page, 'on what’s new');
 	expect(seen, 'nothing is marked as read by being shown').toBe(0);
 
@@ -85,6 +112,40 @@ test('After an update, what’s new is said once, and “Got it” is all it ask
 	await expect(page).toHaveURL(/\/journal/);
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 	expect(seen).toBe(2);
+});
+
+test('Someone who just set up their station is told all that Wrennie has to offer, and that there is more below', async ({ page }) => {
+	const { notes } = await (await page.request.get('/api/v2/me/whatsnew')).json();
+	let seen = 0;
+	// (As the station answers whoever set it up, the first time: the first version's notes first.)
+	await page.route('**/api/v2/me/whatsnew', (route) => route.fulfill({ json: { version: notes[0].version, unread: seen ? [] : [...notes].reverse(), first: !seen, notes } }));
+	await page.route('**/api/v2/me/whatsnew/seen', (route) => {
+		seen += 1;
+		return route.fulfill({ json: { version: notes[0].version, unread: [], first: false, notes } });
+	});
+	const size = page.viewportSize()!;
+	await page.setViewportSize({ width: size.width, height: 734 });
+	await page.goto('/');
+	await settled(page);
+	const box = page.getByRole('dialog', { name: 'What’s new in Wrennie', exact: true });
+	await expect(box).toContainText('Welcome to Wrennie');
+	await expect(box).not.toContainText('was updated');
+	await expect(box.getByRole('heading', { level: 3 }).first()).toContainText('Wrennie 1.0.0');
+	await expect(box.getByRole('heading', { level: 3 })).toHaveCount(notes.length);
+	await expect(box.getByRole('listitem').first()).toContainText('The newest BirdNET model');
+	await expect(box.getByRole('listitem').first()).toBeInViewport({ ratio: 1 });
+	await reads(page, 'on a first opening');
+	await moreBelow(page, box);
+	await page.setViewportSize({ width: size.width, height: 600 }); // (a shorter window: the same)
+	await moreBelow(page, box);
+	await reads(page, 'in a short window');
+	await box.getByRole('button', { name: 'Got it' }).click();
+	await expect(box).toBeHidden();
+	await expect.poll(() => seen).toBe(1);
+	await page.reload();
+	await settled(page);
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await page.setViewportSize(size);
 });
 
 test('What’s new can be read again from the Station page, and several versions are told together', async ({ page }) => {

@@ -25,7 +25,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import alike, soundcheck
+from . import __version__, alike, soundcheck
 from .auth import AuthStore
 from .clips import SOUNDS, ClipStore
 from .likely import POSSIBLE, UNLIKELY
@@ -297,7 +297,9 @@ def seed_demo(
     # The demo's data is made up, so its account is too: its sign-in page says how to get in.
     auth = AuthStore(con)
     if not auth.has_users():
-        auth.add_user(*DEMO_LOGIN, role="admin", display_name="Maple Lane", now_ms=now_ms)
+        owner = auth.add_user(*DEMO_LOGIN, role="admin", display_name="Maple Lane", now_ms=now_ms)
+        # (Its owner has had it for months: what Wrennie has to offer isn't news to them.)
+        auth.set_told_of(owner, __version__, now_ms=now_ms)
 
     rng = np.random.default_rng(seed)
     source_id = repo.ensure_source("Demo microphone", "demo")

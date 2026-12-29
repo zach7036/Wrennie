@@ -4,8 +4,9 @@ import { clearOfBars } from './bars';
 
 // While an update is being installed, the app says so calmly on every page, and that the station
 // restarts at the end of it, where it used to warn: "Working, with 1 thing worth a look", then "Can't
-// reach the station" (someone worried by that may pull the plug). The station is only said to be
-// updating here: its answers are changed on their way to this browser.
+// reach the station" (someone worried by that may pull the plug). The same goes for a restart someone
+// asked for, and for a microphone that is only starting. The station is only said to be updating or
+// restarting here: its answers are changed on their way to this browser.
 
 const DEMO = { name: process.env.WRENNIE_USER ?? 'demo', password: process.env.WRENNIE_PASSWORD ?? 'maple-lane' };
 const NEW = '99.1.0';
@@ -212,4 +213,149 @@ test('a page opened while Wrennie restarts for an update says so, and opens by i
 	await context.route('**/api/**', cut);
 	await page.reload();
 	await expect(page.getByRole('heading', { name: 'The station isn’t answering' })).toBeVisible();
+});
+
+/** A station that can restart itself, as one set up by the installer can. Nothing restarts here. */
+async function restarts(context: BrowserContext): Promise<string[]> {
+	const asked: string[] = [];
+	await context.route('**/api/v2/system', async (route) => {
+		const body = await route.fetch().then((r) => r.json()).catch(() => null);
+		if (!body) return route.abort().catch(() => {});
+		await route.fulfill({ json: { ...body, helper: { available: true, last: null } } }).catch(() => {});
+	});
+	await context.route('**/api/v2/power', (route) => {
+		asked.push(route.request().postDataJSON().action);
+		return route.fulfill({ status: 202, json: { asked: asked.at(-1) } });
+	});
+	return asked;
+}
+
+async function askFor(page: Page, button: string, sure: string) {
+	await page.getByRole('region', { name: 'Restart or shut down' }).getByRole('button', { name: button }).click();
+	await page.getByRole('dialog').getByRole('button', { name: sure }).click();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+}
+
+test('Restart Wrennie: every page says that it is restarting, and nothing is left of it afterwards', async ({ page, context, isMobile }) => {
+	const said = await station(page, context);
+	const asked = await restarts(context);
+	await page.goto('/station');
+	await settled(page);
+	await askFor(page, 'Restart Wrennie', 'Restart Wrennie');
+	expect(asked).toEqual(['restart']);
+	const note = page.getByText('Wrennie is restarting. This page will come back in about half a minute.');
+	await expect(note).toBeVisible();
+
+	// Gone within seconds, and noticed within a few more, on whichever page: no alarm.
+	await context.route('**/api/**', cut);
+	const calm = banner(page, 'Wrennie is restarting.');
+	await expect(calm).toHaveText('Wrennie is restarting. This page will reconnect when it’s ready.', { timeout: 10_000 });
+	await expect(note, 'said once').toHaveCount(0);
+	const answer = page.locator('.answer');
+	await expect(answer.locator('#answer-title')).toHaveText('Restarting…');
+	await expect(answer).toContainText('Listening will start again when Wrennie is ready.');
+	await expect(page.locator('button.part').filter({ hasText: 'Microphone' })).toContainText('Restarting…');
+	await expect(answer.getByRole('button')).toHaveCount(0);
+	await expect(alarm(page)).toHaveCount(0);
+	const menu = page.getByRole('navigation', { name: 'Main' });
+	if (!isMobile) await expect(menu.getByRole('link', { name: /Station( An update is available)?$/ })).toContainText('Restarting…');
+	await reads(page, 'while Wrennie restarts, as asked');
+	await menu.getByRole('link', { name: /^Birds/ }).click();
+	await expect(page).toHaveURL(/\/birds$/);
+	await expect(calm).toBeVisible();
+	await expect(alarm(page)).toHaveCount(0);
+	// (Loaded again meanwhile: the browser still knows.)
+	await page.goto('/station');
+	await expect(page.getByRole('heading', { name: 'Wrennie is restarting' })).toBeVisible();
+	await expect(page.getByText('This page will open when it’s ready.')).toBeVisible();
+
+	// Back, and on its way: then as it always is.
+	said.health = { status: 'stopped', starting: true };
+	await context.unroute('**/api/**', cut);
+	await expect(answer.locator('#answer-title')).toHaveText('Starting…', { timeout: 20_000 });
+	said.health = undefined;
+	await expect(answer.locator('#answer-title')).not.toHaveText(/ing…$/, { timeout: 10_000 });
+	await expect(calm).toHaveCount(0);
+
+	// That restart is over: a station that goes away now is said to be away.
+	await context.route('**/api/**', cut);
+	await expect(alarm(page)).toBeVisible({ timeout: 20_000 });
+});
+
+test('Restart the computer, over Tailscale’s address, and one that doesn’t come back', async ({ page, context }) => {
+	await station(page, context);
+	const asked = await restarts(context);
+	await page.clock.install();
+	await page.goto('/station');
+	await expect(page.locator('.answer')).toBeVisible({ timeout: 20_000 });
+	await askFor(page, 'Restart the computer', 'Restart it');
+	expect(asked).toEqual(['reboot']);
+	// (Something in front of the station answers in its place, with a page of its own.)
+	const gateway = (route: Route) => route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' });
+	await context.route('**/api/**', gateway);
+	await page.clock.runFor(5_000);
+	const calm = banner(page, 'The computer is restarting.');
+	await expect(calm).toHaveText('The computer is restarting. This usually takes a minute or two. This page will reconnect when Wrennie is ready.');
+	await page.clock.runFor(5 * 60_000);
+	await expect(calm).toBeVisible();
+	await expect(alarm(page)).toHaveCount(0);
+	await page.clock.runFor(70_000);
+	await expect(alarm(page)).toBeVisible();
+	await expect(calm).toHaveCount(0);
+	await context.unroute('**/api/**', gateway);
+	await page.clock.runFor(6_000);
+	await expect(alarm(page)).toHaveCount(0);
+});
+
+test('a microphone that is starting is no problem, and one that can’t be heard is', async ({ page, context }) => {
+	const said = await station(page, context);
+	const real = await (await page.request.get('/api/v2/health')).json();
+	const mic = { name: 'Garden', kind: 'alsa', state: 'starting', message: '', restarts: 0, lag_seconds: 0, dropped_seconds: 0, last_audio_utc_ms: null };
+	const engine = (began: number, ...sources: object[]) => ({
+		status: 'ok',
+		pause: null,
+		engine: { model: null, inference_ms: 200, ...real.engine, running: true, paused: null, started_utc_ms: Date.now() - began, updated_utc_ms: Date.now(), sources }
+	});
+	said.health = { ...engine(3_000, mic), starting: true };
+	await page.goto('/station');
+	await settled(page);
+	const answer = page.locator('.answer');
+	const card = page.locator('button.part').filter({ hasText: 'Microphone' });
+	await expect(answer.locator('#answer-title')).toHaveText('Starting…');
+	await expect(answer).toContainText('Wrennie just started. It will be listening in a moment.');
+	await expect(answer).toHaveClass(/\boff\b/);
+	await expect(card).toContainText('Starting…');
+	await reads(page, 'while the microphone starts');
+	await page.goto('/live');
+	await settled(page);
+	const row = page.getByRole('region', { name: 'The microphone' });
+	await expect(row).toContainText('Birds will be identified and counted in a moment.');
+	await expect(row.locator('.gold')).toHaveCount(0);
+
+	// "Restart listening", hours after Wrennie started.
+	said.health = { ...engine(5 * 3600_000, mic), starting: true };
+	await page.goto('/station');
+	await settled(page);
+	await expect(answer).toContainText('The microphone is starting. Wrennie will be listening in a moment.');
+
+	// It listens within seconds, and the page says so within a few more.
+	said.health = { ...engine(5 * 3600_000, { ...mic, state: 'running' }), starting: false };
+	await expect(answer).toContainText('Listening since', { timeout: 8_000 });
+	await expect(answer.locator('#answer-title')).not.toHaveText('Listening, with a problem.');
+	await expect(card).toContainText('Healthy');
+
+	// One of two, started again: the other is listening.
+	said.health = { ...engine(5 * 3600_000, { ...mic, state: 'running' }, { ...mic, name: 'Pond' }), starting: false };
+	await context.route('**/api/v2/checkup', (route) => route.fulfill({ json: { items: [], checked_utc_ms: Date.now(), summary: 'Everything is working' } }));
+	await page.reload();
+	await settled(page);
+	await expect(answer.locator('#answer-title')).toHaveText('Listening.');
+	await expect(answer).toContainText('Pond is still starting.');
+
+	// Something is really wrong: said, also before the check-up has been asked again.
+	said.health = { ...engine(5 * 3600_000, { ...mic, state: 'error', message: 'it still hasn’t started after two minutes' }), starting: false };
+	await page.reload();
+	await settled(page);
+	await expect(answer.locator('#answer-title')).toHaveText('Listening, with a problem.');
+	await expect(card).toContainText('Trouble');
 });

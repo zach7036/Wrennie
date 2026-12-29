@@ -3,11 +3,12 @@
 	 * The check-up: each thing the station depends on, how it is doing in plain words, and what to do
 	 * about it. What needs seeing to comes first; what one press can put right has a button.
 	 */
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, onMount, untrack } from 'svelte';
 	import ConfirmDialog from '$components/ConfirmDialog.svelte';
 	import Icon from '$components/Icon.svelte';
 	import { api, ApiError, type CheckItem, type Checkup } from '$lib/api';
 	import { auth } from '$lib/auth.svelte';
+	import { connectivity } from '$lib/connectivity.svelte';
 	import { time } from '$lib/format';
 	import { station } from '$lib/station.svelte';
 
@@ -34,12 +35,21 @@
 	}
 	onMount(check);
 	onDestroy(() => again && clearTimeout(again));
+	// Back from a restart: checked again, and nothing left of what was asked for before it.
+	$effect(() => {
+		if (!connectivity.back) return;
+		untrack(() => {
+			said = {};
+			void check();
+		});
+	});
 
 	async function fix(item: CheckItem) {
 		if (!item.fix) return;
 		fixing = item.key;
 		try {
 			const answer = await api.fix(item.fix.name);
+			if (item.fix.name === 'restart-wrennie') connectivity.expect('wrennie');
 			said = { ...said, [item.key]: { ok: true, text: answer.said } };
 			// What was asked for happens within a few seconds: look again once it has.
 			if (again) clearTimeout(again);

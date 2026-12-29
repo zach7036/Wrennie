@@ -157,6 +157,32 @@ def test_roles(station):
     assert set(anonymous) == {"status", "version", "heard_utc_ms", "starting", "updating", "setup_needed"}
 
 
+def test_a_microphone_that_is_only_starting_is_no_problem(fresh):
+    """For some seconds after any start the engine is up and its microphones aren't yet: the pages used
+    to call that "Listening, with a problem"."""
+
+    def health(*states):
+        con = connect(fresh.db_path)
+        said = {
+            "running": True,
+            "updated_utc_ms": NOW - 5000,
+            "sources": [{"name": "Yard", "state": x} for x in states],
+        }
+        con.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('engine.status', ?)", (json.dumps(said),)
+        )
+        con.commit()
+        con.close()
+        said = TestClient(create_app(fresh, clock=lambda: NOW)).get("/api/v2/health").json()
+        return said["status"], said["starting"]
+
+    assert health("starting") == health("starting", "starting") == ("ok", True)
+    assert health("running") == ("ok", False)
+    assert health("running", "starting") == ("ok", False)  # one is enough to be listening
+    # One in trouble isn't on its way (nor is one that never got going: the engine calls that an error).
+    assert health("error") == health("starting", "error") == ("ok", False)
+
+
 def test_the_updater_can_ask_when_a_microphone_last_gave_sound(fresh):
     """Without signing in (it runs beside the app), and without being told anything else."""
 

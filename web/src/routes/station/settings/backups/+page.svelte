@@ -1,9 +1,10 @@
 <script lang="ts">
-	import { onDestroy, onMount, tick } from 'svelte';
+	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import Icon from '$components/Icon.svelte';
 	import SettingGroup from '$components/SettingGroup.svelte';
 	import SettingRow from '$components/SettingRow.svelte';
 	import { api, ApiError, type Backups, type StagedBackup, type StartOver } from '$lib/api';
+	import { connectivity } from '$lib/connectivity.svelte';
 	import { bytes, clockTime, longDate, number, plural, time } from '$lib/format';
 	import { settingsEditor } from '$lib/settings.svelte';
 	import { station } from '$lib/station.svelte';
@@ -42,11 +43,22 @@
 	async function restartWrennie() {
 		try {
 			await api.power('restart');
+			connectivity.expect('restore');
 			note = 'Wrennie is restarting. This page will come back in about half a minute.';
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
 	}
+
+	// Back from that: what became of the restore, in place of what was said before it.
+	$effect(() => {
+		if (!connectivity.back) return;
+		untrack(() => {
+			note = null;
+			error = null;
+			if (!timer) void load();
+		});
+	});
 
 	// Starting over: every detection and recording gone, the station itself kept.
 	let over = $state<(StartOver & { confirm: string }) | null>(null);

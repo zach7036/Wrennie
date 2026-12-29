@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from tests.conftest import signed_in
+from fastapi.testclient import TestClient
+
+from tests.conftest import TEST_PASSWORD, signed_in
 from wrennie import __version__, whatsnew
 from wrennie.api import create_app
 from wrennie.auth import AuthStore
@@ -44,7 +46,7 @@ def test_what_someone_has_not_read():
     def unread(seen, current):
         return [note["version"] for note in whatsnew.since(seen, current, said)]
 
-    assert unread(None, "0.3.0") == []  # a new account has nothing to catch up on
+    assert unread(None, "0.3.0") == []  # someone added to the station has nothing to catch up on
     assert unread("0.3.0", "0.3.0") == []
     assert unread("0.2.1", "0.3.0") == ["0.3.0"]
     assert unread("0.1.0", "0.3.0") == [
@@ -64,15 +66,46 @@ def test_what_someone_has_not_read():
     assert whatsnew.numbers("v0.2.1-test.3") == (0, 2, 1) and whatsnew.numbers("1.0") == (1,)
 
 
+def test_someone_new_to_wrennie_is_told_what_it_has_to_offer():
+    said = tuple({"version": version} for version in ("0.3.0", "0.2.1", "0.2.0", "0.1.0"))
+
+    def told(current):
+        return [note["version"] for note in whatsnew.so_far(current, said)]
+
+    assert told("0.3.0") == ["0.1.0", "0.2.0", "0.2.1", "0.3.0"]  # what it is first, then what became better
+    assert told("0.2.1-test.2") == ["0.1.0", "0.2.0", "0.2.1"]  # (nothing of a version that isn't installed)
+    # Theirs starts with the first release, and has this version's too.
+    versions = [note["version"] for note in whatsnew.so_far()]
+    assert versions[0] == "1.0.0" and whatsnew.numbers(versions[-1]) == whatsnew.numbers(__version__)
+
+
 def test_each_person_is_told_once(repo, data):
     app = create_app(data, clock=lambda: NOW, run_jobs=False)
     admin = signed_in(app, data)
     member = signed_in(app, data, "member")
+    every = [note["version"] for note in whatsnew.notes()]
 
-    # Opening the app for the first time: nothing to catch up on, and this version is where they start.
-    first = admin.get("/api/v2/me/whatsnew").json()
-    assert first["version"] == __version__ and first["unread"] == []
-    assert [note["version"] for note in first["notes"]] == [note["version"] for note in whatsnew.notes()]
+    # Whoever set the station up opens the app for the first time: all that Wrennie has to offer, from
+    # the first version on, until they have read it.
+    for _ in range(2):
+        first = admin.get("/api/v2/me/whatsnew").json()
+        assert first["version"] == __version__ and first["first"] is True
+        assert [note["version"] for note in first["unread"]] == every[::-1]
+        assert [note["version"] for note in first["notes"]] == every
+    read = admin.post("/api/v2/me/whatsnew/seen").json()
+    assert read["unread"] == [] and read["first"] is False
+    after = admin.get("/api/v2/me/whatsnew").json()
+    assert after["unread"] == [] and after["first"] is False
+
+    # Someone added to the station has nothing to catch up on: this version is where they start.
+    # (An admin as well: it is their station's owner who chose Wrennie, and has read it.)
+    con = connect(data.db_path)
+    AuthStore(con).add_user("second", TEST_PASSWORD, role="admin", display_name="Second", now_ms=NOW)
+    con.close()
+    second = TestClient(app)
+    assert second.post("/api/v2/auth/login", json={"name": "second", "password": TEST_PASSWORD}).is_success
+    theirs = second.get("/api/v2/me/whatsnew").json()
+    assert theirs["unread"] == [] and theirs["first"] is False
 
     def told(name: str, version: str | None = None) -> str | None:
         con = connect(data.db_path)
@@ -86,13 +119,14 @@ def test_each_person_is_told_once(repo, data):
         finally:
             con.close()
 
-    assert told("test-admin") == __version__ and told("test-member") is None
+    assert told("test-admin") == told("second") == __version__ and told("test-member") is None
 
     # A newer version is installed (said here by what they were last told being older).
     told("test-admin", "0.0.9")
     told("test-member", "0.0.9")
-    unread = admin.get("/api/v2/me/whatsnew").json()["unread"]
-    assert [note["version"] for note in unread] == [note["version"] for note in whatsnew.notes()]
+    updated = admin.get("/api/v2/me/whatsnew").json()
+    unread = updated["unread"]
+    assert [note["version"] for note in unread] == every and updated["first"] is False
     assert unread[0]["headline"] and unread[0]["changes"][0]["title"]
     assert admin.get("/api/v2/me/whatsnew").json()["unread"] == unread  # until it has been read
     # Choosing how the app looks doesn't lose track of it, and never shows it as a choice of theirs.
@@ -107,6 +141,4 @@ def test_each_person_is_told_once(repo, data):
     assert member.get("/api/v2/me/whatsnew").json()["unread"] == unread
 
     # Nobody who isn't signed in is told anything.
-    from fastapi.testclient import TestClient
-
     assert TestClient(app).get("/api/v2/me/whatsnew").status_code in (401, 403)

@@ -1633,10 +1633,13 @@ and says what came back, or what is wrong, in plain words, and keeps nothing.
   whoever uses the station: a headline and up to six changes, each a line with (where there is
   one) the page it is on and what the link there says. A test refuses a version without notes. Each account remembers the
   version it was last told about (with its own choices, under `_told_of`); `GET /me/whatsnew`
-  gives what it hasn't read since (`whatsnew.since`: a new account starts from the version
-  installed, an undone update says nothing, a trial build counts as installed anew), the app shows
-  it once in a pop-up (`WhatsNew.svelte`), and `POST /me/whatsnew/seen` marks it read. The same
-  notes open again from Station → Updates.
+  gives what it hasn't read since (`whatsnew.since`: an undone update says nothing, a trial build
+  counts as installed anew), the app shows it once in a pop-up (`WhatsNew.svelte`), and
+  `POST /me/whatsnew/seen` marks it read. Whoever set the station up is new to Wrennie, so the first
+  time they open it they are told all of it, the first version's features before what became better
+  since (`whatsnew.so_far`, and `first` in the answer). An account added later starts from the
+  version installed. A list longer than the pop-up scrolls in it, with "More below" for as long as
+  its end isn't in view. The same notes open again from Station → Updates.
 - **The tip about a bird that is often wrong** (`wrennie/scoretip.py`, `ScoreTip.svelte`). The
   false detections of a station are often of the same few birds, and most of them score low, so the
   tip is to give just those birds a higher score to count from (0.80, or 0.85), on their own pages.
@@ -1784,7 +1787,15 @@ and says what came back, or what is wrong, in plain words, and keeps nothing.
   it is being installed, and, once the station stops answering, that Wrennie restarts to finish it.
   Only a station that stays away for ten minutes is then said to be out of reach. What an update does
   to the background work is no finding of the check-up, and for the first minutes after any start
-  what isn't running yet is said to be starting (`starting`), not to have stopped.
+  what isn't running yet is said to be starting (`starting`), not to have stopped. So is a station
+  whose engine is up and whose microphones aren't yet, which is so for some seconds after any start,
+  "Restart listening" and the end of a pause. One that hasn't started after two minutes is reported
+  as an error (`SLOW_START_S`).
+- **A restart someone asked for** (Restart Wrennie, Restart the computer, the restart that finishes a
+  restore) is said as calmly, in the browser it was asked for in (`connectivity.expect`): that
+  browser looks at the station every two seconds until it goes, says which restart it is, and calls
+  it out of reach only after three minutes (six for the computer, ten for a restore). A gateway's
+  "502" (Tailscale's https address while Wrennie is away) counts as no answer.
 - **Stopping** (`wrennie/api/serving.py`). The live feed and live sound go on for as long as a page is
   open, and the web server waits for what it is answering before it stops. So those answers end when
   the server is asked to stop, and whatever else is being answered has twenty seconds. Otherwise

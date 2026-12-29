@@ -639,8 +639,19 @@ def test_the_check_up_says_what_is_wrong_and_what_to_do(tmp_path, monkeypatch):
     # Never started isn't a fault, and isn't "working": the one line says so, as the Station page does.
     assert checkup.summary(idle["_"]).startswith("Not listening yet, with")
 
-    # Listening, with one microphone capturing and a stream that keeps failing.
+    # Just started, so its microphone isn't up yet: on its way, and nothing to see to.
     yard = {"name": "Yard", "kind": "alsa", "state": "running", "restarts": 0, "dropped_seconds": 0}
+    _engine_says(s, sources=[{**yard, "state": "starting"}])
+    began = _checked(s)
+    assert began["listening"]["text"] == "The microphone is starting. Wrennie will be listening in a moment."
+    assert began["listening"]["state"] == began["source:Yard"]["state"] == "ok"
+    assert began["source:Yard"]["text"] == "This microphone is starting." and not began["source:Yard"]["fix"]
+    _engine_says(s, sources=[{**yard, "kind": "stream", "state": "starting"}])
+    assert _checked(s)["listening"]["text"].startswith("The stream is starting.")
+    _engine_says(s, sources=[yard, {**yard, "name": "Pond", "state": "starting"}])
+    assert _checked(s)["listening"]["text"] == "The station is listening."  # (one is enough)
+
+    # Listening, with one microphone capturing and a stream that keeps failing.
     roof = {
         "name": "Roof",
         "kind": "stream",

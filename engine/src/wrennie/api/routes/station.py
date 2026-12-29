@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ... import __version__, jobs, picture, releases
 from ...auth import AuthStore, client_address
-from ...checkup import full_as_theirs
+from ...checkup import full_as_theirs, on_its_way
 from ...notify.delivery import last_sound
 from ...runtime import not_listening
 from ...store import queries as q
@@ -199,9 +199,12 @@ def health(ctx: App, con: Db, identity: Me) -> dict:
         status = "paused" if engine_status.get("paused") or pause else "ok"
     else:
         status = "degraded"  # it says it is running but has gone quiet
-    # What the pages say in place of a warning: that Wrennie has only just started, so listening is on
-    # its way, and that an update is being installed (so it restarts in a moment, or just did).
-    starting = status in ("stopped", "degraded", "idle") and ctx.listens_soon()
+    # What the pages say in place of a warning: that Wrennie has only just started, or its microphones
+    # have, so listening is on its way, and that an update is being installed (so it restarts in a
+    # moment, or just did).
+    starting = (status in ("stopped", "degraded", "idle") and ctx.listens_soon()) or (
+        status == "ok" and on_its_way(engine_status)
+    )
     updating = releases.being_installed(ctx.data, con)
     # When a microphone or camera last gave sound (or now, while someone has it paused). The updater
     # asks before and after an update: one that leaves the station without sound is undone.

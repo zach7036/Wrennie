@@ -134,6 +134,13 @@ def engine_state(con: sqlite3.Connection, now_ms: int) -> tuple[str, dict | None
     return ("paused" if status.get("paused") else "ok"), status
 
 
+def on_its_way(status: dict | None) -> bool:
+    """Whether what the engine listens to is only just starting, all of it: true for some seconds after
+    any start (Wrennie's, "Restart listening", the end of a pause), and no trouble."""
+    sources = (status or {}).get("sources") or []
+    return bool(sources) and all(source.get("state") == "starting" for source in sources)
+
+
 def _listening(
     state: str,
     status: dict | None,
@@ -146,7 +153,15 @@ def _listening(
     title = "Listening"
     if soon and state in ("stopped", "degraded", "idle"):
         return [_item("listening", title, "ok", "Wrennie just started. It will be listening in a moment.")]
-    if state == "ok":
+    if state == "ok" and on_its_way(status):
+        kinds = [source.get("kind") for source in (status or {})["sources"]]
+        what = (
+            "stream is" if kinds == ["stream"] else "microphone is" if len(kinds) == 1 else "microphones are"
+        )
+        items = [
+            _item("listening", title, "ok", f"The {what} starting. Wrennie will be listening in a moment.")
+        ]
+    elif state == "ok":
         items = [_item("listening", title, "ok", "The station is listening.")]
     elif state == "paused":
         paused = (status or {}).get("paused") or {}
@@ -265,7 +280,7 @@ def _listening(
             else:
                 items.append(_item(f"source:{name}", name, "ok", f"This {what} is capturing."))
         elif source.get("state") == "starting":
-            items.append(_item(f"source:{name}", name, "look", f"This {what} is starting."))
+            items.append(_item(f"source:{name}", name, "ok", f"This {what} is starting."))
         else:
             items.append(
                 _item(

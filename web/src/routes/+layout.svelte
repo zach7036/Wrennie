@@ -72,11 +72,11 @@
 			void listen.look(); // the microphone may have been shared, or kept back, in Settings
 			void connectivity.check();
 		}, 5 * 60 * 1000);
-		// (Every ten seconds while an update is installed: it is over within minutes.)
+		// (Every ten seconds while an update is installed, or listening starts: that is soon over.)
 		let asked = 0;
 		const healthTimer = setInterval(() => {
 			asked = (asked + 1) % 6;
-			if (!asked || (connectivity.updating && !connectivity.down)) void station.refreshHealth();
+			if (!asked || ((connectivity.updating || station.starting) && !connectivity.down)) void station.refreshHealth();
 		}, 10 * 1000);
 		stopStation = () => {
 			unsubscribe();
@@ -215,8 +215,8 @@
 
 {#if unreachable && !auth.me && connectivity.restarting}
 	<div class="offline card">
-		<h1>Wrennie is restarting</h1>
-		<p>It’s finishing an update. This page will open when Wrennie is ready.</p>
+		<h1>{connectivity.restarting.title}</h1>
+		<p>{connectivity.restarting.opens}</p>
 	</div>
 {:else if unreachable && !auth.me}
 	<div class="offline card">
@@ -237,7 +237,7 @@
 		<main id="main" tabindex="-1">
 		{#if connectivity.restarting}
 			<p class="banner update-note" role="status">
-				<span class="banner-text"><strong>Wrennie is restarting to finish the update.</strong> This page will reconnect when it’s ready.</span>
+				<span class="banner-text"><strong>{connectivity.restarting.what}</strong> {connectivity.restarting.more}</span>
 			</p>
 		{:else if connectivity.down}
 			<div class="banner offline-note" role="status">
@@ -273,8 +273,8 @@
 		{/if}
 		{#if station.error && !station.info && connectivity.restarting}
 			<div class="offline card">
-				<h1>Wrennie is restarting</h1>
-				<p>It’s finishing an update. This page will open when Wrennie is ready.</p>
+				<h1>{connectivity.restarting.title}</h1>
+				<p>{connectivity.restarting.opens}</p>
 			</div>
 		{:else if station.error && !station.info}
 			<div class="offline card">

@@ -79,17 +79,22 @@ def save_my_prefs(body: PrefsIn, ctx: App, con: Db, identity: Me) -> dict:
 @router.get("/me/whatsnew")
 def whats_new(ctx: App, con: Db, identity: Me) -> dict:
     """What changed in Wrennie since you were last told: ``unread`` is said once, when you open
-    the app after a new version is installed; ``notes`` are every version's, to read again. An
-    account that has never been told anything is new, and starts from this version."""
+    the app after a new version is installed; ``notes`` are every version's, to read again.
+
+    Whoever set the station up is told what Wrennie has to offer as they first open it (``first``):
+    all of it, from the first version on. Anyone they add later starts from this version."""
     unread: list[dict] = []
+    first = False
     if identity.user_id is not None:
         store = AuthStore(con)
         told = store.told_of(identity.user_id)
-        if told is None:
-            store.set_told_of(identity.user_id, __version__, now_ms=ctx.clock())
-        else:
+        if told is not None:
             unread = whatsnew.since(told)
-    return {"version": __version__, "unread": unread, "notes": list(whatsnew.notes())}
+        elif identity.user_id == store.first_user():
+            first, unread = True, whatsnew.so_far()
+        else:
+            store.set_told_of(identity.user_id, __version__, now_ms=ctx.clock())
+    return {"version": __version__, "unread": unread, "first": first, "notes": list(whatsnew.notes())}
 
 
 @router.post("/me/whatsnew/seen")
@@ -97,7 +102,7 @@ def saw_whats_new(ctx: App, con: Db, identity: Me) -> dict:
     """You have read it: it isn't shown again until another version is installed."""
     if identity.user_id is not None:
         AuthStore(con).set_told_of(identity.user_id, __version__, now_ms=ctx.clock())
-    return {"version": __version__, "unread": [], "notes": list(whatsnew.notes())}
+    return {"version": __version__, "unread": [], "first": False, "notes": list(whatsnew.notes())}
 
 
 @router.get("/me/score-tip")

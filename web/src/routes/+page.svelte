@@ -128,7 +128,7 @@
 	const visible = $derived(showAll || wanted || !folds ? matching : matching.slice(0, limit));
 
 	// Whether anything is listening right now: "ok" means the engine checked in within the last minute.
-	const listening = $derived(station.engine === 'ok');
+	const listening = $derived(station.engine === 'ok' && !station.starting);
 	const beforeSunrise = $derived(!!sunrise && !!now && now.generated_utc_ms < sunrise);
 
 	/** "today", "yesterday" or "on Sep 20", for a local date. */

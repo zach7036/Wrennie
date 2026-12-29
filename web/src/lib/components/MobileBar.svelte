@@ -14,7 +14,7 @@
 	import Logo from './Logo.svelte';
 	import NewsBell from './NewsBell.svelte';
 
-	const listening = $derived(live.connected && !connectivity.restarting && station.engine === 'ok');
+	const listening = $derived(live.connected && !connectivity.restarting && station.engine === 'ok' && !station.starting);
 
 	const onLive = $derived(page.url.pathname.startsWith('/live'));
 </script>

@@ -14,7 +14,7 @@
       },
       {
         "title": "Fewer warnings",
-        "text": "One failed try in the background no longer shows a warning. You’ll still see one if something keeps failing."
+        "text": "A normal restart no longer looks like a problem, and neither does one failed try in the background. You’ll still see a warning if something is really wrong."
       }
     ]
   },

@@ -8,7 +8,7 @@ from wrennie.audio.sources import ArraySource, FileSource
 from wrennie.bus import Bus
 from wrennie.clips import ClipStore
 from wrennie.detect import DetectorConfig
-from wrennie.engine import Engine
+from wrennie.engine import SLOW_START_S, Engine
 from wrennie.models.fake import FakeClassifier
 from wrennie.timeutil import local_stamp, local_to_utc_ms, zone
 
@@ -98,6 +98,40 @@ def test_live_mode_with_a_scripted_source(repo, data):
     assert repo.con.execute("SELECT count(*) FROM events").fetchone()[0] == 1
     status = repo.get_meta("engine.status")
     assert status and '"running": false' in status
+
+
+def test_a_microphone_that_takes_too_long_to_start_is_in_trouble(repo, data, monkeypatch):
+    """Starting is no trouble for two minutes. After that it is, and is said to be one."""
+    opened, stop = threading.Event(), threading.Event()
+
+    class Slow(ArraySource):
+        def open(self):
+            opened.wait(20)
+            super().open()
+
+    engine = make_engine(repo, data)
+    worker = threading.Thread(target=engine.run_live, args=([Slow("slow", scene(600, []), RATE)], stop))
+    worker.start()
+    try:
+        deadline = time.monotonic() + 20
+        while not engine.status()["sources"] and time.monotonic() < deadline:
+            time.sleep(0.01)
+        slow = engine.status()["sources"][0]
+        assert (slow["state"], slow["message"]) == ("starting", "")
+        engine._streams[0].born -= SLOW_START_S + 1  # as if it had begun that long ago
+        slow = engine.status()["sources"][0]
+        assert slow["state"] == "error" and "hasn’t started after two minutes" in slow["message"]
+        # It is only called that: it goes on trying, and is well once it has started.
+        opened.set()
+        while engine.status()["sources"][0]["state"] != "running" and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert engine.status()["sources"][0]["message"] == ""
+        assert engine.status()["sources"][0]["state"] == "running"
+    finally:
+        opened.set()
+        stop.set()
+        worker.join(timeout=30)
+    assert not worker.is_alive()
 
 
 def _listened(repo) -> float:
