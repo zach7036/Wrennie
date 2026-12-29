@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
+import { clearOfBars } from './bars';
 
 // While an update is being installed, the app says so calmly on every page, and that the station
 // restarts at the end of it, where it used to warn: "Working, with 1 thing worth a look", then "Can't
@@ -59,6 +60,16 @@ const banner = (page: Page, text: string) => page.locator('.banner').filter({ ha
 const alarm = (page: Page) => page.getByText('Can’t reach the station.');
 
 async function reads(page: Page, what: string) {
+	// (Whatever is still fading in has its colors once it is there. What pulses never ends.)
+	await page.evaluate(() =>
+		Promise.allSettled(
+			document
+				.getAnimations()
+				.filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime))
+				.map((a) => a.finished)
+		).then(() => undefined)
+	);
+	await clearOfBars(page);
 	const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
 	expect(
 		axe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes[0]?.target.join(' ')}`),
