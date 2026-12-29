@@ -76,7 +76,7 @@ test('Insights: This week is a few findings, each with its link, and the tabs', 
 	await fitsAndReads(page, 'on This week');
 
 	// Every address a finding can link to opens a page of Insights.
-	const day = (await get(page, '/api/v2/insights/reports')).first;
+	const week = await get(page, '/api/v2/insights/reports');
 	for (const [path, title] of [
 		['/insights/seasons', 'Seasons'],
 		['/insights/daily-song', 'Daily song'],
@@ -88,8 +88,9 @@ test('Insights: This week is a few findings, each with its link, and the tabs', 
 		await page.goto(path);
 		await expect(page.getByRole('heading', { level: 1 }), `at ${path}`).toHaveText(title);
 	}
-	await page.goto(`/insights/reports?period=week&day=${day}`);
-	await expect(page.getByRole('heading', { level: 1 })).toContainText(day.slice(0, 4));
+	await page.goto(`/insights/reports?period=week&day=${week.first}`);
+	// (The year it ends in: the week over New Year starts in one and ends in the next.)
+	await expect(page.getByRole('heading', { level: 1 })).toContainText(week.last.slice(0, 4));
 	await expect(nav.locator('[aria-current="page"]')).toHaveText('Reports');
 });
 

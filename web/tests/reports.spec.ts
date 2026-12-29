@@ -39,7 +39,8 @@ test('Reports: a week, a month and a year, each with its address', async ({ page
 	await settled(page);
 	const periods = page.getByRole('group', { name: 'How long a stretch' });
 	await expect(periods.getByRole('button', { name: 'Week' })).toHaveAttribute('aria-pressed', 'true');
-	await expect(page.getByRole('heading', { level: 1 })).toContainText(week.first.slice(0, 4));
+	// (The year it ends in: the week over New Year starts in one and ends in the next.)
+	await expect(page.getByRole('heading', { level: 1 })).toContainText(week.last.slice(0, 4));
 	await expect(page.getByRole('heading', { name: 'Birds heard' })).toBeVisible();
 	await expect(page.locator('table.birds tbody tr')).toHaveCount(week.birds.length);
 	await expect(page.locator('.kpi').first()).toContainText(String(week.now.species));
@@ -71,7 +72,8 @@ test('Reports: a week, a month and a year, each with its address', async ({ page
 	await expect(page.getByRole('heading', { name: 'Day by day' })).toBeVisible();
 	await periods.getByRole('button', { name: 'Year' }).click();
 	await expect(page).toHaveURL(/period=year/);
-	await expect(page.getByRole('heading', { level: 1 })).toHaveText(week.first.slice(0, 4));
+	const year = await get(page, '/api/v2/insights/reports?period=year');
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText(year.first.slice(0, 4));
 	await expect(page.getByRole('heading', { name: 'Month by month' })).toBeVisible();
 	await fitsAndReads(page, 'on a year’s report');
 	// (The link in the report itself, to that year: the tab of the same name opens the current one.)
