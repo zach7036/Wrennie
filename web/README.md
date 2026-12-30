@@ -1,5 +1,8 @@
 # Wrennie web app
 
+> **This page is for people working on Wrennie's code.** To use Wrennie, see
+> [what it does](https://zach7036.github.io/wrennie/) or [how to install it](https://zach7036.github.io/wrennie/install.html).
+
 The app people use: Today, Live, Journal, Birds, a page for every bird, Review, Insights and Station
 (with its Settings, and each person's account).
 A single-page app built with [SvelteKit](https://svelte.dev/docs/kit) and Svelte 5. The engine serves

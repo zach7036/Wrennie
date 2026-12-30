@@ -1,5 +1,8 @@
 # Wrennie engine
 
+> **This page is for people working on Wrennie's code.** To use Wrennie, see
+> [what it does](https://zach7036.github.io/wrennie/) or [how to install it](https://zach7036.github.io/wrennie/install.html).
+
 The listening engine, data store and API for Wrennie.
 
 ```

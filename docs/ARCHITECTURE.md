@@ -1,5 +1,8 @@
 # Architecture
 
+> **This page is for people working on Wrennie's code.** To use Wrennie, see
+> [what it does](https://zach7036.github.io/wrennie/) or [how to install it](https://zach7036.github.io/wrennie/install.html).
+
 How Wrennie is built, and why it is built so. For whoever works on it, or wants to know what a station
 does with what it hears.
 
