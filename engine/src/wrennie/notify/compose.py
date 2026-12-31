@@ -372,7 +372,7 @@ def weekly_report(
     end = dt.date.fromisoformat(last_date)
     ctx = Ctx(con, tz, local_to_utc_ms(last_date, "23:59:00", tz), counting=counting or Counting())
     report = reports.report(ctx, "week", end)
-    now, was = report["now"], report["before"]
+    now, was, over = report["now"], report["before"], report["over"]
     if not now["species"]:
         return None
 
@@ -382,7 +382,7 @@ def weekly_report(
 
     line = f"{now['species']} kinds of birds in {fmt.count(now['detections'])} detections"
     if was:
-        more = now["species"] - was["species"]
+        more = over["species"] - was["species"]
         line += (
             f", {abs(more)} {'more' if more > 0 else 'fewer'} than the week before"
             if more

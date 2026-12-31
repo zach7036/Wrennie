@@ -3,8 +3,10 @@
 A period is a calendar week (Monday to Sunday), month or year. What is counted is compared
 fairly. Totals are given per listening day, so a week with an outage isn't a "quiet" week; and a
 period still under way is set against the same stretch of the one before (Monday to Wednesday
-against Monday to Wednesday), never against the whole of it. Birds are ranked by the days they
-were heard on, not by how many detections they made: a chatty bird can't lead by talking a lot.
+against Monday to Wednesday), never against the whole of it, and without today, which isn't over. Two
+stretches are only compared when the station listened on about as many days of each (``_alike``): more
+days bring more kinds of birds, whatever the birds do. Birds are ranked by the days they were
+heard on, not by how many detections they made: a chatty bird can't lead by talking a lot.
 """
 
 from __future__ import annotations
@@ -16,6 +18,9 @@ from .context import Ctx, iso, parse
 
 PERIODS = ("week", "month", "year")
 TOP = 12  # birds listed
+ENOUGH = {"week": 3, "month": 5, "year": 14}  # listening days in each, before two are compared
+ALIKE = 0.8  # the fewer of the two is at least this share of the other
+EVENING = 20  # from this hour on, today is as good as over
 REGULAR = 0.5  # heard on at least this share of the days before: missed when it isn't heard now
 
 
@@ -79,6 +84,12 @@ def _stretch(ctx: Ctx, first: dt.date, last: dt.date) -> dict:
     }
 
 
+def _alike(period: str, a: dict, b: dict) -> bool:
+    """Whether the station listened enough in both stretches, and about as much in each."""
+    fewer, more = sorted((len(a["listening"]), len(b["listening"])))
+    return fewer >= ENOUGH[period] and fewer >= ALIKE * more
+
+
 def _totals(s: dict) -> dict:
     return {
         "species": s["species"],
@@ -129,12 +140,14 @@ def report(ctx: Ctx, period: str, day: dt.date) -> dict:
     through = min(last, ctx.today)  # a period under way is reported as far as it has got
     complete = last < ctx.today
     earlier_first, earlier_last = before(period, first)
-    # What it is set against: the whole period before, or as much of it as this one has had.
-    span = (through - first).days
-    against_last = earlier_last if complete else min(earlier_last, earlier_first + dt.timedelta(days=span))
     now = _stretch(ctx, first, through)
+    # Its days that are over, and what they are set against: the whole period before, or as much of it.
+    over = through if complete or ctx.now.hour >= EVENING else through - dt.timedelta(days=1)
+    done = now if over == through else _stretch(ctx, first, over)
+    span = (over - first).days
+    against_last = earlier_last if complete else min(earlier_last, earlier_first + dt.timedelta(days=span))
     then = _stretch(ctx, earlier_first, against_last)
-    comparable = bool(now["listening"]) and bool(then["listening"])
+    comparable = _alike(period, done, then)
 
     start = iso(first)
     new, back, birds = [], [], []
@@ -158,13 +171,14 @@ def report(ctx: Ctx, period: str, day: dt.date) -> dict:
                 "days": days,
                 "detections": detections,
                 "days_before": then["by_bird"].get(sid, (0, 0))[0] if comparable else None,
+                "days_over": done["by_bird"].get(sid, (0, 0))[0],  # (those the days before are set beside)
                 "new": not earlier,
             }
         )
     birds.sort(key=lambda b: (-b["days"], -b["detections"], b["common_name"]))
     new.sort(key=lambda b: b["date"])
     back.sort(key=lambda b: b["date"])
-    every_day = [b for b in birds if len(now["listening"]) >= 3 and b["days"] >= len(now["listening"])]
+    every_day = [b for b in birds if 3 <= len(done["listening"]) <= b["days_over"]]
 
     # Regulars of the period before that haven't been heard in this one.
     missing = []
@@ -191,7 +205,13 @@ def report(ctx: Ctx, period: str, day: dt.date) -> dict:
         "today": iso(ctx.today),
         "previous": iso(earlier_first) if earlier_first >= earliest else None,
         "next": iso(following) if following <= ctx.today else None,
-        "now": _totals(now),
+        "now": {
+            **_totals(now),
+            "per_day": done["per_day"],
+            "species_per_day": done["species_per_day"],
+        },
+        # The days of it that are over, which is what is compared (all of them once it is complete).
+        "over": {**_totals(done), "last": iso(over)} if done["days"] else None,
         "before": {**_totals(then), "first": iso(earlier_first), "last": iso(against_last)}
         if comparable
         else None,

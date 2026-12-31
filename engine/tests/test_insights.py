@@ -10,7 +10,15 @@ from wrennie.api import create_app
 from wrennie.demo import DEMO_LOCATION, seed_demo
 from wrennie.insights import Ctx
 from wrennie.insights.rhythm import mornings
-from wrennie.insights.stats import bootstrap_ratio, chao2, fisher_exact, wilson
+from wrennie.insights.stats import (
+    chao2,
+    fisher_exact,
+    grouped_ratio,
+    means_differ,
+    t_quantile,
+    t_test_p,
+    wilson,
+)
 from wrennie.models.base import ModelInfo
 from wrennie.settings import DataDir
 from wrennie.store import Repository, connect, migrate
@@ -52,10 +60,26 @@ def test_wilson_range_and_chao2():
     assert chao2([4, 5, 9], 60) == (3.0, 3.0, 3.0)
 
 
-def test_bootstrap_ratio_is_not_biased_by_small_counts():
+def test_a_ratio_goes_by_separate_days():
     observed = [0, 3, 1, 0, 6, 2] * 40
-    ratio, lo, hi = bootstrap_ratio(observed, [2.0] * len(observed))
-    assert ratio == pytest.approx(1.0) and lo < 1 < hi
+    expected = [2.0] * len(observed)
+    ratio, lo, hi, p = grouped_ratio(observed, expected, list(range(len(observed))))
+    assert ratio == pytest.approx(1.0) and lo < 1 < hi and p == pytest.approx(1.0)
+    # The same hours, all on four days, two of them quiet: the range is wider, as four looks are.
+    busy = [4.0] * 20 + [1.0] * 20 + [4.0] * 20 + [1.0] * 20
+    alone = grouped_ratio(busy, [2.0] * 80, list(range(80)))
+    together = grouped_ratio(busy, [2.0] * 80, [k // 20 for k in range(80)])
+    assert alone[0] == together[0] and alone[3] < 0.05 < together[3]
+    assert together[1] < alone[1] < alone[2] < together[2]
+
+
+def test_two_weeks_differ_only_by_more_than_their_own_days_do():
+    assert means_differ([10, 11, 10, 9, 10, 11, 10], [6, 5, 6, 7, 6, 5, 6]) < 0.001
+    assert means_differ([10, 4, 12, 7, 3, 11, 9], [6, 9, 3, 8, 5, 10, 4]) > 0.2
+    # Student's t as any table prints it: 5% and 1% points for ten degrees of freedom.
+    assert t_test_p(2.228, 10) == pytest.approx(0.05, abs=1e-4)
+    assert t_test_p(-3.169, 10) == pytest.approx(0.01, abs=1e-4)
+    assert t_quantile(0.95, 5) == pytest.approx(2.015, abs=1e-3)
 
 
 # -- the front page ------------------------------------------------------------------------
@@ -534,7 +558,14 @@ def test_a_weather_finding_is_named_for_the_weather_it_is_about():
                     "key": key,
                     "title": title,
                     "bins": [
-                        {"key": k, "label": label, "hours": 40, "change": change, "verdict": verdict}
+                        {
+                            "key": k,
+                            "label": label,
+                            "hours": 40,
+                            "days": 12,
+                            "change": change,
+                            "verdict": verdict,
+                        }
                         for k, label, change, verdict in bins
                     ],
                 }

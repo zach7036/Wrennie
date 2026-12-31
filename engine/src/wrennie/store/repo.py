@@ -1197,29 +1197,28 @@ class Repository:
             (path, codec, duration_ms, size_bytes, sound_id),
         )
 
-    def drop_sound_recordings(
-        self, *, before_ms: int | None = None, sound_id: int | None = None
-    ) -> list[str]:
-        """Forget the recordings of sounds noted before ``before_ms`` (or of one sound, or of every
-        sound with neither): the notes stay. Returns their files, for whoever deletes them."""
-        where = "clip_path IS NOT NULL"
-        args: list[int] = []
-        if before_ms is not None:
-            where += " AND start_utc_ms < ?"
-            args.append(before_ms)
-        if sound_id is not None:
-            where += " AND id = ?"
-            args.append(sound_id)
-        paths = [
-            row[0] for row in self.con.execute(f"SELECT clip_path FROM other_sounds WHERE {where}", args)
-        ]
-        if paths:
-            self.con.execute(
-                "UPDATE other_sounds SET clip_path = NULL, clip_codec = NULL, clip_ms = NULL, clip_bytes = NULL "
-                f"WHERE {where}",
-                args,
+    def sound_recordings(self, *, before_ms: int | None = None) -> list[tuple[int, str]]:
+        """The recordings of sounds noted before ``before_ms`` (of every sound, with none): (the sound's
+        number, its file)."""
+        return [
+            (row[0], row[1])
+            for row in self.con.execute(
+                "SELECT id, clip_path FROM other_sounds WHERE clip_path IS NOT NULL "
+                "AND (?1 IS NULL OR start_utc_ms < ?1)",
+                (before_ms,),
             )
-        return paths
+        ]
+
+    def forget_sound_recordings(self, sound_ids: list[int]) -> None:
+        """These sounds have no recording any more: the notes stay."""
+        if not sound_ids:
+            return
+        with self.transaction():
+            self.con.executemany(
+                "UPDATE other_sounds SET clip_path = NULL, clip_codec = NULL, clip_ms = NULL, clip_bytes = NULL "
+                "WHERE id = ?",
+                [(i,) for i in sound_ids],
+            )
 
     def _recount(self, touched: set[tuple[str, int]]) -> None:
         """Redo the day and hour counts for these (day, bird) pairs; a bird with many of them is

@@ -1735,8 +1735,9 @@
 		font-size: 12.5px;
 		color: var(--ink-3);
 	}
+	/* (24 px: the least that a visit can be pressed with a finger.) */
 	.lane .track {
-		height: 22px;
+		height: 24px;
 	}
 	/* Each bird's row has a faint dotted line along it, so an empty hour reads as empty. */
 	.lane .track::before {

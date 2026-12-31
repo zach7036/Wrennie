@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import bisect
 import datetime as dt
+from collections import Counter
 
 from .context import COUNTED, Ctx, clock, finding, iso, parse, plural
 from .stats import median, quantile
@@ -146,6 +147,18 @@ def dawn_order(ctx: Ctx, songs: dict[str, dict[int, float]], days: int = 30) -> 
     ]
     out.sort(key=lambda r: r["median"])
     return out
+
+
+def usually_first(ctx: Ctx, songs: dict[str, dict[int, float]], days: int = 30) -> dict | None:
+    """The bird that was the morning's first on the most mornings of the last ``days`` days, and on how
+    many of them. (Not the one with the earliest usual time: a bird heard on five early mornings has
+    one, whoever sang first on the other twenty-five.)"""
+    since = iso(ctx.today - dt.timedelta(days=days - 1))
+    led = [min(firsts, key=firsts.__getitem__) for day, firsts in songs.items() if day >= since and firsts]
+    if len(led) < 7:
+        return None
+    sid, mornings = Counter(led).most_common(1)[0]
+    return {**ctx.species[sid], "mornings": mornings, "of": len(led)}
 
 
 def first_song_weeks(ctx: Ctx, songs: dict[str, dict[int, float]], weeks: int = 12) -> list[dict]:
@@ -332,6 +345,7 @@ def rhythm(ctx: Ctx) -> dict:
         "dawn": [d for d in dawn if d["median"] <= DAWN_LIST_MAX],
         "dawn_later": [d for d in dawn if d["median"] > DAWN_LIST_MAX],
         "first_song": first_song_weeks(ctx, songs),
+        "usually_first": usually_first(ctx, songs),
         "profile": profile(ctx),
         "night": night_voices(ctx),
     }
@@ -347,17 +361,25 @@ def _ref(row: dict) -> dict:
 def _findings(ctx: Ctx, r: dict) -> list[dict]:
     out = []
     weeks = r["first_song"]
-    if weeks:
+    this_week = iso(ctx.today - dt.timedelta(days=7))
+    if weeks and weeks[-1]["week_start"] == this_week:  # (an older week's would be old news)
         latest = weeks[-1]
         lead = latest["sunrise_min"] - latest["first_song_min"]
         body = f"This week, the first bird sang around {clock(latest['first_song_min'])}"
-        if len(weeks) >= 5:
-            earlier = weeks[-5]
+        month_ago = iso(ctx.today - dt.timedelta(days=35))
+        earlier = next((w for w in weeks if w["week_start"] == month_ago), None)
+        if earlier is not None:
             then = earlier["sunrise_min"] - earlier["first_song_min"]
             if abs(lead - then) >= 8:
                 body += f". Measured from sunrise, that’s {abs(lead - then)} minutes {'earlier' if lead > then else 'later'} than a month ago"
-        if r["dawn"]:
-            body += f". {r['dawn'][0]['common_name']} usually sings first"
+        leader = r["usually_first"]
+        if leader and leader["mornings"] >= 0.6 * leader["of"]:
+            body += f". {leader['common_name']} usually sings first"
+        elif leader and leader["mornings"] >= 0.3 * leader["of"]:
+            body += (
+                f". {leader['common_name']} sang first on {leader['mornings']} of the last "
+                f"{leader['of']} mornings"
+            )
         out.append(
             finding(
                 "rhythm.first_song",

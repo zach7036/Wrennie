@@ -1,5 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { clearOfBars } from './bars';
 
 // What's new: said once to each person after a new version is installed. The demo station hasn't
@@ -7,6 +9,7 @@ import { clearOfBars } from './bars';
 // again from the Station page shows the station's own.
 
 const DEMO = { name: process.env.WRENNIE_USER ?? 'demo', password: process.env.WRENNIE_PASSWORD ?? 'maple-lane' };
+const WELCOME = fileURLToPath(new URL('../../engine/src/wrennie/welcome.json', import.meta.url));
 const NOTE = {
 	version: '0.2.0',
 	date: '2027-01-15',
@@ -114,11 +117,13 @@ test('After an update, what’s new is said once, and “Got it” is all it ask
 	expect(seen).toBe(2);
 });
 
-test('Someone who just set up their station is told all that Wrennie has to offer, and that there is more below', async ({ page }) => {
+test('Someone who just set up their station gets a short welcome, and is told where there is more below', async ({ page }) => {
 	const { notes } = await (await page.request.get('/api/v2/me/whatsnew')).json();
+	const welcome = JSON.parse(readFileSync(WELCOME, 'utf-8')); // (the station's own words for it)
 	let seen = 0;
-	// (As the station answers whoever set it up, the first time: the first version's notes first.)
-	await page.route('**/api/v2/me/whatsnew', (route) => route.fulfill({ json: { version: notes[0].version, unread: seen ? [] : [...notes].reverse(), first: !seen, notes } }));
+	await page.route('**/api/v2/me/whatsnew', (route) =>
+		route.fulfill({ json: { version: notes[0].version, unread: seen ? [] : [{ version: notes[0].version, date: '', ...welcome }], first: !seen, notes } })
+	);
 	await page.route('**/api/v2/me/whatsnew/seen', (route) => {
 		seen += 1;
 		return route.fulfill({ json: { version: notes[0].version, unread: [], first: false, notes } });
@@ -127,16 +132,18 @@ test('Someone who just set up their station is told all that Wrennie has to offe
 	await page.setViewportSize({ width: size.width, height: 734 });
 	await page.goto('/');
 	await settled(page);
-	const box = page.getByRole('dialog', { name: 'What’s new in Wrennie', exact: true });
-	await expect(box).toContainText('Welcome to Wrennie');
+	const box = page.getByRole('dialog', { name: 'Welcome to Wrennie', exact: true });
+	await expect(box).toContainText(welcome.headline);
 	await expect(box).not.toContainText('was updated');
-	await expect(box.getByRole('heading', { level: 3 }).first()).toContainText('Wrennie 1.0.0');
-	await expect(box.getByRole('heading', { level: 3 })).toHaveCount(notes.length);
-	await expect(box.getByRole('listitem').first()).toContainText('The newest BirdNET model');
-	await expect(box.getByRole('listitem').first()).toBeInViewport({ ratio: 1 });
+	await expect(box, 'no version’s notes').not.toContainText('What’s new in Wrennie');
+	await expect(box.getByRole('heading', { level: 3 })).toHaveCount(0);
+	await expect(box.getByRole('listitem')).toHaveCount(welcome.changes.length);
+	await expect(box).toContainText('What’s new in each version is on the Station page, under Updates.');
+	const at = (await box.boundingBox())!;
+	expect(at.y >= 0 && at.y + at.height <= 734, 'it fits a 734 px tall window').toBe(true);
+	if (size.width > 600) await expect(box.getByRole('button', { name: 'More below' }), 'all of it is in view').toHaveCount(0);
 	await reads(page, 'on a first opening');
-	await moreBelow(page, box);
-	await page.setViewportSize({ width: size.width, height: 600 }); // (a shorter window: the same)
+	await page.setViewportSize({ width: size.width, height: 480 }); // (a much shorter window)
 	await moreBelow(page, box);
 	await reads(page, 'in a short window');
 	await box.getByRole('button', { name: 'Got it' }).click();

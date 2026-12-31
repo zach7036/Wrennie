@@ -85,6 +85,10 @@
 		askOpen = true;
 	}
 
+	/** Files the disk wouldn't let go of: they are out of every list, and still take their space. */
+	const stuck = (n: number) =>
+		n ? ` ${n === 1 ? 'One recording file' : `${number(n)} recording files`} couldn’t be removed from the disk, so ${n === 1 ? 'it still uses' : 'they still use'} space. Wrennie will try again tonight.` : '';
+
 	function purge(what: { ids: number[] } | { everything: true }, count: number) {
 		const everything = 'everything' in what;
 		ask(
@@ -96,7 +100,7 @@
 			async () => {
 				const done = await api.purgeDeleted(what);
 				const parts = [done.removed ? plural(done.removed, 'detection') : '', done.recordings ? plural(done.recordings, 'recording') : ''].filter(Boolean);
-				return `${parts.join(' and ') || 'Nothing'} removed for good${done.freed_bytes ? `, freeing ${bytes(done.freed_bytes)}` : ''}.`;
+				return `${parts.join(' and ') || 'Nothing'} removed for good${done.freed_bytes ? `, freeing ${bytes(done.freed_bytes)}` : ''}.${stuck(done.stuck)}`;
 			}
 		);
 	}
@@ -117,7 +121,7 @@
 			`${r.recordings === 1 ? 'Its detection stays and still counts' : 'Their detections stay and still count'}, but there will be nothing to play. This can’t be undone.`,
 			async () => {
 				const done = await api.purgeRecordings({ deleted_utc_ms: r.deleted_utc_ms, species_id: r.species_id });
-				return `${plural(done.removed, 'recording')} removed for good${done.freed_bytes ? `, freeing ${bytes(done.freed_bytes)}` : ''}.`;
+				return `${plural(done.removed, 'recording')} removed for good${done.freed_bytes ? `, freeing ${bytes(done.freed_bytes)}` : ''}.${stuck(done.stuck)}`;
 			}
 		);
 	}

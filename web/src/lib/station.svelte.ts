@@ -1,6 +1,7 @@
 import { api, type Health, type Station, type UpdateState } from './api';
 import { auth } from './auth.svelte';
 import { connectivity } from './connectivity.svelte';
+import { number } from './format';
 
 /** The newer version someone chose not to hear about again, in this browser. */
 const SEEN_KEY = 'wrennie.update.seen';
@@ -13,6 +14,12 @@ export function startingLine(health: Health): string {
 	const what = engine.sources.length > 1 ? 'microphones are' : engine.sources[0]?.kind === 'stream' ? 'stream is' : 'microphone is';
 	return `The ${what} starting. Wrennie will be listening in a moment.`;
 }
+
+type Heard = NonNullable<Health['engine']>['sources'][number];
+/** A microphone or stream that is connected and gives nothing but silence, for longer than any yard is quiet. */
+export const silent = (source: Heard) => source.state === 'running' && (source.silent_minutes ?? null) !== null;
+/** For how long, in the check-up's words. */
+export const silentFor = (minutes: number) => (minutes < 120 ? `${minutes} minutes` : `${number(Math.floor(minutes / 60))} hours`);
 
 class StationState {
 	info = $state<Station | null>(null);

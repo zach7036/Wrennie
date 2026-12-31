@@ -46,6 +46,13 @@ class ClipStore:
         except (OSError, ValueError):
             return 0
 
+    def there(self, path: str) -> bool:
+        """Whether one of the station's own recordings is still on the disk."""
+        try:
+            return self.resolve(path, False).is_file()
+        except (OSError, ValueError):
+            return False
+
     def resolve(self, path: str, external: bool) -> Path:
         candidate = Path(path) if external else (self.root / path)
         resolved = candidate.resolve()

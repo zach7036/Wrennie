@@ -504,3 +504,110 @@ test('Settings: a microphone’s side, how the station updates, and starting ove
 	expect(refused.status()).toBe(422);
 	expect((await get(page, '/api/v2/start-over')).detections).toBe(before.detections);
 });
+
+test('A microphone that gives only silence is said so, on the Station page and on Live', async ({ page }) => {
+	const now = Date.now();
+	const heard = (more: Record<string, unknown>) => ({ name: 'Yard', kind: 'alsa', state: 'running', message: '', lag_seconds: 1, dropped_seconds: 0, restarts: 0, last_audio_utc_ms: now, ...more });
+	const engine = (sources: Record<string, unknown>[]) => ({ running: true, started_utc_ms: now - 3 * 3_600_000, updated_utc_ms: now, inference_ms: 14, model: { name: 'BirdNET', version: '3.0' }, sources });
+	await pretendHealth(page, { engine: engine([heard({ silent_minutes: 14 })]) });
+	await page.goto('/station');
+	await settled(page);
+	await expect(page.locator('#answer-title')).toHaveText('Listening, with a problem.');
+	const microphone = page.getByRole('button', { name: /^Microphone/ });
+	await expect(microphone).toContainText('Only silence');
+	if ((await microphone.getAttribute('aria-expanded')) === 'false') await microphone.click();
+	await expect(page.getByText('Connected, only silence for 14 minutes')).toBeVisible();
+	await fitsAndReads(page, 'with a silent microphone');
+
+	await page.goto('/live');
+	await settled(page);
+	const card = page.getByRole('region', { name: 'The microphone' });
+	await expect(card).toContainText('Connected, but it has given only silence for 14 minutes');
+	await expect(card).not.toContainText('Capturing sound');
+
+	// One that gives sound has nothing said of it.
+	await page.unroute('**/api/v2/health');
+	await pretendHealth(page, { engine: engine([heard({ silent_minutes: null })]) });
+	await page.goto('/station');
+	await settled(page);
+	await expect(page.getByText('Everything is working.')).toBeVisible();
+	await expect(microphone).toContainText('Healthy');
+});
+
+test('Settings → Listening: the connected microphones by name, and a bird that two of them hear', async ({ page }) => {
+	const usb = { device: 'plughw:CARD=Device,DEV=0', name: 'USB PnP Sound Device' };
+	const twin = { device: 'plughw:CARD=Device_1,DEV=0', name: 'USB PnP Sound Device' };
+	const own = { device: 'plughw:CARD=PCH,DEV=0', name: 'HD Audio' };
+	let connected = [usb, own];
+	await page.route('**/api/v2/settings/microphones', (route) => route.fulfill({ json: { microphones: connected, automatic: connected[0] ?? null } }));
+	const { revision, applied_revision: _applied, ...settings } = await get(page, '/api/v2/settings');
+	const mic = (name: string, device: string) => ({ name, kind: 'alsa', device, url: '', enabled: true, delay_s: 0, channel: 'mix' });
+	const put = await page.request.put('/api/v2/settings', { data: { revision, settings: { ...settings, sources: [mic('Yard', 'default'), mic('Pond', 'plughw:CARD=Gone,DEV=0')] } }, headers: { 'X-CSRF-Token': csrf } });
+	expect(put.ok(), await put.text()).toBeTruthy();
+	await page.goto('/station/settings/listening');
+	await settled(page);
+
+	const cards = page.locator('article.source');
+	const pick = (n: number) => cards.nth(n).getByRole('combobox', { name: /^Which microphone/ });
+	const names = (n: number) => pick(n).getByRole('option');
+	const chosen = (n: number) => pick(n).locator('option:checked');
+	await expect(names(0)).toHaveText(['Automatic (USB PnP Sound Device)', 'USB PnP Sound Device', 'HD Audio', 'Another device…']);
+	await expect(chosen(0)).toHaveText('Automatic (USB PnP Sound Device)');
+	// One that isn't connected now stays chosen, and says so.
+	await expect(chosen(1)).toHaveText('Gone (not connected)');
+	await expect(cards.nth(1).getByLabel('Device name')).toHaveCount(0);
+	await fitsAndReads(page, 'on Listening with two microphones');
+
+	// Plugged in just now: two of the same make are told apart.
+	connected = [usb, twin, own];
+	await cards.first().getByRole('button', { name: 'Look for microphones again' }).click();
+	await expect(names(0)).toHaveText(['Automatic (USB PnP Sound Device)', 'USB PnP Sound Device (Device)', 'USB PnP Sound Device (Device_1)', 'HD Audio', 'Another device…']);
+	await pick(1).selectOption({ label: 'USB PnP Sound Device (Device_1)' });
+	await expect(names(1).filter({ hasText: 'Gone' })).toHaveCount(0);
+
+	// A sound setup of one's own is typed in, and is there again when the page is opened later.
+	await pick(0).selectOption({ label: 'Another device…' });
+	const typed = cards.first().getByLabel('Device name');
+	await expect(typed).toHaveValue('default');
+	await typed.fill('dsnoop:CARD=Device');
+	await expect(chosen(0)).toHaveText('Another device…');
+	await fitsAndReads(page, 'on Listening with a device typed in');
+
+	// Two that listen: whether a bird that both hear counts once.
+	const together = page.getByRole('checkbox', { name: /Count a bird once when two microphones hear it/ });
+	await expect(together).toBeChecked();
+	await cards.nth(1).getByRole('checkbox', { name: 'Listen to Pond' }).uncheck();
+	await expect(together, 'with one that listens there is nothing to ask').toHaveCount(0);
+	await cards.nth(1).getByRole('checkbox', { name: 'Listen to Pond' }).check();
+	await together.uncheck();
+	await expect(page.getByText('a bird that two microphones hear at the same time will count twice.')).toBeVisible();
+	await page.getByRole('button', { name: 'Save changes' }).click();
+	await expect.poll(async () => (await get(page, '/api/v2/settings')).detection.count_together).toBe(false);
+	expect((await get(page, '/api/v2/settings')).sources.map((s: { device: string }) => s.device)).toEqual(['dsnoop:CARD=Device', twin.device]);
+	await page.reload();
+	await settled(page);
+	await expect(chosen(0)).toHaveText('Another device…');
+	await expect(typed).toHaveValue('dsnoop:CARD=Device');
+	await expect(chosen(1)).toHaveText('USB PnP Sound Device (Device_1)');
+
+	// None connected: said plainly.
+	connected = [];
+	await page.reload();
+	await settled(page);
+	await expect(cards.nth(1)).toContainText('No microphone is connected to the station.');
+	await expect(chosen(1)).toHaveText('Device_1 (not connected)');
+});
+
+test('Files that couldn’t be removed are said so', async ({ page }) => {
+	const real = await get(page, '/api/v2/start-over');
+	await page.route('**/api/v2/start-over', (route) =>
+		route.request().method() === 'GET' ? route.fallback() : route.fulfill({ json: { ...real, detections: 12, recordings: 5, other_recordings: 0, bytes: 9e6, stuck_bytes: 2e6 } })
+	);
+	await page.goto('/station/settings/backups');
+	await settled(page);
+	const over = page.getByRole('region', { name: 'Start over' });
+	await over.getByRole('button', { name: 'Start over…' }).click();
+	await over.getByLabel('To delete everything, type “start over”').fill('start over');
+	await over.getByRole('button', { name: 'Delete everything and start over' }).click();
+	await expect(over.getByRole('status')).toContainText('Some recording files (2.0 MB) couldn’t be removed from the disk. Wrennie will try again the next time it starts.');
+});

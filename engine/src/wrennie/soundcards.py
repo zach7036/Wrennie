@@ -43,14 +43,72 @@ def cards(run: Run = subprocess.run) -> list[dict]:
                     "card": m.group(1),
                     "id": m.group(2),
                     "dev": m.group(4),
+                    "usb": "usb" in line[m.end() :].lower() or "usb" in m.group(3).lower(),
                 }
             )
     return sorted(found, key=lambda f: "usb" not in f["name"].lower())
 
 
+# What makes a sound setup of the computer's owner's own: a "default" microphone described in it, or
+# the card that is to be the default. (Other settings can stand in the same file.)
+_OWN_DEFAULT = re.compile(r"(?<!\w)!?default(?!\w)|\bdefaults\s*(\.\s*pcm\s*\.\s*!?(card|device)\b|\{)")
+
+
+def own_default(etc: Path = Path("/etc"), home: Path | None = None) -> bool:
+    """Whether someone has said on this computer what its default microphone is."""
+    for conf in (etc / "asound.conf", (home or Path.home()) / ".asoundrc"):
+        try:
+            text = conf.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if _OWN_DEFAULT.search(re.sub(r"#.*", "", text)):
+            return True
+    return False
+
+
+def gives_sound(run: Run = subprocess.run) -> bool:
+    """Whether the computer's default microphone records, and isn't silent: tried for a second."""
+    from .switch import level
+
+    tried = level(DEFAULT, 1, run)
+    return bool(tried.get("ok") and tried.get("sound"))
+
+
+def automatic(
+    usb_first: bool, run: Run = subprocess.run, *, etc: Path = Path("/etc"), home: Path | None = None
+) -> str:
+    """The device to record from where nobody chose a microphone.
+
+    ``usb_first`` (stations set up with Wrennie 1.0.2 or later): the microphone plugged in over USB,
+    unless a sound setup of the owner's own works. Without a USB microphone, and on every station
+    set up before that, ``behind_default``: an update never changes what a station listens to."""
+    if usb_first:
+        usb = next((f for f in cards(run) if f["usb"]), None)
+        if usb is not None and not (own_default(etc, home) and gives_sound(run)):
+            return usb["device"]
+    return behind_default(run, etc=etc, home=home)
+
+
+def named(
+    usb_first: bool, run: Run = subprocess.run, *, etc: Path = Path("/etc"), home: Path | None = None
+) -> dict | None:
+    """The microphone ``automatic`` comes to, as ``cards`` has it, without trying any. None where
+    that can't be told from here (a sound setup of the owner's own) or there is no microphone."""
+    found = cards(run)
+    if own_default(etc, home):
+        return None
+    usb = next((f for f in found if f["usb"]), None) if usb_first else None
+    if usb is not None:
+        return usb
+    device = behind_default(run, etc=etc, home=home)
+    if device == DEFAULT:  # (the first card, when it records)
+        return next((f for f in found if (f["card"], f["dev"]) == ("0", "0")), None)
+    return next((f for f in found if f["device"] == device), None)
+
+
 def behind_default(run: Run = subprocess.run, *, etc: Path = Path("/etc"), home: Path | None = None) -> str:
-    """The device to record from where the setting is "default", which is what a station has until
-    someone chooses a microphone.
+    """The device to record from where the setting is "default" and no microphone goes before the
+    others.
 
     ALSA's own default is the computer's first sound card. On a Raspberry Pi that is usually HDMI or
     the headphone socket, which can't record, so a USB microphone would never be heard. The default

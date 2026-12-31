@@ -12,6 +12,7 @@
 	import { PLACE_ICONS, placeName, Popups } from '$lib/device.svelte';
 	import { ago, clockTime } from '$lib/format';
 	import { settingsEditor } from '$lib/settings.svelte';
+	import { stands } from '$lib/stands';
 
 	let targets = $state<NotifyTarget[]>([]);
 	let listing = $state<NotifyListing | null>(null);
@@ -270,7 +271,7 @@
 					</div>
 					<SettingRow label control="switch" icon="help" title="A new bird waiting for your approval">
 						{#snippet note()}{@render hint(possible, 'A bird that’s less likely here at this time of year, but was heard clearly. It isn’t counted yet. The alert opens Review so you can listen and decide.')}{/snippet}
-						<input class="switch" type="checkbox" checked={!possible.varies && !!possible.value} indeterminate={possible.varies} onchange={(e) => flip(e, () => possible, (on) => ({ config: { possible: on } }))} />
+						<input class="switch" type="checkbox" use:stands={possible} onchange={(e) => flip(e, () => possible, (on) => ({ config: { possible: on } }))} />
 					</SettingRow>
 				{:else}
 					<div class="block nowhere">
@@ -315,8 +316,7 @@
 								class="switch"
 								type="checkbox"
 								aria-label="Quiet hours"
-								checked={!quiet.varies && !!quiet.value}
-								indeterminate={quiet.varies}
+								use:stands={quiet}
 								onchange={(e) => flip(e, () => quiet, (on) => (on ? { quiet_from: hours.quiet_from, quiet_to: hours.quiet_to } : { quiet_from: null, quiet_to: null }))}
 							/>
 						</label>
@@ -327,7 +327,7 @@
 									r.now,
 									!readers.length ? 'For your phone, email and other apps. It’s too long for a pop-up.' : readers.length < inView.length ? `${r.what} It’s too long for a pop-up, so it isn’t sent as one.` : r.what
 								)}{/snippet}
-							<input class="switch" type="checkbox" checked={!r.now.varies && !!r.now.value} indeterminate={r.now.varies} disabled={!readers.length} onchange={(e) => flip(e, r.at, r.to, readers)} />
+							<input class="switch" type="checkbox" use:stands={r.now} disabled={!readers.length} onchange={(e) => flip(e, r.at, r.to, readers)} />
 						</SettingRow>
 					{/each}
 				</SettingGroup>
@@ -382,8 +382,7 @@
 							<input
 								class="switch"
 								type="checkbox"
-								checked={!photo.varies && !!photo.value && !!listing?.photos}
-								indeterminate={photo.varies && !!listing?.photos}
+								use:stands={listing?.photos ? photo : { value: false, varies: false }}
 								disabled={!listing?.photos}
 								onchange={(e) => flip(e, () => photo, (on) => ({ config: { photo: on } }), pictured)}
 							/>

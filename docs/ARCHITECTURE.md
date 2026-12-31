@@ -54,14 +54,24 @@ microphones, `ffmpeg` for RTSP and network microphones (the system's, or the one
 brings on a computer without it). HTTP streams reconnect by themselves, any stream that stalls for 15
 seconds is restarted, and a stream's known delay (a BirdNET-Pi's Icecast stream runs a few seconds
 behind) is taken off its timestamps. PCM lands in a per-source ring buffer holding a
-few minutes of audio in RAM (about 29 MB for five minutes of 48 kHz mono). Nothing is written to the
-SD card until there is something worth keeping.
+few minutes of audio in RAM (`engine.RING_SECONDS`: 3 minutes, about 35 MB for 48 kHz mono). Nothing
+is written to the SD card until there is something worth keeping. Where sound is missing (a microphone
+that cut out, a computer that couldn't keep up), no recording reaches across: it stops there.
+
+**Which microphone.** A source says `default`, a device, or a stream. On a station set up from 1.0.2 on
+(`Settings.usb_first`), `default` is a microphone plugged in over USB before the computer's own, unless
+someone has said on the computer what its default microphone is and that one gives sound
+(`soundcards.automatic`). A station from before keeps the computer's default. Settings → Listening
+lists the connected ones by name (`GET /settings/microphones`). One that gives nothing but silence for
+10 minutes (a stream: an hour) is reported as `silent_minutes`, and the check-up says so.
 
 **Windows and inference.** Windows slide over the buffer with overlap (3-second windows every 1.5
 seconds). A station records at 48 kHz, which is what people play back and what the spectrograms
 show; each window is brought down to the model’s rate on its way in (32 kHz for BirdNET+ V3.0,
 which runs one window at a time). The runtime runs at a lower CPU priority than capture, and a
-bounded queue reports backpressure instead of silently falling behind.
+bounded queue reports backpressure instead of silently falling behind. When about 20 seconds behind,
+the engine checks every 3 seconds until it has caught up (`engine.BEHIND_S`): every second is still
+heard once, where it would otherwise be lost.
 
 **Nothing ends the listening.** A detection that can't be saved (the database held by another piece of
 work for more than ten seconds, a full disk) waits in memory with its recording and is saved in its
@@ -73,7 +83,14 @@ counts, is one step, so that the counts are never half done: 1.3 s for 100,000 d
 on a PC, and a detection that has to wait for it is saved right after.
 
 **Events.** A per-species builder opens an event on the first confident window, extends it while the
-species keeps being heard, and closes it after a quiet gap. An event is clear by itself with two
+species keeps being heard, and closes it after a quiet gap (10 seconds, `detection.gap_seconds`, in
+full: a song that starts within it belongs to the same event). A bird that sings on without a pause
+is given a new event every 5 minutes (`longest_seconds`). What several microphones and streams hear
+goes through one builder (`detect/joining.py`), so a bird they all hear is one event with the
+clearest recording, whether it counts being decided by what any one of them heard alone;
+`detection.count_together` turns that off for microphones far apart. When the computer's clock is
+changed, what was singing is finished and what sings on is a new event, since neither its length nor a
+pause could be told across the change. An event is clear by itself with two
 windows, or with one very sure one (0.85 or more); a bird the station knows counts on a single
 window (see "Standing and calibration" below). One event per vocalization bout replaces today’s one
 row per 3-second chunk; visits group events further for the UI.
@@ -438,6 +455,10 @@ Reviewed false positives are excluded through one shared query layer, so every p
   the next start, before anything opens the database. Files that are damaged, and what is left of a
   station whose database is gone, are kept as they are (`backup.keep_what_was`); when that can't be
   done, nothing is replaced. A backup whose passwords are damaged is restored as one without any.
+- **Taken away stays taken away** (`auth/access.py`). People who were removed or turned off since
+  the backup, share links and tokens that were turned off, and browsers that were signed out don't get
+  their access back when it is restored, whichever kind it is. A station always keeps an admin, and
+  with another station's backup everyone in it comes back.
 - **An ordinary backup holds no recordings**, so restoring one turns the lists of them back and leaves
   the files. They then follow the lists (`recordings.follow_lists`, last thing in `backup.restore`): one
   deleted since the backup goes back from `trash/` and plays again, and one that is in Recently deleted
@@ -1275,7 +1296,7 @@ For whoever runs the station, from the Station page (`routes/tools.py`). Nothing
   changes are saved together; a page that needs the whole width asks for it (`settings-wide`).
 - **Pausing.** `settings.pause` holds a pause asked from the app: for an hour, until the station's
   midnight, or until someone starts it again. A station whose every microphone and stream is turned
-  off is told not to listen the same way (it no longer falls back to the default microphone); so is
+  off is told not to listen the same way (it doesn't fall back to the connected microphone); so is
   one beside a BirdNET-Pi with none set up (its microphone is BirdNET-Pi's). Health's `pause.by` says
   which: "pause", "sources" or "none". The
   engine looks every two seconds: paused, it stops its capture processes, reports `paused` and keeps
@@ -1639,8 +1660,8 @@ and says what came back, or what is wrong, in plain words, and keeps nothing.
   gives what it hasn't read since (`whatsnew.since`: an undone update says nothing, a trial build
   counts as installed anew), the app shows it once in a pop-up (`WhatsNew.svelte`), and
   `POST /me/whatsnew/seen` marks it read. Whoever set the station up is new to Wrennie, so the first
-  time they open it they are told all of it, the first version's features before what became better
-  since (`whatsnew.so_far`, and `first` in the answer). An account added later starts from the
+  time they open it they get a short welcome instead: the main things it does (`welcome.json`, and
+  `first` in the answer), to be kept up to date with them. An account added later starts from the
   version installed. A list longer than the pop-up scrolls in it, with "More below" for as long as
   its end isn't in view. The same notes open again from Station → Updates.
 - **The tip about a bird that is often wrong** (`wrennie/scoretip.py`, `ScoreTip.svelte`). The

@@ -249,6 +249,20 @@ def _unnamed(ctx: AppContext, text: str) -> str:
     return text if len(name) < 4 or name.lower() in PRODUCT.lower() else text.replace(name, "…")
 
 
+def _unnamed_json(ctx: AppContext, value: object) -> str:
+    """The same for what goes out as JSON: only in the words in it, so that a station named "true" or
+    "events" leaves a file that can still be read."""
+
+    def without(part: object) -> object:
+        if isinstance(part, str):
+            return _unnamed(ctx, part)
+        if isinstance(part, dict):
+            return {k: without(v) for k, v in part.items()}
+        return [without(v) for v in part] if isinstance(part, list | tuple) else part
+
+    return json.dumps(without(value), indent=2, ensure_ascii=False)
+
+
 @router.get("/diagnostics.zip")
 def diagnostics(request: Request, ctx: App, con: Db, identity: Me) -> Response:
     """A small file to send when asking for help: versions, the check-up, what the computer is
@@ -295,11 +309,8 @@ def diagnostics(request: Request, ctx: App, con: Db, identity: Me) -> Response:
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as bundle:
         bundle.writestr("about.txt", _unnamed(ctx, about) + "\n")
         bundle.writestr("system.json", json.dumps(details, indent=2))
-        bundle.writestr("checkup.json", _unnamed(ctx, json.dumps(result, indent=2, ensure_ascii=False)))
-        bundle.writestr(
-            "health.json",
-            _unnamed(ctx, json.dumps(fmt.fill_deep(health, formats), indent=2, ensure_ascii=False)),
-        )
+        bundle.writestr("checkup.json", _unnamed_json(ctx, result))
+        bundle.writestr("health.json", _unnamed_json(ctx, fmt.fill_deep(health, formats)))
         bundle.writestr("settings.json", json.dumps(_shareable_settings(ctx), indent=2, ensure_ascii=False))
         bundle.writestr("logs.txt", _shareable_logs(ctx))
     _audit(ctx, con, request, identity, "diagnostics_made")

@@ -20,13 +20,30 @@ const plain = (text: string) =>
 		.replace(/[“”]|''/g, '"')
 		.replace(/^\((.*)\)$/, '$1');
 
+/** Whether a number's sign says one direction and its letter another ("-41.8781 N"): there is no telling
+ * which of them was meant. ("-87.6298 W" says the same thing twice.) */
+const contrary = (number: string, letter: string) => (/[NE]/.test(letter) ? number.startsWith('-') : number.startsWith('+'));
+
+/** A number as it was typed, and the letter that says its direction, if it has one. */
+function sides(said: string, which: Which): { number: string; letter: string | null } {
+	const letters = which === 'latitude' ? 'NS' : 'EW';
+	const side = new RegExp(`^([${letters}])\\s*(.*)$|^(.*?)\\s*([${letters}])$`, 'i').exec(said);
+	return side ? { number: (side[2] ?? side[3]).trim(), letter: (side[1] ?? side[4]).toUpperCase() } : { number: said, letter: null };
+}
+
+/** What to say of a number whose sign and letter don't agree (null: they do). */
+function atOdds(text: string, which: Which): string | null {
+	const { number, letter } = sides(plain(text), which);
+	if (!letter || !contrary(number, letter)) return null;
+	return `The ${number.startsWith('-') ? 'minus' : 'plus'} sign and the ${letter} don’t agree. Remove the one that’s wrong.`;
+}
+
 /** The number a box holds, null for an empty one, undefined when it can't be read as one. */
 export function degrees(text: string, which: Which): number | null | undefined {
 	let said = plain(text);
 	if (said === '') return null;
-	const letters = which === 'latitude' ? 'NS' : 'EW';
-	const side = new RegExp(`^([${letters}])\\s*(.*)$|^(.*?)\\s*([${letters}])$`, 'i').exec(said);
-	if (side) said = (side[2] ?? side[3]).trim();
+	const { number: bare, letter } = sides(said, which);
+	said = bare;
 	const number = (s: string) => Number(s.replace(',', '.'));
 	let value: number;
 	const whole = WHOLE.exec(said.replace(/\s*°$/, '').replace(/^([-+])\s+/, '$1'));
@@ -38,7 +55,7 @@ export function degrees(text: string, which: Which): number | null | undefined {
 		value = (Math.abs(number(parts[1])) + minutes / 60 + seconds / 3600) * (parts[1].startsWith('-') ? -1 : 1);
 		value = Math.round(value * 1e6) / 1e6;
 	} else return undefined;
-	const letter = (side?.[1] ?? side?.[4])?.toUpperCase();
+	if (letter && contrary(said, letter)) return undefined;
 	if (letter === 'S' || letter === 'W') value = -Math.abs(value);
 	return Math.abs(value) <= LIMIT[which] ? value : undefined;
 }
@@ -64,9 +81,12 @@ export function pair(text: string): { latitude: string; longitude: string } | nu
 export function problems(latitude: string, longitude: string): Partial<Record<Which, string>> {
 	const out: Partial<Record<Which, string>> = {};
 	const [lat, lon] = [degrees(latitude, 'latitude'), degrees(longitude, 'longitude')];
-	if (lat === undefined) out.latitude = 'Enter a number from −90 to 90, like 41.8781.';
+	const odds = { latitude: atOdds(latitude, 'latitude'), longitude: atOdds(longitude, 'longitude') };
+	if (odds.latitude) out.latitude = odds.latitude;
+	else if (lat === undefined) out.latitude = 'Enter a number from −90 to 90, like 41.8781.';
 	else if (lat === null && lon !== null) out.latitude = 'Enter the latitude as well.';
-	if (lon === undefined) out.longitude = 'Enter a number from −180 to 180, like −87.6298.';
+	if (odds.longitude) out.longitude = odds.longitude;
+	else if (lon === undefined) out.longitude = 'Enter a number from −180 to 180, like −87.6298.';
 	else if (lon === null && lat !== null) out.longitude = 'Enter the longitude as well.';
 	return out;
 }

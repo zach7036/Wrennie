@@ -1,7 +1,8 @@
 <script lang="ts">
 	/**
 	 * What's new: what changed in the version just installed, each change in a line, and one way
-	 * on: "Got it". Shown once to each person (see ``whatsnew.svelte.ts``). It fits a short window
+	 * on: "Got it". Someone who just set up their station gets a short welcome instead, with the main
+	 * things Wrennie does. Shown once to each person (see ``whatsnew.svelte.ts``). It fits a short window
 	 * whole: a long list scrolls inside, and the button stays in view. While there is more of the list
 	 * below, "More below" says so and goes there (many phones and Macs show no scrollbar until something
 	 * is scrolled).
@@ -66,8 +67,8 @@
 	{#if open}
 		<div class="box">
 			<header>
-				<p class="over"><Icon name="sparkle" size={14} />{whatsNew.first ? 'Welcome to Wrennie' : whatsNew.again ? 'Release notes' : 'Wrennie was updated'}</p>
-				<h2 id="whatsnew-title">{one ? `What’s new in Wrennie ${one.version}` : whatsNew.first ? 'What’s new in Wrennie' : whatsNew.again ? 'What’s new in each version' : 'What’s new since you last looked'}</h2>
+				{#if !whatsNew.first}<p class="over"><Icon name="sparkle" size={14} />{whatsNew.again ? 'Release notes' : 'Wrennie was updated'}</p>{/if}
+				<h2 id="whatsnew-title">{whatsNew.first ? 'Welcome to Wrennie' : one ? `What’s new in Wrennie ${one.version}` : whatsNew.again ? 'What’s new in each version' : 'What’s new since you last looked'}</h2>
 				{#if one}<p class="lead">{one.headline}{#if day(one.date)}{' '}<span class="date">· {day(one.date)}</span>{/if}</p>{/if}
 			</header>
 			<div class="holds">
@@ -99,7 +100,7 @@
 			{/if}
 			</div>
 			<footer>
-				{#if !whatsNew.again}<p class="hint">You can find this again on the Station page, under Updates.</p>{/if}
+				{#if !whatsNew.again}<p class="hint">{whatsNew.first ? 'What’s new in each version is on the Station page, under Updates.' : 'You can find this again on the Station page, under Updates.'}</p>{/if}
 				<!-- (The way on is where the keyboard starts: Enter is "Got it".) -->
 				<!-- svelte-ignore a11y_autofocus -->
 				<button class="btn btn-ink" type="button" autofocus bind:this={onward} onclick={() => whatsNew.close()}>{whatsNew.again ? 'Close' : 'Got it'}</button>

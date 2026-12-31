@@ -25,6 +25,7 @@ backup is called good.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import itertools
@@ -111,6 +112,29 @@ def carried(data: DataDir, database: Path | None = None) -> Iterator[tuple[str, 
             yield inside, path
 
 
+def _hold_sounds(data: DataDir, database: Path, into: Path) -> dict[str, Path]:
+    """Second names for the recordings of other sounds, for as long as a full backup takes: (its name in
+    the backup, where it is held). Only the clearest few of an hour are kept, so one can give way to
+    a clearer one while the backup is on its way. A second name takes no room. Where the disk has
+    none, a recording is read where it lies."""
+    with contextlib.closing(sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True)) as con:
+        paths = [r[0] for r in con.execute("SELECT clip_path FROM other_sounds WHERE clip_path IS NOT NULL")]
+    held: dict[str, Path] = {}
+    into.mkdir()
+    for number, path in enumerate(paths):
+        name = f"clips/{path}"
+        if not _wanted(name):
+            continue
+        try:
+            os.link(data.root.joinpath("clips", *path.split("/")), into / str(number))
+        except FileNotFoundError:
+            continue
+        except OSError:  # (this disk can't do that)
+            break
+        held[name] = into / str(number)
+    return held
+
+
 def recordings(con: sqlite3.Connection) -> dict:
     """How many recordings a full backup made now would hold, of birds and of other sounds, and how
     large they are; and the same of those that are only linked from a BirdNET-Pi beside the station,
@@ -177,6 +201,7 @@ class Outgoing:
             # (The list of recordings is read here and now: one that can't be is said before the download.)
             self._files = carried(data, copy)
             self._begun = next(self._files, None)
+            self._held = _hold_sounds(data, copy, work / "sounds")
             self._first = {"wrennie.db": copy}
             if data.settings_path.exists():
                 self._first["wrennie.json"] = copied(data.settings_path, work)
@@ -212,7 +237,7 @@ class Outgoing:
                 yield from self._file(name, path)
             listed: dict[str, dict] = {}
             for name, path in itertools.chain([self._begun] if self._begun else [], self._files):
-                yield from self._file(name, path, listed)
+                yield from self._file(name, self._held.get(name, path), listed)
             body = json.dumps({"count": len(listed), "files": listed, "missing": self.missing}).encode()
             if self.missing:
                 log.warning("%d recordings couldn't be put in the full backup", len(self.missing))

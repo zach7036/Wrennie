@@ -193,11 +193,13 @@ EFFECTS: list[tuple[str, str]] = [
     ("detection.single_hit_conf", "detector"),
     ("detection.privacy_threshold", "detector"),
     ("detection.other_sounds", "detector"),
+    ("detection.count_together", "detector"),
     ("detection.counts_from", "lines"),
     ("detection.aside_under", "lines"),
     ("detection.leave_out_absent", "leaves_out"),
     ("detection", "model"),  # the model itself, its slope and threads
     ("model_dir", "model"),
+    ("usb_first", "sources"),
     ("sources", "sources"),
 ]
 WHAT = {
@@ -294,6 +296,7 @@ class SettingsStore:
         if revision != old.revision:
             raise StaleSettings
         body = {k: v for k, v in changes.items() if k not in ("revision", "applied_revision")}
+        body["usb_first"] = old.usb_first  # (nobody's choice: it is as the station was made)
         secrets = self.secrets.load()
         stored = secrets.get("sources", {})
         kept: dict[str, dict] = {}

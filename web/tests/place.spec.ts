@@ -19,6 +19,10 @@ test.describe('reading a location', () => {
 		for (const text of ['abc', '41.8781 E', '95', '-91', '41.87.81', '4 1.8781.2', '1e3', '41°70\'', 'NaN', '-'])
 			expect(degrees(text, 'latitude'), text).toBeUndefined();
 		expect(degrees('181', 'longitude')).toBeUndefined();
+		// A sign and a letter that say opposite things: nobody can tell which was meant.
+		for (const text of ['-41.8781 N', '−41.8781° N', 'N -41.8781', '+41.8781 S', '-41°52\'41"N']) expect(degrees(text, 'latitude'), text).toBeUndefined();
+		for (const text of ['-87.6298 E', '+87.6298 W']) expect(degrees(text, 'longitude'), text).toBeUndefined();
+		expect([degrees('+41.8781 N', 'latitude'), degrees('-41.8781 S', 'latitude')]).toEqual([41.8781, -41.8781]);
 	});
 
 	test('both numbers pasted into one box go into the two', () => {
@@ -33,6 +37,11 @@ test.describe('reading a location', () => {
 		expect(problems('', '')).toEqual({});
 		expect(Object.keys(problems('41.8781', ''))).toEqual(['longitude']);
 		expect(Object.keys(problems('somewhere', '200'))).toEqual(['latitude', 'longitude']);
+		expect(problems('-41.8781 N', '+87.6298 W')).toEqual({
+			latitude: 'The minus sign and the N don’t agree. Remove the one that’s wrong.',
+			longitude: 'The plus sign and the W don’t agree. Remove the one that’s wrong.'
+		});
+		expect(problems('-95 S', '-87.6298 W')).toEqual({ latitude: 'Enter a number from −90 to 90, like 41.8781.' });
 	});
 
 	test('a minus sign that was left out is noticed, by the time zone', () => {

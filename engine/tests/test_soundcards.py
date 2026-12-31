@@ -71,7 +71,7 @@ def test_the_cards_are_asked_for_in_english():
 
 def test_it_is_looked_for_each_time_the_microphone_starts(monkeypatch):
     here = ["plughw:CARD=Device,DEV=0"]
-    monkeypatch.setattr(soundcards, "behind_default", lambda: here[0])
+    monkeypatch.setattr(soundcards, "automatic", lambda usb_first: here[0])
     monkeypatch.setattr("wrennie.audio.sources.find_tool", lambda _name: sys.executable)
     source = ProcessSource.alsa("Microphone")
     for device in ("plughw:CARD=Device,DEV=0", "plughw:CARD=Other,DEV=0"):  # (unplugged, another plugged in)
@@ -81,3 +81,105 @@ def test_it_is_looked_for_each_time_the_microphone_starts(monkeypatch):
     chosen = ProcessSource.alsa("Microphone", "plughw:CARD=Mine")
     listen_briefly(chosen, 0.1, 0.5)
     assert "plughw:CARD=Mine" in chosen.command  # what someone chose is never changed
+
+
+# -- which one a station listens to by itself, by when it was set up --------------------------------
+
+BOARD_AND_YETI = """**** List of CAPTURE Hardware Devices ****
+card 0: sndrpihifiberry [snd_rpi_hifiberry], device 0: HiFi [HiFi]
+card 2: Microphones [Yeti Stereo Microphone], device 0: USB Audio [USB Audio]
+"""
+
+
+def computer(text: str, sound: bytes | None = b""):
+    """A computer with these cards, whose default microphone gives ``sound`` (None: it won't open)."""
+    asked = []
+
+    def run(command, **how):
+        if command == ["arecord", "-l"]:
+            return subprocess.CompletedProcess(command, 0, text, "")
+        asked.append(command[command.index("-D") + 1])
+        return subprocess.CompletedProcess(command, 1 if sound is None else 0, sound or b"", b"busy")
+
+    run.asked = asked
+    return run
+
+
+def test_a_new_station_listens_to_its_usb_microphone_first(etc):
+    def found(text: str, usb_first: bool) -> str:
+        return soundcards.automatic(usb_first, computer(text), etc=etc, home=etc)
+
+    for cards, usb in ((BOARD_FIRST, "Device"), (BOARD_AND_YETI, "Microphones"), (HDMI_AND_USB, "Device")):
+        assert found(cards, True) == f"plughw:CARD={usb},DEV=0"
+    # One set up before listens to what it always did, a sound board included.
+    assert found(BOARD_FIRST, False) == found(BOARD_AND_YETI, False) == "default"
+    assert found(HDMI_AND_USB, False) == "plughw:CARD=Device,DEV=0"
+    # Without a USB microphone there is nothing to put first.
+    board = BOARD_FIRST.rsplit("card 1", 1)[0]
+    assert found(board, True) == found("", True) == "default"
+
+
+def test_a_sound_setup_of_the_owners_own_is_kept_while_it_works(etc):
+    hiss = bytes(range(256)) * 100
+    conf = etc / "asound.conf"
+
+    def found(sound: bytes | None) -> tuple[str, list]:
+        run = computer(BOARD_FIRST, sound)
+        return soundcards.automatic(True, run, etc=etc, home=etc), run.asked
+
+    usb = "plughw:CARD=Device,DEV=0"
+    for own in (
+        "pcm.!default { type asym capture.pcm mic }",
+        "pcm.default { type hw card 0 }",
+        "defaults.pcm.card 0",
+        "defaults.pcm.!card 0\ndefaults.ctl.card 0",
+        "pcm { !default { type hw card 0 } }",
+        "defaults { pcm { card 0 } }",
+    ):
+        conf.write_text(own, encoding="utf-8")
+        assert found(hiss) == ("default", ["default"]), own
+        assert found(bytes(20000))[0] == usb  # silent
+        assert found(None)[0] == usb  # it can't be opened
+    # What isn't about the microphone is no setup of their own, and nothing is tried.
+    for other in (
+        "defaults.pcm.rate_converter speexrate",
+        "# pcm.!default { type hw card 1 }",
+        "pcm.mine { type hw }",
+    ):
+        conf.write_text(other, encoding="utf-8")
+        assert found(hiss) == (usb, []), other
+
+
+def test_settings_say_by_name_what_is_listened_to_by_itself(etc):
+    def named(text: str, usb_first: bool) -> str | None:
+        found = soundcards.named(usb_first, computer(text), etc=etc, home=etc)
+        return found and found["name"]
+
+    assert named(BOARD_FIRST, True) == "USB PnP Sound Device"
+    assert named(BOARD_FIRST, False) == "snd_rpi_hifiberry"
+    assert named(HDMI_AND_USB, False) == "USB PnP Sound Device"
+    assert named("", True) is None
+    (etc / "asound.conf").write_text("pcm.!default { type hw card 0 }", encoding="utf-8")
+    assert named(BOARD_FIRST, True) is None  # (only trying it would tell)
+
+
+def test_only_a_station_made_now_puts_usb_first_and_nothing_changes_it(tmp_path):
+    from wrennie.cli import main
+    from wrennie.config import SettingsStore
+    from wrennie.runtime import live_sources
+    from wrennie.settings import DataDir
+
+    old, new = DataDir(tmp_path / "old"), DataDir(tmp_path / "new")
+    old.root.mkdir()
+    old.settings_path.write_text('{"revision": 4, "station_name": "Old one"}', encoding="utf-8")
+    for data, usb_first in ((old, False), (new, True)):
+        for _ in range(2):  # (the installer asks again at every update)
+            assert main(["init", "--data", str(data.root), "--found", "--tz", "America/Chicago"]) == 0
+            assert data.load().usb_first is usb_first
+        (mic,) = live_sources(data.load(), 48000, beside=False)
+        assert mic.usb_first is usb_first
+        # An app's page left open from before, or one that says otherwise, changes nothing of it.
+        body = {**data.load().model_dump(mode="json"), "station_name": "Yard", "usb_first": not usb_first}
+        for sent in (body, {k: v for k, v in body.items() if k != "usb_first"}):
+            _, saved, _, _ = SettingsStore(data).update(sent, data.load().revision)
+            assert saved.usb_first is usb_first

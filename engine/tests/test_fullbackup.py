@@ -921,3 +921,32 @@ def test_a_backup_from_a_newer_wrennie_is_refused(station, tmp_path):
             dst.addfile(m, io.BytesIO(body))
     with pytest.raises(backup.BackupError, match="newer version of Wrennie"):
         backup.check(newer, station)
+
+
+@pytest.mark.parametrize("links", [True, False])
+def test_a_sound_that_gives_way_while_a_backup_downloads_is_in_it_still(
+    station, tmp_path, monkeypatch, links
+):
+    """Only the clearest few recordings of an hour's other sounds are kept: one can be replaced in
+    the hours a large backup takes. Its list was made before that, and has it."""
+    if not links:
+
+        def refuse(*_):
+            raise OSError(1, "Operation not permitted")
+
+        monkeypatch.setattr(os, "link", refuse)
+    held = {n: body for n, body in everything(station).items() if n.startswith("clips/sounds/")}
+    pieces = fullbackup.Outgoing(station, now_ms=NOW).pieces()
+    data = [next(pieces)]
+    for name in held:
+        (station.root / name).unlink()
+    data += list(pieces)
+    with tarfile.open(fileobj=io.BytesIO(b"".join(data))) as tar:
+        listed = json.loads(tar.extractfile("recordings.json").read())
+    if links:
+        assert held and listed["missing"] == [] and held.keys() <= listed["files"].keys()
+        with tarfile.open(fileobj=io.BytesIO(b"".join(data))) as tar:
+            assert all(tar.extractfile(name).read() == body for name, body in held.items())
+    else:  # (a disk that can't hold them: what is missing is said, as ever)
+        assert set(listed["missing"]) == set(held)
+    assert not list(station.backups.glob(".full-*"))

@@ -309,7 +309,7 @@ def test_an_event_closed_early_gets_what_has_been_heard_so_far():
     # always the clearest window itself.
     (ev,), det = run(scene(11, [(6, 9, 2000, 0.2)]), DetectorConfig(clip_seconds=15))
     start, end = ev.clip_start_ms, ev.clip_start_ms + len(ev.clip) * 1000 // RATE
-    scored_until = det._scored_until * 1000 // RATE
+    scored_until = det._heard_to * 1000 // RATE + 1500
     assert start == 0 and end == max(ev.best_start_ms + 3000, scored_until - 1500)
     assert scored_until == 10_500 and end == 9000
 

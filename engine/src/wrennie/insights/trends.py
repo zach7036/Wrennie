@@ -1,9 +1,11 @@
 """Trends and variety: how busy and varied the yard is, and which birds are up or down on last year.
 
 Presence is the share of listening days a bird was heard, so a week with an outage compares
-fairly with a full one. "Up" and "down" need a difference that chance explains less than 1
-time in 20 (Fisher's exact test) and at least 15 percentage points, over the same 30 days a
-year apart; until the station has a year of history, the comparison says when it will start.
+fairly with a full one. "Up" and "down" need a difference of at least 15 percentage points over the
+same 30 days a year apart, and one that chance is unlikely to explain (Fisher's exact test), allowing
+for two things: a bird often does what it did the day before, so thirty days are fewer separate
+looks than thirty, and with every bird looked at, some would differ by chance. Until the station has
+a year of history, the comparison says when it will start.
 """
 
 from __future__ import annotations
@@ -11,9 +13,10 @@ from __future__ import annotations
 import datetime as dt
 
 from .context import Ctx, finding, iso, long_date, parse, year_after, year_before
-from .stats import fisher_exact, median
+from .stats import carry_over, fisher_exact, likely_real, means_differ, median
 
 PERIOD = 30
+WEEK_SURE = 0.01  # the most that chance may explain of a difference between two weeks
 UNUSUAL_SPAN = 90  # days looked back over for days that stood out
 AROUND = 14  # days either side that say what is usual for a day
 BUSY, QUIET = 1.5, 0.5  # times the usual
@@ -117,17 +120,26 @@ def changes(ctx: Ctx) -> dict:
     if len(listening_now) < 15 or len(listening_then) < 15:
         start = ctx.first_date and year_after(ctx.first_date) + dt.timedelta(days=PERIOD)
         return {"available": False, "from": iso(start) if start else None, "up": [], "down": [], "steady": 0}
+    seen = {
+        sid: ([d in heard for d in sorted(listening_now)], [d in heard for d in sorted(listening_then)])
+        for sid, heard in ((sid, set(dates)) for sid, dates in ctx.presence.items())
+    }
+    seen = {sid: runs for sid, runs in seen.items() if sum(runs[0]) + sum(runs[1]) >= 5}
+    usual = carry_over([run for runs in seen.values() for run in runs])
+    compared = []
+    for sid, (now, then) in seen.items():
+        # As many separate looks as those days are worth.
+        same = max(usual, carry_over([now, then]))
+        worth = (1 - same) / (1 + same)
+        n_now, n_then = max(1, round(len(now) * worth)), max(1, round(len(then) * worth))
+        p_now, p_then = sum(now) / len(now), sum(then) / len(then)
+        p = fisher_exact(round(p_now * n_now), n_now, round(p_then * n_then), n_then)
+        compared.append((sid, p_now, p_then, p))
+    real = likely_real([p for *_, p in compared])
     up, down, steady = [], [], 0
-    for sid, dates in ctx.presence.items():
-        heard = set(dates)
-        k_now = sum(d in heard for d in listening_now)
-        k_then = sum(d in heard for d in listening_then)
-        if k_now + k_then < 5:
-            continue
-        p_now, p_then = k_now / len(listening_now), k_then / len(listening_then)
-        p = fisher_exact(k_now, len(listening_now), k_then, len(listening_then))
+    for sid, p_now, p_then, p in compared:
         row = {**ctx.species[sid], "now": round(p_now, 2), "then": round(p_then, 2), "p": round(p, 4)}
-        if p < 0.05 and abs(p_now - p_then) >= 0.15:
+        if p <= real and abs(p_now - p_then) >= 0.15:
             (up if p_now > p_then else down).append(row)
         else:
             steady += 1
@@ -224,6 +236,8 @@ def week_summary(ctx: Ctx) -> dict:
         "this_week": _mean(this_week),
         "week_before": _mean(week_before),
         "a_year_ago": _mean([counts.get(d, 0) for d in then]) if len(then) >= 4 else None,
+        # Whether the two weeks differ by more than their own days do.
+        "differs": means_differ(this_week, week_before) < WEEK_SURE,
         "days": [len(this_week), len(week_before)],
     }
 
@@ -252,10 +266,12 @@ def _findings(ctx: Ctx, r: dict) -> list[dict]:
     )
     if not just_moved and now is not None and prev is not None and w["days"][0] >= 5 and w["days"][1] >= 5:
         change = (now - prev) / prev if prev else 0
-        if abs(change) >= 0.12:
-            title = "More birds are moving through" if change > 0 else "The yard is getting quieter"
+        # (What it was: a busier or quieter week. Not why, which two weeks can't tell.)
+        differs = abs(change) >= 0.12 and w["differs"]
+        if differs:
+            title = f"{'More' if change > 0 else 'Fewer'} kinds of birds than the week before"
         else:
-            title = "A steady week in the yard"
+            title = "About as many kinds of birds as the week before"
         body = f"The station heard an average of {_num(now)} species a day over the last week, {'up from' if now > prev else 'down from' if now < prev else 'the same as'} {_num(prev)} the week before."
         body += f" At this time last year it was {_num(then)}." if then is not None else ""
         if then is not None and ctx.moved_between(iso(year_before(ctx.today)), iso(ctx.today)):
@@ -266,10 +282,11 @@ def _findings(ctx: Ctx, r: dict) -> list[dict]:
                 "trends",
                 title,
                 body,
-                strength="clear" if abs(change) >= 0.12 else "early",
+                strength="early",
                 how="The average number of species heard each day over the last 7 days, compared with the 7 "
-                "days before. Today isn’t included because it isn’t over yet.",
-                score=0.6 if abs(change) >= 0.12 else 0.4,
+                "days before. Today isn’t included because it isn’t over yet. A difference is only pointed "
+                "out when it’s larger than the usual ups and downs from one day to the next.",
+                score=0.6 if differs else 0.4,
                 spark=[d["species"] for d in r["species_per_day"][-28:]],
                 link="/insights/year",
             )
@@ -314,8 +331,9 @@ def _findings(ctx: Ctx, r: dict) -> list[dict]:
                 + (ctx.new_model("the new model may explain this change") if models else ""),
                 strength="early" if models else "clear",
                 how="The percentage of days the bird was heard in the last 30 days, compared with the same "
-                "30 days a year earlier. Only days the station was listening are included. This is shown "
-                "only when the change is too large to be likely by chance.",
+                "30 days a year earlier. Only days the station was listening are included. A bird is listed "
+                "only when chance is unlikely to explain the change. One year can still differ from "
+                "another for many reasons, like the weather.",
                 score=0.65,
                 species={k: row[k] for k in ("species_id", "sci_name", "common_name")},
                 link=f"/birds/{row['species_id']}",

@@ -44,37 +44,83 @@ def fisher_exact(heard_a: int, days_a: int, heard_b: int, days_b: int) -> float:
     return min(1.0, total)
 
 
-def bootstrap_mean(
-    values: list[float], *, level: float = 0.9, draws: int = 1000, seed: int = 11
-) -> tuple[float, float]:
-    """A range for the mean of ``values`` by resampling them (deterministic for a given input)."""
-    if len(values) < 2:
-        return (values[0], values[0]) if values else (0.0, 0.0)
-    rng = np.random.default_rng(seed)
-    data = np.asarray(values, dtype=float)
-    means = data[rng.integers(0, len(data), size=(draws, len(data)))].mean(axis=1)
-    tail = (1 - level) / 2
-    return float(np.quantile(means, tail)), float(np.quantile(means, 1 - tail))
+def grouped_ratio(
+    observed: list[float], expected: list[float], groups: list[int], *, level: float = 0.9
+) -> tuple[float, float, float, float]:
+    """sum(observed) / sum(expected), with its range and the p-value of "no difference" (a ratio of 1).
 
-
-def bootstrap_ratio(
-    observed: list[float], expected: list[float], *, level: float = 0.9, draws: int = 1000, seed: int = 11
-) -> tuple[float, float, float]:
-    """sum(observed) / sum(expected), with a range from resampling the pairs together.
-
-    Used instead of averaging per-hour ratios, which runs low whenever counts are small and uneven.
+    ``groups`` says which values belong together (the hours of one day). Birds have busy days and
+    quiet days for reasons of their own, so ten hours of one rainy day say little more than one hour
+    of it: the range goes by how much the ratio differs from day to day, on as many days as there
+    are. The usual range for a ratio of sums over groups (Cochran, *Sampling Techniques*, ch. 6),
+    worked out on the log scale.
     """
-    obs = np.asarray(observed, dtype=float)
-    exp = np.asarray(expected, dtype=float)
-    ratio = float(obs.sum() / exp.sum()) if exp.sum() > 0 else float("nan")
-    if len(obs) < 2:
-        return ratio, ratio, ratio
-    rng = np.random.default_rng(seed)
-    idx = rng.integers(0, len(obs), size=(draws, len(obs)))
-    sums = exp[idx].sum(axis=1)
-    ratios = obs[idx].sum(axis=1) / np.where(sums > 0, sums, np.nan)
-    tail = (1 - level) / 2
-    return ratio, float(np.nanquantile(ratios, tail)), float(np.nanquantile(ratios, 1 - tail))
+    total_o, total_e = float(sum(observed)), float(sum(expected))
+    ratio = total_o / total_e if total_e > 0 else float("nan")
+    of: dict[int, list[float]] = {}
+    for o, e, g in zip(observed, expected, groups, strict=True):
+        pair = of.setdefault(g, [0.0, 0.0])
+        pair[0] += o
+        pair[1] += e
+    n = len(of)
+    if n < 2 or not ratio > 0:
+        return ratio, ratio, ratio, 1.0
+    spread = sum((o - ratio * e) ** 2 for o, e in of.values()) * n / (n - 1)
+    error = max(math.sqrt(spread) / total_o, 1e-9)
+    reach = t_quantile(1 - (1 - level) / 2, n - 1) * error
+    p = t_test_p(math.log(ratio) / error, n - 1)
+    return ratio, ratio * math.exp(-reach), ratio * math.exp(reach), p
+
+
+def t_test_p(t: float, df: float) -> float:
+    """Two-sided p-value of Student's t with ``df`` degrees of freedom."""
+    return beta_cdf(df / (df + t * t), df / 2, 0.5)
+
+
+def t_quantile(q: float, df: float) -> float:
+    """The value Student's t stays under with probability ``q`` (at least a half)."""
+    lo, hi = 0.0, 1.0
+    while 1 - t_test_p(hi, df) / 2 < q and hi < 1e6:
+        hi *= 2
+    for _ in range(50):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if 1 - t_test_p(mid, df) / 2 < q else (lo, mid)
+    return (lo + hi) / 2
+
+
+def means_differ(a: list[float], b: list[float]) -> float:
+    """Two-sided p-value that two sets of days have the same average (Welch's t-test)."""
+    if len(a) < 2 or len(b) < 2:
+        return 1.0
+    va, vb = float(np.var(a, ddof=1)) / len(a), float(np.var(b, ddof=1)) / len(b)
+    apart = float(np.mean(a) - np.mean(b))
+    if va + vb == 0:
+        return 0.0 if apart else 1.0
+    df = (va + vb) ** 2 / (va**2 / (len(a) - 1) + vb**2 / (len(b) - 1))
+    return t_test_p(apart / math.sqrt(va + vb), df)
+
+
+def carry_over(runs: list[list[bool]]) -> float:
+    """How far a day tells the next one (0 not at all, 1 wholly), over all the runs of days: the
+    correlation between one day and the next. A bird heard today is likelier to be heard tomorrow, so
+    thirty days of it say less than thirty separate looks would."""
+    both = spread = 0.0
+    for run in runs:
+        if len(run) < 3:
+            continue
+        mean = sum(run) / len(run)
+        both += sum((a - mean) * (b - mean) for a, b in zip(run, run[1:], strict=False))
+        # (The average of so short a run follows the run, which hides some of it: allowed for.)
+        spread += sum((a - mean) ** 2 for a in run)
+        both += mean * (1 - mean)
+    return min(max(both / spread, 0.0), 0.9) if spread > 0 else 0.0
+
+
+def likely_real(ps: list[float], *, share: float = 0.05) -> float:
+    """The largest p-value to believe when many things are tested at once, so that at most about
+    ``share`` of what is believed is chance (Benjamini and Hochberg 1995). 0: none of them."""
+    ranked = sorted(ps)
+    return max((p for k, p in enumerate(ranked, start=1) if p <= share * k / len(ranked)), default=0.0)
 
 
 def chao2(days_per_species: list[int], sampling_days: int) -> tuple[float, float, float] | None:

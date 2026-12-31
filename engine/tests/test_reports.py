@@ -57,6 +57,13 @@ def names(birds: list[dict]) -> list[str]:
     return [b["common_name"] for b in birds]
 
 
+def listens(s: Station, d: int) -> None:
+    s.con.executemany(
+        "INSERT OR REPLACE INTO listening_hourly (local_date, local_hour, source_id, seconds) VALUES (?, ?, ?, 3600)",
+        [(day(d), hour, s.source) for hour in range(24)],
+    )
+
+
 def test_what_a_period_is():
     wednesday = dt.date(2026, 9, 23)
     assert reports.bounds("week", wednesday) == (
@@ -104,18 +111,60 @@ def test_a_finished_week_against_the_one_before(yard):
 def test_a_week_under_way_is_set_against_the_same_stretch(yard):
     r = reports.report(ctx_at(yard), "week", dt.date.fromisoformat(TODAY))
     assert (r["first"], r["through"], r["complete"], r["next"]) == ("2026-09-28", TODAY, False, None)
-    # Monday so far against last Monday, never against the whole of last week.
-    assert (r["before"]["first"], r["before"]["last"], r["before"]["species"]) == (
-        "2026-09-21",
-        "2026-09-21",
-        2,
-    )
-    assert r["now"]["species"] == 1
+    # A Monday morning says nothing of the week yet: there is no day of it to compare, or to average.
+    assert r["before"] is None and r["over"] is None
+    assert (r["now"]["species"], r["now"]["detections"], r["now"]["per_day"]) == (1, 1, None)
     # The week keeps its seven days: the one so far, and six still to come.
     assert [(d["species"], d["to_come"]) for d in r["days"]] == [(1, False)] + [(None, True)] * 6
     assert r["missing"] == []  # one day is too little to call anyone missing
     # A day still to come is reported as the period that has begun.
     assert reports.report(ctx_at(yard), "week", dt.date(2027, 1, 1))["first"] == "2026-09-28"
+
+
+def test_a_week_is_compared_without_the_day_under_way(yard):
+    """The birds of a whole morning against those of an hour would always look like a fall."""
+    s = yard
+
+    def on(date: str, clock: str) -> dict:
+        return reports.report(ctx_at(s, at(date, clock)), "week", dt.date.fromisoformat(date))
+
+    # Thursday the 24th, early: Monday to Wednesday against the same days last week.
+    r = on(day(-4), "05:00")
+    assert r["through"] == day(-4) and r["over"]["last"] == day(-5)
+    assert (r["before"]["first"], r["before"]["last"]) == ("2026-09-14", "2026-09-16")
+    assert (r["over"]["listening_days"], r["before"]["listening_days"]) == (3, 3)
+    assert r["now"]["per_day"] == r["over"]["per_day"] == round(5 / 3, 1)
+    assert names(r["every_day"]) == ["Northern Cardinal"]  # (which hasn't sung yet this morning)
+    jay = next(b for b in r["birds"] if b["common_name"] == "Blue Jay")
+    assert (jay["days_over"], jay["days_before"]) == (2, 3)
+    # From the evening on, the day is as good as over; and two days of a week are too few to compare.
+    assert on(day(-4), "20:30")["over"]["last"] == day(-4)
+    assert on(day(-5), "12:00")["before"] is None
+
+
+def test_weeks_the_station_didnt_listen_alike_arent_compared(tmp_path):
+    """Set up on a Saturday: the first whole week has many more kinds of birds than the two days before
+    it, and that says nothing of the birds."""
+    s = Station(tmp_path)
+    for d in range(-9, 0):
+        for k, bird in enumerate((CARDINAL, JAY, WREN, CHICKADEE)):
+            if k <= -d % 4 + 1:
+                s.heard(*bird, at(day(d), f"07:{k}0"))
+        listens(s, d)
+    r = reports.report(ctx_at(s), "week", dt.date.fromisoformat(day(-1)))
+    assert r["now"]["listening_days"] == 7 and r["before"] is None
+    assert all(b["days_before"] is None for b in r["birds"]) and r["missing"] == []
+    first = compose.weekly_report(s.con, "Oak Hill", TZ, day(-1))["body"].splitlines()[0]
+    assert first == f"{r['now']['species']} kinds of birds in {r['now']['detections']} detections."
+    # An outage of three days: the same. Of one day: compared.
+    for off, compared in ((3, False), (1, True)):
+        s = Station(tmp_path / str(off))
+        for d in range(-14, 0):
+            if d not in range(-5, -5 + off):
+                s.heard(*CARDINAL, at(day(d), "07:00"))
+                listens(s, d)
+        r = reports.report(ctx_at(s), "week", dt.date.fromisoformat(day(-1)))
+        assert r["now"]["listening_days"] == 7 - off and (r["before"] is not None) is compared
 
 
 def test_a_month_and_a_year(yard):
@@ -126,7 +175,8 @@ def test_a_month_and_a_year(yard):
         TODAY,
         False,
     )
-    assert month["before"]["first"] == "2026-08-01" and month["before"]["last"] == "2026-08-28"
+    # (To yesterday, the last day that is over.)
+    assert month["before"]["first"] == "2026-08-01" and month["before"]["last"] == "2026-08-27"
     assert month["now"]["species"] == 7 and month["before"]["species"] == 1 and len(month["days"]) == 30
     assert "Barred Owl" in names(month["new"]) and names(month["every_day"]) == ["Northern Cardinal"]
 

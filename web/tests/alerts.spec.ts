@@ -489,6 +489,40 @@ test('Settings → Notifications: settings for all devices at once, and for one 
 	await expect(page.getByRole('region', { name: 'How often', exact: true })).toBeVisible();
 });
 
+test('Settings → Notifications: a switch shows what is kept, also when another device is chosen before the answer', async ({ page }) => {
+	const station = await played(page);
+	const place = (id: number, name: string) => ({ id, kind: 'phone', name, level: 'unusual', enabled: true, daily_summary: false, weekly_report: false, quiet_from: null, quiet_to: null, config: {}, failures: 0, last_error: null, paused_until_utc_ms: null, last_sent_utc_ms: null, set_up: true });
+	station.items.push(place(9001, 'My iPhone'), place(9002, 'My iPad'));
+	let answer = () => {};
+	let asked = 0;
+	await page.route('**/api/v2/notify/targets/9002', async (route) => {
+		asked += 1;
+		await new Promise<void>((go) => (answer = go));
+		await route.fallback();
+	});
+	await page.goto('/station/settings/notifications');
+	await settled(page);
+	const device = (name: string) => page.getByRole('group', { name: 'Apply these settings to' }).getByRole('button', { name, exact: true });
+	const weekly = page.getByRole('region', { name: /^How often/ }).getByLabel(/A weekly report/);
+	const shows = () => weekly.evaluate((el: HTMLInputElement) => [el.checked, el.indeterminate]);
+
+	// Turned on for one, and "All devices" chosen while the station is still saving it.
+	await device('My iPad').click();
+	await weekly.click();
+	await expect.poll(() => asked).toBe(1);
+	await device('All devices').click();
+	await expect.poll(shows, 'nothing is kept yet').toEqual([false, false]);
+	answer();
+	await expect.poll(shows, 'on for one of the two').toEqual([false, true]);
+	expect(station.items.map((t) => t.weekly_report)).toEqual([false, true]);
+
+	// So the next press does what it looks like: on for both.
+	await page.unroute('**/api/v2/notify/targets/9002');
+	await weekly.click();
+	await expect.poll(() => station.items.map((t) => t.weekly_report)).toEqual([true, true]);
+	await expect.poll(shows).toEqual([true, false]);
+});
+
 test('A phone’s last step: the station’s own page takes its answer, with nobody signed in', async ({ page }) => {
 	await page.context().clearCookies();
 	const told = { name: 'iPhone', endpoint: 'https://web.push.apple.com/abc', p256dh: 'p'.repeat(87), auth: 'a'.repeat(22) };

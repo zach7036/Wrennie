@@ -16,7 +16,7 @@ import soundfile as sf
 
 from tests.conftest import signed_in
 from tests.test_notify import NOW, TODAY, TZ, Station, at, day
-from wrennie import backup, recordings
+from wrennie import backup, recordings, retention, startover
 from wrennie.api import create_app
 from wrennie.audio.pitch import lower_pitch
 from wrennie.clips import ClipStore
@@ -654,7 +654,7 @@ def test_removing_leftovers_never_takes_what_a_list_has(yard):
     stray = y.data.trash / "2026/01/01/77-abc.flac"
     stray.parent.mkdir(parents=True)
     stray.write_bytes(b"x" * 10)
-    assert recordings.purge_leftovers(y.data, y.con) == {"removed": 1, "freed_bytes": 10}
+    assert recordings.purge_leftovers(y.data, y.con) == {"removed": 1, "freed_bytes": 10, "stuck": 0}
     assert sorted(p for p in y.data.trash.rglob("*") if p.is_file()) == there
 
 
@@ -988,8 +988,9 @@ def test_the_nightly_job_leaves_no_copy_of_what_is_gone(yard):
     )
     (y.data.clips / y.con.execute(CLIP, (y.cardinals[0],)).fetchone()[0]).unlink()
     y.con.execute("DELETE FROM clips WHERE event_id = ?", (y.cardinals[0],))
-    for path in y.repo.drop_sound_recordings(sound_id=dog):
+    for number, path in y.repo.sound_recordings():
         y.clips.remove(path)
+        y.repo.forget_sound_recordings([number])
     y.con.commit()
     recordings.empty_trash(y.data, now_ms=NOW)
     assert [p.name.partition("-")[0] for p in folder.iterdir()] == [str(y.wren)]
@@ -1132,3 +1133,84 @@ def test_moved_to_a_bird_heard_at_that_moment_it_says_which_one_counts(tmp_path)
     done = client.post(f"/api/v2/events/{later}/species", json=jay).json()
     assert (done["status"], done["counted_already"]) == ("verified", False)
     assert client.get(f"/api/v2/detections/{later}").json()["counted_in"] is None
+
+
+# -- a file the disk won't let go of -----------------------------------------------------------------
+
+
+@pytest.fixture
+def stubborn(monkeypatch):
+    """Files whose names are in the set can't be removed (a card that has gone read-only, say)."""
+    names: set[str] = set()
+    real = Path.unlink
+
+    def unlink(self, missing_ok=False):
+        if self.name in names and self.exists():
+            raise PermissionError(13, "Permission denied")
+        return real(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    return names
+
+
+def _path(y: Yard, event: int) -> Path:
+    return Path(y.con.execute("SELECT path FROM clips WHERE event_id = ?", (event,)).fetchone()[0])
+
+
+def test_a_recording_that_couldnt_be_removed_isnt_said_to_be(yard, stubborn):
+    y = yard
+    going = y.cardinals[:2]
+    stuck, freed = (_path(y, e) for e in going)
+    size = (y.data.clips / freed).stat().st_size
+    recordings.delete(y.data, y.con, going, user_id=None, now_ms=NOW)
+    stubborn.add(stuck.name)
+    client = client_for(y)
+    out = client.post("/api/v2/deleted/purge", json={"ids": going}).json()
+    assert out == {"removed": 2, "freed_bytes": size, "stuck": 1}
+    assert (y.data.trash / stuck).is_file() and not (y.data.trash / freed).exists()
+    # "Remove all" finds it again; so does the nightly job, which says so.
+    everything = client.post("/api/v2/deleted/purge", json={"everything": True}).json()
+    assert (everything["freed_bytes"], everything["stuck"]) == (0, 1)
+    os.utime(y.data.trash / stuck, (0, 0))
+    assert recordings.empty_trash(y.data, now_ms=NOW) == "1 recordings couldn't be removed from the disk"
+    stubborn.clear()
+    assert "1 leftover deleted recordings removed for good" in recordings.empty_trash(y.data, now_ms=NOW)
+    assert not (y.data.trash / stuck).exists()
+
+
+def test_a_sounds_recording_that_couldnt_be_removed_is_tried_again(yard, stubborn):
+    y = yard
+    numbers = [
+        y.repo.add_other_sound("Dog", source_id=y.source, start_ms=NOW + i, end_ms=NOW + i + 3000, stamp=local_stamp(NOW, TZ), max_conf=0.9, hits=2)
+        for i in range(2)
+    ]  # fmt: skip
+    paths = []
+    for number in numbers:
+        rel, codec, size, duration = y.clips.save_sound(number, TODAY, tone(400.0), RATE)
+        y.repo.set_sound_recording(number, rel, codec=codec, duration_ms=duration, size_bytes=size)
+        paths.append(y.data.clips / rel)
+    stubborn.add(paths[0].name)
+    out = recordings.forget_sound_recordings(y.data, y.con)
+    assert (out["removed"], out["stuck"], out["freed_bytes"]) == (1, 1, size)
+    assert [i for i, _ in y.repo.sound_recordings()] == [numbers[0]]
+    stubborn.clear()
+    assert recordings.forget_sound_recordings(y.data, y.con)["removed"] == 1
+    assert y.repo.sound_recordings() == [] and not any(p.exists() for p in paths)
+
+
+def test_tidying_goes_on_past_one_that_cant_be_removed(yard, stubborn):
+    y = yard
+    rows = {r[0]: r[1] for r in y.con.execute("SELECT id, event_id FROM clips")}
+    first = y.data.clips / y.con.execute("SELECT path FROM clips ORDER BY id LIMIT 1").fetchone()[0]
+    stubborn.add(first.name)
+    gone = retention._remove(y.con, y.data, rows)
+    assert gone == set(sorted(rows)[1:]) and first.is_file()
+    assert [r[0] for r in y.con.execute("SELECT id FROM clips")] == [min(rows)]
+
+
+def test_starting_over_says_only_the_room_it_freed(yard, monkeypatch):
+    y = yard
+    whole = startover.what_goes(y.con, y.data)["bytes"]
+    monkeypatch.setattr(startover.shutil, "rmtree", lambda *_a, **_k: None)
+    removed = startover.start_over(y.data)
+    assert whole > 0 and removed["stuck_bytes"] == whole and removed["detections"] == 7

@@ -110,6 +110,39 @@ test('Reports: the link an alert carries opens its own week', async ({ page }) =
 	await expect(page.locator('.bars .col')).toHaveCount(7);
 });
 
+test('Reports: today isn’t compared with a whole day, and what can’t be compared isn’t', async ({ page }) => {
+	const week = await get(page, '/api/v2/insights/reports');
+	const totals = { ...week.now, listening_days: 4, detections: 400, species: 20, new: 0, back: 0, per_day: 100, species_per_day: 12 };
+	const jay = { ...week.birds[0], days: 4, detections: 90, new: false };
+	const at = { period: 'week', first: '2027-01-11', last: '2027-01-17', through: '2027-01-15', complete: false, birds: [{ ...jay, days_over: 3, days_before: 3 }] };
+	let of: Record<string, unknown> = { now: { ...totals, listening_days: 5, detections: 410, species: 21 }, over: { ...totals, last: '2027-01-14' }, before: { ...totals, species: 18, per_day: 80, first: '2027-01-04', last: '2027-01-07' } };
+	await page.route('**/api/v2/insights/reports**', (route) => route.fulfill({ json: { ...week, ...at, ...of } }));
+	await page.goto('/insights/reports');
+	await settled(page);
+	const said = page.locator('header p');
+	const kpi = (n: number) => page.locator('.kpi').nth(n);
+	// 21 so far with today's; the days that are over had 20, against 18 on the same days before.
+	await expect(kpi(0)).toContainText('21');
+	await expect(kpi(0)).toContainText('2 more than');
+	await expect(said).toContainText('Compared with the same days of the week before');
+	await expect(said).toContainText('Today isn’t compared yet because it isn’t over.');
+	await expect(page.locator('table.birds tbody tr').first().locator('.trend'), 'heard on as many days as before').toHaveCount(0);
+	await fitsAndReads(page, 'on a week under way');
+
+	// Too little to compare: no "more than", and nothing said to be compared.
+	of = { ...of, before: null };
+	await page.reload();
+	await settled(page);
+	await expect(said).not.toContainText('Compared');
+	await expect(page.locator('.kpi .delta', { hasText: /than|same as/ })).toHaveCount(0);
+
+	// A week's first morning has no whole day to average yet.
+	of = { now: { ...totals, listening_days: 1, detections: 37, species: 9, per_day: null, species_per_day: null }, over: null, before: null };
+	await page.reload();
+	await settled(page);
+	await expect(page.locator('.kpi', { hasText: 'Detections so far' })).toContainText('37');
+});
+
 test('Reports: a week that runs over New Year says both years', async ({ page }) => {
 	const week = await get(page, '/api/v2/insights/reports');
 	let of = { first: '2026-12-28', last: '2027-01-03', before: { first: '2026-12-21', last: '2026-12-27' } };

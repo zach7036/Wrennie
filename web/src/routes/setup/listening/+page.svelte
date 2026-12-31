@@ -37,7 +37,7 @@
 	title="How it listens"
 	lead={moved
 		? `Wrennie listens to what ${old} listened to: it took the microphone when the station moved. Test it to hear that it works, or add a camera or a network microphone beside it.`
-		: `Use a USB microphone plugged into the station, or a stream from a camera, a network microphone or ${old}. Test each one to make sure it works. If you don’t add any, the station uses its default microphone, unless ${old} is already using it on the same computer.`}
+		: `Use a USB microphone plugged into the station, or a stream from a camera, a network microphone or ${old}. Test each one to make sure it works. If you don’t add any, the station uses the connected microphone, unless ${old} is already using it on the same computer.`}
 >
 	{#if !settingsEditor.current}
 		<SettingsWaiting again={open} tall={200} />

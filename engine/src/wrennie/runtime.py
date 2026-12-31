@@ -120,6 +120,7 @@ def detector_config(settings: Settings, **overrides):
         "privacy_threshold": d.privacy_threshold,
         "clip_seconds": settings.storage.clip_seconds,
         "other_sounds": d.other_sounds,
+        "count_together": d.count_together,
     }
     base.update({k: v for k, v in overrides.items() if v is not None})
     return DetectorConfig(**base)
@@ -146,14 +147,16 @@ def build_engine(settings: Settings, data: DataDir, repo, *, config=None, clips:
     )
 
 
-def make_source(src: Source, rate: int, secrets=None):
-    """The capture process for one configured microphone or stream, with its stored credentials."""
+def make_source(src: Source, rate: int, secrets=None, *, usb_first: bool = False):
+    """The capture process for one configured microphone or stream, with its stored credentials.
+    ``usb_first`` is as the station's settings have it."""
     from .audio.sources import ProcessSource
     from .config import with_credentials
 
     stored = secrets.source(src.name) if secrets is not None and src.kind == "stream" else {}
     if src.kind == "alsa":
         source = ProcessSource.alsa(src.name, src.device, rate, src.channel)
+        source.usb_first = usb_first
     else:
         url = with_credentials(src.url, stored.get("username"), stored.get("password"))
         source = ProcessSource.stream(src.name, url, rate, src.channel)
@@ -211,7 +214,7 @@ def live_sources(
     if not_listening(settings, now_ms, beside=beside):
         return []
     configured = [s for s in settings.sources if s.enabled] or [Source(name="Microphone", kind="alsa")]
-    return [make_source(s, rate, secrets) for s in configured]
+    return [make_source(s, rate, secrets, usb_first=settings.usb_first) for s in configured]
 
 
 # BirdNET-Pi's live stream, as the installer finds it on the same computer: Icecast on port 8000

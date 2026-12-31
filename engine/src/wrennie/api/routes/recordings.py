@@ -517,6 +517,7 @@ def purge_deleted(body: PurgeIn, request: Request, ctx: App, con: Db, identity: 
             "removed": out["removed"],
             "recordings": alone["removed"],
             "freed_bytes": out["freed_bytes"] + alone["freed_bytes"] + leftovers["freed_bytes"],
+            "stuck": leftovers["stuck"],  # (looked through last, so all that couldn't be removed is there)
         }
     elif body.ids:
         out = recordings.purge(ctx.data, con, event_ids=body.ids)

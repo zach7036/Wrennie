@@ -689,6 +689,8 @@ export interface Health {
 			dropped_seconds: number;
 			restarts: number;
 			last_audio_utc_ms: number | null;
+			/** For how long it has given nothing but silence, once that is too long to be a quiet yard. */
+			silent_minutes?: number | null;
 		}[];
 		/** Whether new recordings are being kept (not while the disk is short of room). */
 		recordings?: { keeping: boolean; free_bytes: number | null };
@@ -776,6 +778,8 @@ export interface AdminSettings {
 		model_size: 'full' | 'light';
 		min_conf: number;
 		hop_seconds: number;
+		/** Whether a bird that two microphones or streams hear at once is one detection. */
+		count_together: boolean;
 		gap_seconds: number;
 		min_hits: number;
 		single_hit_conf: number;
@@ -1764,6 +1768,12 @@ export interface UpdateState {
 }
 
 /** What starting over would remove (and, afterwards, what it did). */
+/** A sound card that can record, as the station's computer lists it. */
+export interface Microphone {
+	device: string;
+	name: string;
+}
+
 export interface StartOver {
 	detections: number;
 	/** The station's own recordings of birds, and of other sounds. */
@@ -1776,6 +1786,8 @@ export interface StartOver {
 	answers: number;
 	days: number;
 	bytes: number;
+	/** Of an answer to starting over: the space of the files the disk wouldn't let go of. */
+	stuck_bytes?: number;
 }
 
 export class ApiError extends Error {
@@ -1977,12 +1989,12 @@ export const api = {
 	deleted: (before?: string) => request<RecentlyDeleted>(`/api/v2/deleted${before ? `?before=${encodeURIComponent(before)}` : ''}`),
 	restoreDeleted: (what: { ids: number[] } | { deleted_utc_ms: number }) => post<{ restored: number }>('/api/v2/deleted/restore', what),
 	purgeDeleted: (what: { ids: number[] } | { everything: true }) =>
-		post<{ removed: number; freed_bytes: number; recordings?: number }>('/api/v2/deleted/purge', what),
+		post<{ removed: number; freed_bytes: number; recordings?: number; stuck: number }>('/api/v2/deleted/purge', what),
 	/** Delete these detections' recordings and keep the detections (they still count). */
 	deleteRecordings: (ids: number[]) => post<{ deleted: number; bytes: number; deleted_utc_ms: number; days: number }>('/api/v2/recordings/delete', { ids }),
 	restoreRecordings: (what: { deleted_utc_ms: number; species_id?: number }) => post<{ restored: number }>('/api/v2/deleted/recordings/restore', what),
 	purgeRecordings: (what: { deleted_utc_ms: number; species_id?: number }) =>
-		post<{ removed: number; freed_bytes: number }>('/api/v2/deleted/recordings/purge', what),
+		post<{ removed: number; freed_bytes: number; stuck: number }>('/api/v2/deleted/recordings/purge', what),
 	reviewQueue: (limit = 5) => request<ReviewQueue>(`/api/v2/review/queue?limit=${limit}`),
 	/**
 	 * Answer a detection. `how.question`: it answers Review's question about the bird (a no drops that
@@ -2037,6 +2049,8 @@ export const api = {
 	adminSettings: () => request<AdminSettings>('/api/v2/settings'),
 	saveSettings: (revision: number, settings: Omit<AdminSettings, 'revision' | 'applied_revision'>) =>
 		request<SaveResult>('/api/v2/settings', { method: 'PUT', body: JSON.stringify({ revision, settings }) }),
+	/** The microphones connected to the station's computer, and the one it uses when none is chosen (null: not known). */
+	microphones: () => request<{ microphones: Microphone[]; automatic: Microphone | null }>('/api/v2/settings/microphones'),
 	testSource: (source: Partial<SourceSetting>) => post<SourceProbe>('/api/v2/settings/sources/test', { source }),
 	/** Ask a camera for one still (password null: the one saved). Nothing is kept. */
 	testCamera: (body: { url: string; username: string | null; password: string | null }) =>

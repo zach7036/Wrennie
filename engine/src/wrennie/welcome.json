@@ -1,0 +1,33 @@
+{
+  "headline": "Your station listens for birds day and night. Here are the main things it does.",
+  "changes": [
+    {
+      "title": "Identifies birds with BirdNET+ V3.0",
+      "text": "The newest BirdNET model can recognize nearly 10,000 bird species, and it runs right on your station."
+    },
+    {
+      "title": "Checks unusual birds with you",
+      "text": "Wrennie knows which birds to expect near you. A new bird that’s unusual for your area waits for your approval before it counts.",
+      "href": "/station/settings/detection#which-birds-count",
+      "link": "Detection settings"
+    },
+    {
+      "title": "Shows how your birds change",
+      "text": "See which birds are arriving, the best time of day to listen, and your station’s records, like the most species heard in one day.",
+      "href": "/insights",
+      "link": "Open Insights"
+    },
+    {
+      "title": "Alerts you where you want",
+      "text": "Hear about new and unusual birds on your phone, by email or on your computer. You can also get a daily or weekly report.",
+      "href": "/station/settings/notifications",
+      "link": "Set up alerts"
+    },
+    {
+      "title": "Updates itself overnight",
+      "text": "Wrennie installs new versions while you sleep, and makes a backup first.",
+      "href": "/station#software",
+      "link": "Update settings"
+    }
+  ]
+}

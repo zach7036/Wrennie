@@ -367,7 +367,7 @@ wrennie-release namespaces="wrennie-release" ssh-ed25519 AAAA…
 is published as a trial, which is never the release a station is offered (it says which trial it is,
 and `install.sh` run with it on a station that is set up installs it as an update): a station looks through
 the repository's releases for the newest that is whole (it carries `wrennie-<version>.tar.gz`). Without
-the secret a release is unsigned, and the installer asks before installing one.
+the secret the workflow stops, and nothing is published.
 
 The project's key (fingerprint
 `SHA256:S5eWNqvfrgvX93B+6DtFylD7z11PCbriM/paxdMMEFs`) has its public half in `deploy/allowed_signers` and in `deploy/get.sh`,

@@ -66,17 +66,16 @@ def test_what_someone_has_not_read():
     assert whatsnew.numbers("v0.2.1-test.3") == (0, 2, 1) and whatsnew.numbers("1.0") == (1,)
 
 
-def test_someone_new_to_wrennie_is_told_what_it_has_to_offer():
-    said = tuple({"version": version} for version in ("0.3.0", "0.2.1", "0.2.0", "0.1.0"))
-
-    def told(current):
-        return [note["version"] for note in whatsnew.so_far(current, said)]
-
-    assert told("0.3.0") == ["0.1.0", "0.2.0", "0.2.1", "0.3.0"]  # what it is first, then what became better
-    assert told("0.2.1-test.2") == ["0.1.0", "0.2.0", "0.2.1"]  # (nothing of a version that isn't installed)
-    # Theirs starts with the first release, and has this version's too.
-    versions = [note["version"] for note in whatsnew.so_far()]
-    assert versions[0] == "1.0.0" and whatsnew.numbers(versions[-1]) == whatsnew.numbers(__version__)
+def test_someone_new_to_wrennie_is_told_what_it_does():
+    """A short welcome with the main things, laid out as a version's notes. (Not what changed in this or
+    that version: they never had another.)"""
+    said = whatsnew.welcome()
+    assert set(said) == {"version", "date", "headline", "changes"} and said["version"] == __version__
+    assert said["headline"].strip() and 3 <= len(said["changes"]) <= 5
+    for change in said["changes"]:
+        assert set(change) <= {"title", "text", "href", "link"}
+        assert 0 < len(change["title"]) <= 60 and 0 < len(change["text"]) <= 170, change["title"]
+        assert ("href" in change) == ("link" in change) and change.get("href", "/x").startswith("/")
 
 
 def test_each_person_is_told_once(repo, data):
@@ -85,12 +84,12 @@ def test_each_person_is_told_once(repo, data):
     member = signed_in(app, data, "member")
     every = [note["version"] for note in whatsnew.notes()]
 
-    # Whoever set the station up opens the app for the first time: all that Wrennie has to offer, from
-    # the first version on, until they have read it.
+    # Whoever set the station up opens the app for the first time: a welcome with the main things
+    # Wrennie does, until they have read it. Every version's notes are on the Station page.
     for _ in range(2):
         first = admin.get("/api/v2/me/whatsnew").json()
         assert first["version"] == __version__ and first["first"] is True
-        assert [note["version"] for note in first["unread"]] == every[::-1]
+        assert first["unread"] == [whatsnew.welcome()]
         assert [note["version"] for note in first["notes"]] == every
     read = admin.post("/api/v2/me/whatsnew/seen").json()
     assert read["unread"] == [] and read["first"] is False

@@ -593,7 +593,8 @@ def test_a_restore_and_an_update_wait_for_each_other(tmp_path, monkeypatch):
     assert admin.get("/api/v2/update").json()["restore_waits"] is True
     refused = admin.post("/api/v2/update", json={})
     assert refused.status_code == 409 and "Finish or cancel the restore" in refused.json()["detail"]
-    monkeypatch.setattr(releases, "check", lambda _con, **_how: {"available": True, "version": "99.1.0"})
+    out = {"available": True, "version": "99.1.0", "published": "2026-01-01T09:00:00Z"}
+    monkeypatch.setattr(releases, "check", lambda _con, **_how: out)
     assert "once the restore that is waiting is done or canceled" in releases.run(data)
     assert not request.exists()
     # Called off, both are as they were.

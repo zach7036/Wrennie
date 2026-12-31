@@ -157,6 +157,8 @@ def cmd_init(args: argparse.Namespace) -> int:
         # (What the installer found the computer can carry. A station that has its settings keeps
         # the size its owner chose.)
         settings.detection.model_size = args.model_size
+    if new:
+        settings.usb_first = True
     if args.mic and not settings.sources:
         settings.sources = [Source(name="Microphone", kind="alsa", device=args.mic)]
     if args.stream and not settings.sources:

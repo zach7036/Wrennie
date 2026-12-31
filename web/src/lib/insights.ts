@@ -111,6 +111,8 @@ export interface RhythmTopic extends TopicBase {
 	dawn: DawnItem[];
 	/** Birds whose first song is typically more than two hours after sunrise. */
 	dawn_later: DawnItem[];
+	/** The bird that was first on the most mornings of the last 30 days. */
+	usually_first?: (SpeciesRef & { mornings: number; of: number }) | null;
 	first_song: { week_start: string; first_song_min: number; sunrise_min: number; mornings: number }[];
 	profile: {
 		bins: { offset: number; species: number | null }[];
@@ -136,6 +138,8 @@ export interface EffectBin {
 	/** What the label means in numbers ("4–11 mph"), written small under it. The page adds it, in the reader's units. */
 	hint?: string;
 	hours: number;
+	/** On how many separate days those hours fell. */
+	days?: number;
 	change: number | null;
 	low: number | null;
 	high: number | null;
@@ -216,10 +220,13 @@ export interface Report {
 	previous: string | null;
 	next: string | null;
 	now: ReportTotals;
-	/** The period before: the whole of it, or the same stretch of it while this one is under way. */
+	/** The days of it that are over, which is what is compared: today isn't, until the evening. Null on a first day. */
+	over: (ReportTotals & { last: string }) | null;
+	/** The period before: the whole of it, or the same stretch of it while this one is under way. Null
+	 * where the station didn't listen enough in both, or not about as much in each. */
 	before: (ReportTotals & { first: string; last: string }) | null;
-	/** Ranked by the days heard on. `new`: never heard here before this period. */
-	birds: (SpeciesRef & { days: number; detections: number; days_before: number | null; new: boolean })[];
+	/** Ranked by the days heard on. `new`: never heard here before this period. `days_over`: the days that are over. */
+	birds: (SpeciesRef & { days: number; days_over: number; detections: number; days_before: number | null; new: boolean })[];
 	birds_total: number;
 	new: (SpeciesRef & { date: string })[];
 	back: (SpeciesRef & { date: string; days_away: number })[];
@@ -335,7 +342,7 @@ export interface StationTopic extends TopicBase {
 	confidence: { bins: { from: number; to: number; events: number }[]; words: Record<string, number>; days: number };
 	/** The best score each bird reached each day, averaged by week (null: too few birds to say); and
 	 * how the last four weeks stand against the twelve before. */
-	clarity: { weeks: { week: string; score: number | null; bird_days: number }[]; change: number | null };
+	clarity: { weeks: { week: string; score: number | null; bird_days: number }[]; change: number | null; differs?: boolean };
 }
 
 // -- explore ------------------------------------------------------------------------------------

@@ -6,9 +6,9 @@ whoever uses the station, not for whoever builds it, and a release can't be buil
 its version (a test sees to that).
 
 Each account remembers the version it was last told about. One that has never been told anything
-is new. Whoever set the station up is then told all of it, as they first open the app (``so_far``:
-Wrennie is new to them, whichever version they start with); anyone added to the station later has
-nothing to catch up on, and is taken as having seen this version. After an update
+is new. Whoever set the station up is then welcomed, as they first open the app, with the main things
+Wrennie does (``welcome``: they never had an older version, so nothing "changed" for them). Anyone
+added to the station later is taken as having seen this version. After an update
 the versions differ, and the notes in between are what that person hasn't read. A trial build of
 a version (``0.2.0-test.3``) has that version's notes, and counts as newly installed each time.
 """
@@ -23,6 +23,7 @@ from pathlib import Path
 from . import __version__
 
 NOTES = Path(__file__).with_name("whatsnew.json")
+WELCOME = Path(__file__).with_name("welcome.json")  # kept up to date as Wrennie gains (or loses) things
 
 
 def numbers(version: str) -> tuple[int, ...]:
@@ -44,11 +45,9 @@ def notes() -> tuple[dict, ...]:
     return tuple(sorted(said, key=lambda note: numbers(note["version"]), reverse=True))
 
 
-def so_far(current: str = __version__, said: tuple[dict, ...] | None = None) -> list[dict]:
-    """Every version's notes up to ``current``, for someone new to Wrennie: oldest first, since the
-    first version says what Wrennie is, and those after it what became better."""
-    said = notes() if said is None else said
-    return [note for note in reversed(said) if numbers(note["version"]) <= numbers(current)]
+def welcome() -> dict:
+    """What someone new to Wrennie is told: the main things it does, laid out as a version's notes."""
+    return {"version": __version__, "date": "", **json.loads(WELCOME.read_text(encoding="utf-8"))}
 
 
 def since(seen: str | None, current: str = __version__, said: tuple[dict, ...] | None = None) -> list[dict]:

@@ -45,7 +45,7 @@
 			{
 				ok: true,
 				href: '/setup/listening',
-				text: sources.length ? `Listening to ${sources.map((x) => x.name).join(', ')}` : 'Listening to the default microphone'
+				text: sources.length ? `Listening to ${sources.map((x) => x.name).join(', ')}` : 'Listening to the connected microphone'
 			},
 			...(birdnet ? [{ ...birdnet, href: '/setup/birdnet' }] : []),
 			...(history?.phase === 'done' && history.report?.detections !== undefined

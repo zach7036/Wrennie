@@ -123,6 +123,7 @@ class ProcessSource(AudioSource):
         self.pick = 0
         self.address: str | None = None  # a stream's, never said: a camera's may hold its password
         self.device: str | None = None  # a microphone's, as it is set
+        self.usb_first = False  # which one it is where none is chosen (``soundcards.automatic``)
         self._proc: subprocess.Popen[bytes] | None = None
         self._stderr_tail: list[str] = []
         self._lock = threading.Lock()
@@ -216,7 +217,7 @@ class ProcessSource(AudioSource):
         if self.device == soundcards.DEFAULT:
             # (Looked up each time it starts: a microphone may be plugged in while the station runs.)
             at = self.command.index("-D") + 1
-            before, self.command[at] = self.command[at], soundcards.behind_default()
+            before, self.command[at] = self.command[at], soundcards.automatic(self.usb_first)
             if self.command[at] != before:
                 log.info("%s: no microphone was chosen, so it listens to %s", self.name, self.command[at])
         with self._lock:

@@ -31,6 +31,7 @@ puts in its place (``passwords.py``).
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import hashlib
 import io
@@ -250,8 +251,7 @@ def make(
         raise BackupError(
             f"Not enough space for a backup: it needs about {need / 1e6:,.0f} MB and {free / 1e6:,.0f} MB is free."
         )
-    stamp = _stamp(now_ms)
-    target = data.backups / f"wrennie-{reason}-{stamp}.tar.gz"
+    moment = now_ms or time.time() * 1000
     with tempfile.TemporaryDirectory(dir=data.backups, prefix=".work-") as work:
         work_dir = Path(work)
         copy = work_dir / "wrennie.db"
@@ -285,6 +285,7 @@ def make(
                 files["secrets.json"] = copied(secrets_file, work_dir)
         except OSError as exc:
             raise _storage_error(exc) from exc
+        target, partial, stamp = _reserve(data, reason, moment)
         manifest = {
             "wrennie": __version__,
             "schema": schema,
@@ -298,20 +299,43 @@ def make(
                 name: {"sha256": _sha256(path), "bytes": path.stat().st_size} for name, path in files.items()
             },
         }
-        partial = target.with_name(target.name + ".partial")
-        # The whole database is in here: only the station's own user may read it.
-        os.close(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
-        with tarfile.open(partial, "w:gz", compresslevel=6) as tar:
-            body = json.dumps(manifest, indent=2).encode()
-            info = tarfile.TarInfo("manifest.json")
-            info.size = len(body)
-            info.mtime = int(time.time())
-            tar.addfile(info, io.BytesIO(body))
-            for name, path in files.items():
-                tar.add(path, arcname=name)
-        os.replace(partial, target)
+        try:
+            with tarfile.open(partial, "w:gz", compresslevel=6) as tar:
+                body = json.dumps(manifest, indent=2).encode()
+                info = tarfile.TarInfo("manifest.json")
+                info.size = len(body)
+                info.mtime = int(time.time())
+                tar.addfile(info, io.BytesIO(body))
+                for name, path in files.items():
+                    tar.add(path, arcname=name)
+            os.replace(partial, target)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                partial.unlink(missing_ok=True)
+            raise
     prune(data, using=using)
     return target
+
+
+def _reserve(data: DataDir, reason: str, moment: float) -> tuple[Path, Path, str]:
+    """A name for a new backup that no other one has, and never takes the place of one: (its file,
+    the file it is written to first, the moment in its name). Two made in the same second (by the app
+    and by the updater, say) are a second apart by name. The whole database will be in there: only
+    the station's own user may read it."""
+    # (After those made a moment ago, too, and never in a gap between them: the newest stay, by name.)
+    names = (NAME.match(path.name) for path in data.backups.glob(f"wrennie-{reason}-*.tar.gz"))
+    made = [_moment(name[2]).timestamp() * 1000 for name in names if name]
+    moment = max([moment, *(m + 1000 for m in made if moment - 1000 < m < moment + 60_000)])
+    while True:
+        stamp = _stamp(moment)
+        target = data.backups / f"wrennie-{reason}-{stamp}.tar.gz"
+        partial = target.with_name(target.name + ".partial")
+        with contextlib.suppress(FileExistsError):
+            os.close(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+            if not target.exists():
+                return target, partial, stamp
+            partial.unlink(missing_ok=True)
+        moment += 1000
 
 
 def check(path: Path, data: DataDir) -> dict:
@@ -594,7 +618,10 @@ def put_back(
     """Put a backup's database, settings, secrets and folders (those of ``names`` and ``folders``
     that are in ``work``) in the station's place: all of them, or none. Whatever goes wrong, what
     was moved is moved back and the station is as it was. ``passwords``: whether the backup has its
-    own. Without them, the station keeps the ones it has that still fit."""
+    own. Without them, the station keeps the ones it has that still fit. Whoever was removed since
+    the backup was made stays removed (``auth.access``)."""
+    from .auth.access import keep_taken_away
+
     fits = None if passwords else _passwords_to_keep(data, work)
     ready = None
     if "wrennie.json" in names and (work / "wrennie.json").exists():
@@ -606,6 +633,7 @@ def put_back(
         ready.write_text(json.dumps(restored, indent=2) + "\n", encoding="utf-8")
         if data.settings_path.exists():
             shutil.copymode(data.settings_path, ready)
+    keep_taken_away(data.db_path, work / "wrennie.db")
     moving()
     swap = _Swap()
     try:
@@ -661,8 +689,10 @@ def adopt(data: DataDir, uploaded: Path, *, now_ms: int | None = None) -> tuple[
     except BackupError:
         uploaded.unlink(missing_ok=True)
         raise
-    name = f"wrennie-upload-{_stamp(now_ms)}.tar.gz"
-    os.replace(uploaded, data.backups / name)
+    target, partial, _ = _reserve(data, "upload", now_ms or time.time() * 1000)
+    os.replace(uploaded, target)
+    partial.unlink(missing_ok=True)
+    name = target.name
     prune(data)
     return name, manifest
 

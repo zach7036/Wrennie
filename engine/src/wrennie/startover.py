@@ -143,6 +143,7 @@ def start_over(data: DataDir) -> dict:
         before = what_goes(con, data)
         database = data.db_path.stat().st_size if data.db_path.exists() else 0
         going: list[Path] = []
+        stuck = 0
         try:
             # Everything that points at a detection goes with it, so there is nothing for the database
             # to check row by row: with the checks off, each table is emptied in one stroke.
@@ -169,6 +170,12 @@ def start_over(data: DataDir) -> dict:
             con.execute("PRAGMA foreign_keys=ON")
         for folder in going:
             shutil.rmtree(folder, ignore_errors=True)
+            # (What the disk wouldn't let go of took no room off it. It is tried again at the next start.)
+            left = _size(folder)
+            if left:
+                log.warning("%s couldn't be removed whole: %d bytes are left", folder.name, left)
+            before["bytes"] = max(0, before["bytes"] - left)
+            stuck += left
         try:
             con.execute("VACUUM")  # hands the database's own room back
             con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -178,4 +185,4 @@ def start_over(data: DataDir) -> dict:
         con.close()
     after = data.db_path.stat().st_size if data.db_path.exists() else 0
     before["bytes"] += max(0, database - after)
-    return before
+    return {**before, "stuck_bytes": stuck}

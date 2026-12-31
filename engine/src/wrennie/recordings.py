@@ -24,6 +24,7 @@ import contextlib
 import csv
 import hashlib
 import io
+import logging
 import os
 import shutil
 import sqlite3
@@ -58,6 +59,8 @@ ZIP_MAX = 500  # recordings in one download
 COMING_BACK = threading.Lock()  # held while files leave the trash, so that none is taken for a leftover
 
 FORMATS = ("original", "wav", "mp3")
+
+log = logging.getLogger("wrennie.recordings")
 
 
 class Unavailable(Exception):
@@ -188,13 +191,15 @@ def purge_recordings(
     gone = Repository(con).purge_recordings(
         before_ms=before_ms, deleted_utc_ms=deleted_utc_ms, species_id=species_id
     )
-    return {"removed": gone["recordings"], "freed_bytes": _remove_files(data, con, gone["clips"])}
+    return {"removed": gone["recordings"], **_remove_files(data, con, gone["clips"])}
 
 
-def _remove_files(data: DataDir, con: sqlite3.Connection, clips: list[tuple[str, bool]]) -> int:
-    """Remove these recordings' files from the trash for good; returns the room freed."""
+def _remove_files(data: DataDir, con: sqlite3.Connection, clips: list[tuple[str, bool]]) -> dict[str, int]:
+    """Remove these recordings' files from the trash for good. Returns the room that freed, and how
+    many files are ``stuck``: the disk wouldn't let go of them. (They are in no list any more, and the
+    nightly job tries them again: ``purge_leftovers``.)"""
     store = ClipStore(data.clips)
-    freed = 0
+    freed = stuck = 0
     for path, external in clips:
         if external:
             continue
@@ -204,12 +209,14 @@ def _remove_files(data: DataDir, con: sqlite3.Connection, clips: list[tuple[str,
         for file in files:
             try:
                 if file.is_file():
-                    freed += file.stat().st_size
+                    size = file.stat().st_size
                     file.unlink()
-            except OSError:
-                pass
+                    freed += size
+            except OSError as exc:
+                log.warning("a recording couldn't be removed: %s", exc)
+                stuck += 1
     forget_copies(data, con)
-    return freed
+    return {"freed_bytes": freed, "stuck": stuck}
 
 
 def restore(data: DataDir, con: sqlite3.Connection, event_ids: list[int], **evidence: float) -> dict:
@@ -249,7 +256,7 @@ def purge(
     """Remove deleted detections for good (their recordings too): everything deleted before
     ``before_ms``, or just these."""
     gone = Repository(con).purge_deleted(before_ms=before_ms, event_ids=event_ids)
-    return {"removed": gone["events"], "freed_bytes": _remove_files(data, con, gone["clips"])}
+    return {"removed": gone["events"], **_remove_files(data, con, gone["clips"])}
 
 
 def _orphan(con: sqlite3.Connection, path: str) -> bool:
@@ -323,7 +330,7 @@ def _move(file: Path, to: Path) -> bool:
 def purge_leftovers(data: DataDir, con: sqlite3.Connection, *, before_ms: int | None = None) -> dict:
     """Remove for good what is in the trash and in no list (``follow_lists``): what has waited there
     since before ``before_ms``, or all of it."""
-    removed = freed = 0
+    removed = freed = stuck = 0
     with COMING_BACK:
         waiting = _in_trash(data)
         if waiting:
@@ -336,10 +343,13 @@ def purge_leftovers(data: DataDir, con: sqlite3.Connection, *, before_ms: int | 
                 if before_ms is None or stat.st_mtime * 1000 < before_ms:
                     file.unlink()
                     removed, freed = removed + 1, freed + stat.st_size
-            except OSError:
-                pass
+            except FileNotFoundError:
+                pass  # (put back a moment ago, or gone)
+            except OSError as exc:
+                log.warning("a recording couldn't be removed: %s", exc)
+                stuck += 1
     forget_copies(data, con)
-    return {"removed": removed, "freed_bytes": freed}
+    return {"removed": removed, "freed_bytes": freed, "stuck": stuck}
 
 
 def empty_trash(data: DataDir, *, now_ms: int) -> str:
@@ -384,15 +394,26 @@ def empty_trash(data: DataDir, *, now_ms: int) -> str:
         )
     if sounds:
         parts.append(f"{sounds} old notes of other sounds cleared")
+    # (The leftovers are looked through last: what is stuck there is all of it, and is tried again
+    # tomorrow.)
+    if stuck := leftovers["stuck"] + sound_recordings["stuck"]:
+        parts.append(f"{stuck} recordings couldn't be removed from the disk")
     return "; ".join(parts) or "nothing to clear"
 
 
 def forget_sound_recordings(data: DataDir, con: sqlite3.Connection, *, before_ms: int | None = None) -> dict:
     """Delete the recordings of sounds that aren't birds noted before ``before_ms`` (every one,
     with none). The notes of the sounds stay: only what was recorded goes."""
-    store = ClipStore(data.clips)
-    paths = Repository(con).drop_sound_recordings(before_ms=before_ms)
-    return {"removed": len(paths), "freed_bytes": sum(store.remove(path) for path in paths)}
+    store, repo = ClipStore(data.clips), Repository(con)
+    freed, gone, stuck = 0, [], 0
+    for sound_id, path in repo.sound_recordings(before_ms=before_ms):
+        freed += store.remove(path)
+        if store.there(path):
+            stuck += 1  # (it stays in the list, and is tried again)
+        else:
+            gone.append(sound_id)
+    repo.forget_sound_recordings(gone)
+    return {"removed": len(gone), "freed_bytes": freed, "stuck": stuck}
 
 
 # -- other forms of a recording ----------------------------------------------------------------------

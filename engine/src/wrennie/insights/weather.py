@@ -5,6 +5,11 @@ same hour of the day within a week either side of the date, so time of day and s
 out. Temperature is used as "warmer or colder than usual" for the hour and season, for the same
 reason. Each result says how many hours it rests on and gives a 90% range.
 
+Birds have busy and quiet days whatever the weather, and one wet day is one look at rain however many
+hours it rained. So the range goes by separate days, not hours, and with some fourteen kinds of
+weather looked at on one page, a difference is only called one when chance would show it on fewer
+than about 1 page in 20 (``SURE``).
+
 Rain and wind also make birds harder for a microphone to hear, so part of any drop in those
 conditions is the station hearing less, not the birds singing less.
 """
@@ -13,13 +18,17 @@ from __future__ import annotations
 
 import bisect
 import datetime as dt
+import math
 
 from .. import fmt
 from .context import Ctx, finding, iso
-from .stats import bootstrap_ratio, quantile
+from .stats import grouped_ratio, quantile
 
 MIN_LISTEN = 2700  # seconds of audio an hour needs to be compared
 WINDOW = 7  # days either side for "usual"
+MIN_DAYS = 8  # separate days with this weather, before anything is said of it
+MANY_DAYS = 25  # from here on it is said without "early"
+SURE = 0.05 / 14  # the most that chance may explain, for each of the fourteen kinds of weather
 BIRD_HOURS = 20  # hours a bird was heard in, with a temperature, before it is listed
 
 TEMP_BANDS = [
@@ -79,26 +88,33 @@ class _Usual:
         return (self.prefix[hour][hi] - self.prefix[hour][lo] - own) / n
 
 
-def _summarize(key: str, label: str, pairs: list[tuple[float, float]]) -> dict:
-    """Detections in these hours against what was usual for them: the change, with a 90% range."""
+def _summarize(key: str, label: str, pairs: list[tuple[float, float, int]]) -> dict:
+    """Detections in these hours against what was usual for them: the change, with a 90% range.
+    (Each of ``pairs`` is the hour's detections, the usual for it, and its day.)"""
     n = len(pairs)
     if n == 0:
         return {
             "key": key,
             "label": label,
             "hours": 0,
+            "days": 0,
             "change": None,
             "low": None,
             "high": None,
             "verdict": "not_enough",
         }
-    ratio, lo, hi = bootstrap_ratio([o for o, _ in pairs], [e for _, e in pairs])
+    days = len({day for _, _, day in pairs})
+    ratio, lo, hi, p = grouped_ratio(
+        [o for o, _, _ in pairs], [e for _, e, _ in pairs], [day for _, _, day in pairs]
+    )
+    if math.isnan(ratio):
+        ratio = lo = hi = 1.0  # (nothing is ever heard at these hours, in any weather)
     change, low, high = ratio - 1, lo - 1, hi - 1
-    if n < 10:
+    if n < 10 or days < MIN_DAYS:
         verdict = "not_enough"
-    elif low > 0.05:
+    elif low > 0.05 and p < SURE:
         verdict = "busier"
-    elif high < -0.05:
+    elif high < -0.05 and p < SURE:
         verdict = "quieter"
     elif high - low < 0.3:
         verdict = "no_difference"
@@ -108,6 +124,7 @@ def _summarize(key: str, label: str, pairs: list[tuple[float, float]]) -> dict:
         "key": key,
         "label": label,
         "hours": n,
+        "days": days,
         "change": round(change, 3),
         "low": round(low, 3),
         "high": round(high, 3),
@@ -200,16 +217,16 @@ def weather(ctx: Ctx) -> dict:
             temp_points.setdefault(hour, []).append((ordinal, temp))
     usual_rate, usual_temp = _Usual(rate_points), _Usual(temp_points)
 
-    by_temp: dict[str, list[tuple[float, float]]] = {}
-    by_wind: dict[str, list[tuple[float, float]]] = {}
-    by_sky: dict[str, list[tuple[float, float]]] = {}
+    by_temp: dict[str, list[tuple[float, float, int]]] = {}
+    by_wind: dict[str, list[tuple[float, float, int]]] = {}
+    by_sky: dict[str, list[tuple[float, float, int]]] = {}
     compared = 0
     for _day, hour, ordinal, rate, temp, code, wind in hours:
         usual = usual_rate.around(hour, ordinal, rate)
         if usual is None:
             continue
         compared += 1
-        relative = (rate, usual)
+        relative = (rate, usual, ordinal)
         if temp is not None and (t_usual := usual_temp.around(hour, ordinal, temp)) is not None:
             anomaly = temp - t_usual
             key = next(k for k, _, lo, hi in TEMP_BANDS if lo <= anomaly < hi)
@@ -332,7 +349,7 @@ def _findings(r: dict) -> list[dict]:
         )
         body = (
             f"In {subject}, the yard was {pct}% {'quieter' if quieter else 'busier'} than usual for that time of "
-            f"day and year ({fmt.count(b['hours'])} hours compared)."
+            f"day and year ({fmt.count(b['hours'])} hours on {b['days']} days compared)."
         )
         if b["key"] in MASKED and quieter:
             body += " Part of that is because the microphone hears less in this weather."
@@ -342,8 +359,8 @@ def _findings(r: dict) -> list[dict]:
                 "weather",
                 title,
                 body,
-                strength="clear" if b["hours"] >= 30 else "early",
-                how=_how(subject, b["hours"]),
+                strength="clear" if b["days"] >= MANY_DAYS else "early",
+                how=_how(subject, b["hours"], b["days"]),
                 score=0.45 if factor["key"] == "rain" else 0.35,
                 link="/insights/weather",
             )
@@ -351,7 +368,7 @@ def _findings(r: dict) -> list[dict]:
     return out
 
 
-def _how(subject: str, hours: int) -> str:
+def _how(subject: str, hours: int, days: int) -> str:
     """How a weather finding was measured, for someone who has never met the method: what was set
     beside what, with an hour of the clock to picture it by, and why that is fair. (It once read
     "against what the same hours of the day brought within a week either side, so time of day and
@@ -360,7 +377,8 @@ def _how(subject: str, hours: int) -> str:
         f"Wrennie looked at the {fmt.count(hours)} {subject} it listened through in daylight, and "
         "compared each one with the same time of day on other days within a week of it. For example, a 9 "
         "AM hour is compared with that week’s other 9 AM hours. That way, the time of day and the season "
-        "don’t affect the result. The difference is too large to be chance."
+        f"don’t affect the result. These hours fell on {days} separate days, and the difference is "
+        "larger than the usual ups and downs from one day to the next."
     )
 
 

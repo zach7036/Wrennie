@@ -24,6 +24,7 @@ ones a person confirmed first). Detections always stay; only their audio goes.
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import shutil
 import sqlite3
 from zoneinfo import ZoneInfo
@@ -35,6 +36,9 @@ from .timeutil import from_utc_ms
 GB = 1024**3
 PARTS = ("old", "limit", "room")  # tidying, the limit per bird, making room
 ALWAYS_KEPT = 3  # of each bird, its best of all time: the ones its page plays
+
+
+log = logging.getLogger("wrennie.recordings")
 
 
 def always_kept(con: sqlite3.Connection, keep: int = ALWAYS_KEPT) -> set[int]:
@@ -208,8 +212,12 @@ def _remove(con: sqlite3.Connection, data: DataDir, chosen: dict[int, int]) -> s
             list(chosen),
         ).fetchall()
         going = {number: path for number, event_id, path in rows if chosen[number] == event_id}
-        for path in going.values():
-            (data.clips / path).unlink(missing_ok=True)
+        for number, path in list(going.items()):
+            try:
+                (data.clips / path).unlink(missing_ok=True)
+            except OSError as exc:  # (one that can't go stays in the list, and stops none of the others)
+                log.warning("a recording couldn't be removed: %s", exc)
+                del going[number]
         con.execute(f"DELETE FROM clips WHERE id IN ({','.join('?' * len(going))})", list(going))
         con.execute("COMMIT")
     except BaseException:

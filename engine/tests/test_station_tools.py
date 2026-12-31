@@ -1301,7 +1301,25 @@ def test_looking_for_a_newer_version(tmp_path, monkeypatch):
         assert says in releases.run(s.data, now_ms=round(out + hours * 3_600_000)), hours
         assert request.exists() is (hours == 24)
     request.unlink()
-    assert not releases.held({"published": None}, NOW) and not releases.held({}, NOW)
+    # One that doesn't say when it came out waits a day from when this station first saw it.
+    assert releases.held({}, NOW) is False
+    s.con.execute("DELETE FROM meta WHERE key = ?", (releases.KEY,))
+    undated = GitHub("99.1.0")
+    real = undated.__call__
+
+    def without_a_date(*args, **how):
+        answer = real(*args, **how)
+        body = json.loads(answer.read())
+        for release in body:
+            release["published_at"] = "sometime"
+        return io.BytesIO(json.dumps(body).encode())
+
+    for hours, says in ((0, "for a day"), (23.9, "for a day"), (24, "asked for")):
+        assert says in releases.run(s.data, now_ms=round(out + hours * 3_600_000), opener=without_a_date)
+        assert request.exists() is (hours == 24)
+    request.unlink()
+    # What a station knew from before it noted that: held until it has looked again.
+    assert releases.held({"version": "99.1.0", "published": None}, NOW)
     # Withdrawn while it waited: it isn't installed when its day is over. (It used to be, when no
     # other release was out.) Without an answer, what was known stands, and nothing is installed either.
     monkeypatch.setattr(releases.urllib.request, "urlopen", GitHub("99.1.0"))
@@ -1559,6 +1577,15 @@ def test_station_tools_in_the_app(tmp_path, monkeypatch):
     assert shared["sources"][0]["url"] == "rtsp://…" and "hostname" not in json.loads(
         bundle.read("system.json")
     )
+
+    # Whatever the station is called, its files can be read, and don't say so.
+    for name in ("true", "null", "events", "status", "0.00", '"},{"'):
+        s.data.save(s.data.load().model_copy(update={"station_name": name}))
+        ctx.settings = s.data.load()
+        named = zipfile.ZipFile(io.BytesIO(admin.get("/api/v2/diagnostics.zip").content))
+        read = {n: json.loads(named.read(n)) for n in named.namelist() if n.endswith(".json")}
+        assert read["health.json"]["database"].keys() == {"schema", "detections", "recordings", "bytes"}, name
+        assert read["checkup.json"]["items"] and read["settings.json"]["station_name"] == "…"
 
     # A newer version: looked for when asked, and said with the rest of what the app knows.
     ctx.release_opener = GitHub("99.1.0")

@@ -298,7 +298,7 @@ def test_trying_a_microphone_says_how_it_sounds():
 def test_the_source_test_route(station, monkeypatch):
     import wrennie.runtime
 
-    monkeypatch.setattr(wrennie.runtime, "make_source", lambda src, rate, secrets=None: Tone(0.05))
+    monkeypatch.setattr(wrennie.runtime, "make_source", lambda src, rate, secrets=None, **_: Tone(0.05))
     admin = signed_in(create_app(station, clock=lambda: NOW), station)
     body = admin.post(
         "/api/v2/settings/sources/test", json={"source": {"name": "Yard", "kind": "alsa", "device": "hw:1"}}

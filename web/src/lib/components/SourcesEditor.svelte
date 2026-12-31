@@ -5,7 +5,8 @@
 	 * Listening, and the first-run setup).
 	 */
 	import Icon from './Icon.svelte';
-	import { api } from '$lib/api';
+	import { onMount } from 'svelte';
+	import { api, type Microphone } from '$lib/api';
 	import { newRow, plainSource, type SourceRow } from '$lib/sources';
 	import { oldApp } from '$lib/oldapp';
 
@@ -20,6 +21,45 @@
 		/** A plain message for a row's field (``name``, ``device``, ``url``), from the last save. */
 		error?: (index: number, field: string) => string | undefined;
 	} = $props();
+
+	// -- the microphones there are ------------------------------------------------------------------
+	const AUTOMATIC = 'default';
+	const OTHER = 'other'; // (typed in, for a sound setup of one's own)
+	let connected = $state<Microphone[] | null>(null);
+	let automatic = $state<Microphone | null>(null);
+	let looking = $state(false);
+	/** The rows whose device is being typed. */
+	let typing = $state<Record<number, boolean>>({});
+
+	async function look() {
+		looking = true;
+		try {
+			const found = await api.microphones();
+			connected = found.microphones;
+			automatic = found.automatic;
+		} catch {
+			connected ??= []; // (not answering: the one that is chosen stays, and one can be typed)
+		} finally {
+			looking = false;
+		}
+	}
+	onMount(() => void look());
+
+	/** Its name, with the card's own where two of a kind are connected. */
+	const nameOf = (m: Microphone) => ((connected ?? []).filter((o) => o.name === m.name).length > 1 ? `${m.name} (${cardOf(m.device)})` : m.name);
+	const cardOf = (device: string) => /CARD=([^,]+)/.exec(device)?.[1] ?? device;
+	const chosen = (row: SourceRow) => row.device?.trim() || AUTOMATIC;
+	const listed = (device: string) => device === AUTOMATIC || (connected ?? []).some((m) => m.device === device);
+	/** One of the station's own choices, for a microphone that isn't connected now. (What was typed is
+	 * for the text box.) */
+	const away = (device: string) => /^plughw:CARD=[^,]+,DEV=\d+$/.test(device);
+	const typed = (row: SourceRow) => typing[row.key] || (connected !== null && !listed(chosen(row)) && !away(chosen(row)));
+
+	function pick(row: SourceRow, device: string) {
+		typing[row.key] = device === OTHER;
+		if (device !== OTHER) row.device = device;
+		row.probe = undefined;
+	}
 
 	async function test(row: SourceRow) {
 		row.probe = 'testing';
@@ -46,11 +86,23 @@
 				<input bind:value={row.name} maxlength="40" />
 			</label>
 			{#if row.kind === 'alsa'}
+				<div class="field">
 				<label class="field">
-					<span class="label">Device</span>
-					<input bind:value={row.device} spellcheck="false" placeholder="default" />
-					<span class="hint">Keep “default” to use the connected microphone, or enter a name like plughw:CARD=Device. The command arecord -L lists them.</span>
+					<span class="label">Which microphone</span>
+					<select value={typed(row) ? OTHER : chosen(row)} onchange={(e) => pick(row, e.currentTarget.value)}>
+						<option value={AUTOMATIC}>Automatic{automatic ? ` (${automatic.name})` : ''}</option>
+						{#each connected ?? [] as m (m.device)}<option value={m.device}>{nameOf(m)}</option>{/each}
+						{#if !listed(chosen(row)) && !typed(row)}<option value={chosen(row)}>{cardOf(chosen(row))}{connected ? ' (not connected)' : ''}</option>{/if}
+						<option value={OTHER}>Another device…</option>
+					</select>
+					{#if connected && !connected.length}
+						<span class="hint">No microphone is connected to the station.</span>
+					{:else if !typed(row) && chosen(row) === AUTOMATIC}
+						<span class="hint">Automatic uses the microphone that’s connected. If there are several, choose one here.</span>
+					{/if}
 				</label>
+				<button class="link small" type="button" onclick={look} disabled={looking}>{looking ? 'Looking…' : 'Look for microphones again'}</button>
+				</div>
 			{:else}
 				<label class="field">
 					<span class="label">Address</span>
@@ -58,6 +110,13 @@
 				</label>
 			{/if}
 		</div>
+		{#if row.kind === 'alsa' && typed(row)}
+			<label class="field">
+				<span class="label">Device name</span>
+				<input bind:value={row.device} spellcheck="false" autocapitalize="off" placeholder="plughw:CARD=Device" />
+				<span class="hint">For a sound setup of your own. The command arecord -L on the station lists the names.</span>
+			</label>
+		{/if}
 		{#if row.kind === 'stream'}
 			<div class="field-row">
 				<label class="field">

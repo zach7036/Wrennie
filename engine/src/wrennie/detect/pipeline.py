@@ -12,6 +12,12 @@ scored that far, never audio a window has still to hear. An event whose clearest
 voice reaching into it (possible where windows start less than half a window apart: then more
 than its two neighbours overlap it) still counts, and that window isn't kept.
 
+Where sound is missing between two windows (a microphone that cut out, or a computer that couldn't
+keep up), no clip reaches across: what lies either side was not one after the other.
+
+What the windows heard is put together into events by a ``Joiner``, which several microphones of one
+station can share, so that a bird they all hear is counted once.
+
 What a voice scores is taken as the model gave it. The station's sensitivity bends every score,
 for the birds' sake, and mustn't turn the voice filter down (or up) with them.
 """
@@ -27,6 +33,7 @@ import numpy as np
 from ..likely import Lines, mark
 from ..models.base import HUMAN_CLASSES, NON_BIRD_CLASSES, Classifier, sharpen
 from .events import ClosedEvent, EventBuilder
+from .joining import Joiner
 
 
 @dataclass(frozen=True)
@@ -43,6 +50,10 @@ class DetectorConfig:
     tail_min_seconds: float = 1.5
     # Note sounds that aren't birds (dogs, engines, sirens) as events of their own kind.
     other_sounds: bool = False
+    # A bird that sings on without a pause is given a new event this often.
+    longest_seconds: float = 300.0
+    # Whether a bird that several microphones of the station hear is one event, or one for each.
+    count_together: bool = True
 
 
 class SpeciesFilter:
@@ -134,6 +145,7 @@ class DetectedEvent:
     sample_rate: int
     kind: str = "bird"  # or "other": a sound that isn't a bird (never stored among the birds)
     strong: bool = False  # clear by itself, whether or not the location model expects the bird
+    source: int | None = None  # which microphone or stream heard it best, by its ``Detector.key``
 
 
 @dataclass
@@ -167,7 +179,11 @@ class Detector:
         clock: Callable[[int], int],
         audio: Callable[[int, int], np.ndarray | None],
         species: SpeciesFilter | None = None,
+        key: int = 0,
+        joiner: Joiner | None = None,
     ) -> None:
+        """``key`` tells this microphone or stream from the station's others, and ``joiner`` is where
+        what they hear is put together (None: this one is counted apart)."""
         self.classifier = classifier
         self.config = config
         self.rate = classifier.info.sample_rate
@@ -180,7 +196,10 @@ class Detector:
         self.clock = clock
         self.audio = audio
         self.species = species or SpeciesFilter(classifier.labels, other_sounds=config.other_sounds)
-        self.builder = EventBuilder(round(config.gap_seconds * 1000), config.min_hits, config.single_hit_conf)
+        self.key = key
+        self.listening = True  # (one that has stopped isn't waited for: see ``Joiner``)
+        self.joiner = joiner or Joiner(config)
+        self.joiner.join(self)
         self.other_builder = EventBuilder(
             round(config.gap_seconds * 1000), config.min_hits, config.single_hit_conf
         )
@@ -188,13 +207,31 @@ class Detector:
         self._prev_speech = False
         self._speech: deque[tuple[int, int]] = deque(maxlen=64)  # windows a voice was heard in
         self._first_scored: int | None = None
-        self._scored_until = 0  # the end of the newest window scored
+        # Where the next window starts: every window that reaches into the sound before it is scored.
+        self._heard_to = 0
+        # Where sound was missed: from the end of what was heard before, to where it goes on.
+        self._gaps: deque[tuple[int, int]] = deque(maxlen=64)
+        self._clock_changed = False
         self._wants: dict[int, _Want] = {}  # clips still to cut, by class
         self._other_wants: dict[int, _Want] = {}  # the same, for sounds that aren't birds
         self.stats = {"windows": 0, "speech_windows": 0, "suppressed_hits": 0}
 
-    def push(self, start_sample: int, samples: np.ndarray) -> list[DetectedEvent]:
-        """Score one window starting at ``start_sample``; return any events that finished."""
+    @property
+    def next_ms(self) -> int | None:
+        """When the next hit this one can still add would begin (None: nothing is under way)."""
+        return self._pending.start_ms if self._pending is not None else None
+
+    def clock_changed(self) -> None:
+        """The station's clock was put forward or back just before the next window. Whatever was
+        singing is finished by the clock as it was, and what sings on is a new event: across the
+        change, neither how long it sang nor how long it was quiet could be told."""
+        self._clock_changed = True
+
+    def push(
+        self, start_sample: int, samples: np.ndarray, next_start: int | None = None
+    ) -> list[DetectedEvent]:
+        """Score one window starting at ``start_sample``; return any events that finished.
+        ``next_start`` is where the window after it will start (unless given, a hop further on)."""
         if len(samples) < self.window_samples:
             padded = np.zeros(self.window_samples, dtype=np.float32)
             padded[: len(samples)] = samples
@@ -210,26 +247,33 @@ class Detector:
         hit_idx = cand[scores[cand] >= self.species.floors(self.config.min_conf)]
         others = self.species.others
         other_idx = others[scores[others] >= self.config.min_conf] if len(others) else others
+        start_ms = self.clock(start_sample)
         window = _Window(
             start_sample=start_sample,
             end_sample=start_sample + self.window_samples,
-            start_ms=self.clock(start_sample),
-            end_ms=self.clock(start_sample + self.window_samples),
+            start_ms=start_ms,
+            # (Not what the clock says at its end: that could be an hour on, if it was just changed.)
+            end_ms=start_ms + round(self.window_samples * 1000 / self.rate),
             hits=[(int(i), float(scores[i])) for i in hit_idx],
             speech=speech,
             others=[(int(i), float(scores[i])) for i in other_idx],
         )
         if self._first_scored is None:
             self._first_scored = start_sample
-        self._scored_until = window.end_sample
+        elif start_sample > self._heard_to:
+            self._gaps.append((self._heard_to, start_sample))
+        self._heard_to = next_start if next_start is not None else start_sample + self.hop_samples
         if heard:
             self._speech.append((window.start_sample, window.end_sample))
         self.stats["windows"] += 1
         self.stats["speech_windows"] += int(heard)
         out: list[DetectedEvent] = []
-        if self._pending is not None:
-            out += self._commit(self._pending, next_speech=speech)
-        self._pending = window
+        before, self._pending = self._pending, window
+        if before is not None:
+            out += self._commit(before, next_speech=speech)
+        if self._clock_changed:
+            self._clock_changed = False
+            out += self.joiner.finish() + self._finish_others()
         self._serve_wants()
         return out
 
@@ -242,82 +286,76 @@ class Detector:
         bent = scores[self.species.human].max()
         return float(sharpen(np.asarray(bent), 1.0 / self.slope)), float(bent)
 
+    def wind_up(self) -> list[DetectedEvent]:
+        """Commit the last window: nothing comes after it. (Where several microphones stop together,
+        each does this before any is flushed, so that a bird they all hear stays one event.)"""
+        before, self._pending = self._pending, None
+        return self._commit(before, next_speech=False) if before is not None else []
+
     def flush(self) -> list[DetectedEvent]:
         """Commit the last window and close every open event (end of stream or shutdown)."""
-        out: list[DetectedEvent] = []
-        if self._pending is not None:
-            out += self._commit(self._pending, next_speech=False)
-            self._pending = None
-        out += [self._finish(ev) for ev in self.builder.close_all()]
-        out += [self._finish(ev, kind="other") for ev in self.other_builder.close_all()]
-        return out
+        return self.wind_up() + self.joiner.leave(self) + self._finish_others()
+
+    def _finish_others(self) -> list[DetectedEvent]:
+        return [self.finished(ev, kind="other") for ev in self.other_builder.close_all()]
 
     def _commit(self, window: _Window, next_speech: bool) -> list[DetectedEvent]:
-        out: list[DetectedEvent] = []
         closed_others: list[DetectedEvent] = []
         if window.speech or self._prev_speech or next_speech:
             self.stats["suppressed_hits"] += len(window.hits)
         else:
-            for idx, conf in window.hits:
-                earlier = self.builder.add(
-                    idx,
-                    window.start_ms,
-                    window.end_ms,
-                    conf,
-                    mark=self.species.mark(idx),
-                )
-                # An earlier event of this bird that this hit closed is finished first, while the
-                # clip it is still owed is its own.
-                out += [self._finish(ev) for ev in earlier]
-                if self.builder.best_start_ms(idx) == window.start_ms:  # the event's clearest so far
-                    self._wants[idx] = _Want(
-                        best_start_ms=window.start_ms,
-                        best_start=window.start_sample,
-                        best_end=window.end_sample,
-                        start=window.start_sample - self.pre,
-                        stop=window.end_sample + self.post,
-                    )
+            self.joiner.hear(self, window)
             for idx, conf in window.others:
-                earlier = self.other_builder.add(idx, window.start_ms, window.end_ms, conf)
-                closed_others += [self._finish(ev, kind="other") for ev in earlier]
-                if self.other_builder.best_start_ms(idx) == window.start_ms:
-                    self._other_wants[idx] = _Want(
-                        best_start_ms=window.start_ms,
-                        best_start=window.start_sample,
-                        best_end=window.end_sample,
-                        start=window.start_sample - self.pre,
-                        stop=window.end_sample + self.post,
-                    )
+                earlier = self.other_builder.add(idx, window.start_ms, window.end_ms, conf, source=self.key)
+                closed_others += [self.finished(ev, kind="other") for ev in earlier]
+                if self.other_builder.best(idx) == (self.key, window.start_ms):
+                    self._other_wants[idx] = self._want(window)
         self._prev_speech = window.speech
-        out += [self._finish(ev) for ev in self.builder.close_due(window.end_ms)]
-        closed_others += [
-            self._finish(ev, kind="other") for ev in self.other_builder.close_due(window.end_ms)
-        ]
+        out = self.joiner.settle()
+        if self.next_ms is not None:
+            due = self.other_builder.close_due(self.next_ms)
+            closed_others += [self.finished(ev, kind="other") for ev in due]
         return out + closed_others
+
+    def _want(self, window: _Window) -> _Want:
+        return _Want(
+            best_start_ms=window.start_ms,
+            best_start=window.start_sample,
+            best_end=window.end_sample,
+            start=window.start_sample - self.pre,
+            stop=window.end_sample + self.post,
+        )
+
+    def want_clip(self, idx: int, window: _Window) -> None:
+        """Cut a clip of ``window`` for the open event of this bird, once what is around it is heard."""
+        self._wants[idx] = self._want(window)
 
     def _serve_wants(self) -> None:
         """Cut the clips whose whole span has now been heard: every window that reaches into it
         has been scored, so any voice in it is known."""
-        ready = self._scored_until - self.window_samples + self.hop_samples
-        for wants, builder in ((self._wants, self.builder), (self._other_wants, self.other_builder)):
-            for idx in [i for i, want in wants.items() if want.stop <= ready]:
+        for wants, builder in ((self._wants, self.joiner.builder), (self._other_wants, self.other_builder)):
+            for idx in [i for i, want in wants.items() if want.stop <= self._heard_to]:
                 want = wants.pop(idx)
                 clip = self._cut(want)
                 if clip is not None:
-                    builder.replace_clip(idx, want.best_start_ms, *clip)
+                    builder.replace_clip(idx, want.best_start_ms, *clip, source=self.key)
 
     def _cut(self, want: _Want) -> tuple[np.ndarray, int] | None:
         """The clip for ``want``: its clearest window with as much around it as was asked for, as
-        far as windows have been scored, and short of any window a voice was heard in. None when
-        one reaches into the clearest window itself (the event keeps what was cut for it before,
-        if anything was), or when the audio has gone."""
+        far as windows have been scored, and short of any window a voice was heard in and of any
+        moment sound was missed. None when a voice reaches into the clearest window itself (the
+        event keeps what was cut for it before, if anything was), or when the audio has gone."""
         if any(a < want.best_end and b > want.best_start for a, b in self._speech):
             return None
         start = max(want.start, self._first_scored or 0, 0)
         # Only sound every window reaching into it has scored (the newest window's last stretch is
         # still to be heard by the next one), but always the clearest window itself.
-        heard = max(want.best_end, self._scored_until - self.window_samples + self.hop_samples)
-        stop = min(want.stop, heard)
+        stop = min(want.stop, max(want.best_end, self._heard_to))
+        for a, b in self._gaps:
+            if b <= want.best_start:  # sound was missed before the song: begin after it
+                start = max(start, b)
+            else:  # or after it: end before it
+                stop = min(stop, a)
         for a, b in self._speech:
             if b > start and a < want.best_start:  # a voice before the song: begin after it
                 start = max(start, b)
@@ -329,7 +367,8 @@ class Detector:
             return None  # the audio has gone
         return samples, self.clock(max(start, 0))
 
-    def _finish(self, ev: ClosedEvent, kind: str = "bird") -> DetectedEvent:
+    def finished(self, ev: ClosedEvent, kind: str = "bird") -> DetectedEvent:
+        """An event that is over, ready to store. (This is the one that heard its clearest window.)"""
         clip, clip_start_ms = ev.clip, ev.clip_start_ms
         # Closed before its clip could be cut (a short gap, or shutdown): cut it from what has been
         # scored so far.
@@ -355,4 +394,5 @@ class Detector:
             sample_rate=self.rate,
             kind=kind,
             strong=ev.strong,
+            source=ev.best_source,
         )

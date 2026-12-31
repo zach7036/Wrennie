@@ -4,7 +4,7 @@
 	 * "usual". The thin line through a bar is the range the answer likely lies in; a result that
 	 * can't be told from usual is drawn faint and says so in words.
 	 */
-	import { number } from '$lib/format';
+	import { number, plural } from '$lib/format';
 	import type { EffectBin } from '$lib/insights';
 	import { tips } from '$lib/tip';
 
@@ -14,7 +14,7 @@
 	const pct = (v: number) => `${Math.abs(Math.round(v * 100))}% ${v < 0 ? 'quieter' : 'busier'}`;
 	const range = (b: EffectBin) => (b.low === null || b.high === null ? '' : `, likely between ${Math.round(b.low * 100)}% and ${Math.round(b.high * 100)}%`);
 	const told = (b: EffectBin) =>
-		b.change === null || b.verdict === 'not_enough' ? 'Not enough hours yet' : b.verdict === 'no_difference' ? 'No clear difference' : pct(b.change);
+		b.change === null || b.verdict === 'not_enough' ? 'Not enough to tell yet' : b.verdict === 'no_difference' ? 'No clear difference' : pct(b.change);
 </script>
 
 <div class="effects" class:compact>
@@ -23,7 +23,7 @@
 			class="effect"
 			class:muted={b.verdict === 'not_enough' || b.verdict === 'no_difference'}
 			use:tips
-			data-tip={`${told(b)}${b.verdict === 'quieter' || b.verdict === 'busier' ? range(b) : ''}\n${b.label}: ${number(b.hours)} hours compared`}
+			data-tip={`${told(b)}${b.verdict === 'quieter' || b.verdict === 'busier' ? range(b) : ''}\n${b.label}: ${number(b.hours)} hours${b.days ? ` on ${plural(b.days, 'day')}` : ''} compared`}
 		>
 			<span class="label">{b.label}{#if b.hint}<span class="hint">{b.hint}</span>{/if}</span>
 			<span class="track" aria-hidden="true">

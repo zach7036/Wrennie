@@ -129,6 +129,9 @@ the migration measures alone (below); the Birds page and each bird's page take t
   30 days, for birds heard on at least 5 mornings. The bird's own page uses the same mornings.
 - **The chorus starts** *(not shown)*: each morning's earliest first song; the median over the week,
   to draw week by week against the sunrise.
+- **Usually first**: the bird that really was the first on the most mornings of the last 30 days. It
+  "usually sings first" from 60% of the mornings on; from 30% on, the page says on how many of them it
+  was. No bird is named under that.
 - **Through the day**: how many *kinds* of birds are heard in each 20 minutes, from two hours before
   sunrise, averaged over the last 30 days. Counting kinds rather than detections keeps one chatty bird,
   or a night of migrants, from drowning out the chorus.
@@ -140,8 +143,12 @@ the migration measures alone (below); the Birds page and each bird's page take t
 Each daylight hour with at least 45 minutes of listening is compared with what the same hour of the
 day brought within a week either side. For each kind of weather, Wrennie divides *all* detections in
 those hours by *all* that was usual for them (a ratio of sums; averaging per-hour ratios runs low
-when counts are small). The 90% range comes from resampling the hours. A result is called only when
-its range stays clear of "usual" by 5%.
+when counts are small). The hours of one day are alike (one busy bird, one storm), so what counts as
+evidence is the number of separate days: the 90% range is worked out from how much the days differ
+from one another, and nothing is said of a kind of weather before it has been there on 8 days. A result
+is called only when its range stays clear of "usual" by 5% and chance alone would show as much in
+fewer than about 1 of 20 stations' whole pages, all fourteen kinds of weather together. It is an early
+sign up to 25 days.
 
 "Warmer" and "colder" mean than usual for that hour at that time of year, so the season doesn't
 masquerade as a temperature effect. Rain and wind also make birds harder for a microphone to hear;
@@ -194,8 +201,10 @@ A **report** covers a calendar week (Monday to Sunday), month or year, set again
 
 - **Like for like.** Totals are per listening day, so a week with an outage isn't a quiet week. A
   period still under way is set against the same stretch of the one before (Monday to Wednesday
-  against Monday to Wednesday), never the whole of it; and when the station wasn't listening in
-  that stretch there is nothing to compare, which the report says instead of "up from nothing".
+  against Monday to Wednesday), never the whole of it, and today isn't set against a whole day before
+  8 PM (`over` in the answer: the days that are finished). Two periods are compared only when the
+  station listened enough in both (on 3 days for a week, 5 for a month, 14 for a year) and for about as
+  long in each (the shorter at least 80% of the longer); otherwise the report compares nothing.
 - **Birds are ranked by the days they were heard on**, then by detections. Each is shown with its
   days in the period before.
 - **New** means heard here for the first time ever in the period, not "absent last time". **Back**
@@ -220,8 +229,10 @@ Review if there is one, otherwise the clearest, marked as not checked (and left 
 ## Up and down, and days that stood out (Research)
 
 - **Who's up, who's down** *(not shown)* compares the share of listening days a bird was heard over the last
-  30 days with the same 30 days a year before. A bird is listed only when Fisher's exact test says
-  chance would explain the difference less than 1 time in 20 and the gap is at least 15 points.
+  30 days with the same 30 days a year before. A bird is listed only when the gap is at least 15
+  points and Fisher's exact test says chance hardly explains it, allowing for two things: a bird
+  heard one day is likely to be heard the next, so 30 days say less than 30 separate looks would; and
+  many birds are looked at together, some of which would differ by chance (Benjamini–Hochberg).
   Until the station has a year of history, the page says when comparisons will begin. A reason
   stands beside a bird only where the numbers are one: it wasn't heard at all in those days a
   year before, or not at all in these.
@@ -271,7 +282,8 @@ Review if there is one, otherwise the clearest, marked as not checked (and left 
 - **How clearly birds come through** averages, week by week over six months, the best score each
   bird reached each day. A bird counts once a day, so a chatty one doesn't set the line, and a week
   with fewer than 15 such scores has no point. The page says how the last four weeks stand against
-  the twelve before; a drop of 0.03 or more is raised as an early sign. It can mean a tired or wet
+  the twelve before; a drop of 0.03 or more is raised as an early sign, when it is more than the weeks
+  differ from one another anyway (Welch's test). Only weeks since the station last moved are used. It can mean a tired or wet
   microphone, a noisier yard, or only the season changing who sings.
 
 ## A bird's peak weeks

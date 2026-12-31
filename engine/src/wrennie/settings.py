@@ -80,6 +80,10 @@ class Detection(BaseModel):
     # On as a station comes (everything on the list of switches a station is set
     # up with starts on).
     other_sounds: bool = True
+    # A bird that two or more of the station's microphones and streams hear at the same time is one
+    # detection, with the clearest recording (``detect.Joiner``). Off for microphones so far apart that
+    # each hears birds of its own.
+    count_together: bool = True
 
     @model_validator(mode="before")
     @classmethod
@@ -359,6 +363,10 @@ class Settings(BaseModel):
     location: Location = Location()
     detection: Detection = Detection()
     sources: list[Source] = []
+    # Where no microphone is chosen, one plugged in over USB goes before the computer's first sound
+    # card (``soundcards.automatic``). Set when a station is made (``wrennie init``). One made before
+    # there was this hasn't got it, and listens to the microphone it always did.
+    usb_first: bool = False
     storage: Storage = Storage()
     counting: Counting = Counting()
     review: Review = Review()

@@ -1,5 +1,36 @@
 [
   {
+    "version": "1.0.2",
+    "date": "2026-12-30",
+    "headline": "Better counting, a microphone list, and many fixes.",
+    "changes": [
+      {
+        "title": "Your detection counts may change",
+        "text": "A bird must be quiet for a full 10 seconds before its next song counts as a new detection. If it never stops singing, it gets a new one every 5 minutes."
+      },
+      {
+        "title": "Two microphones, one detection",
+        "text": "A bird heard by two microphones now counts once, with the clearest recording.",
+        "href": "/station/settings/listening",
+        "link": "Listening settings"
+      },
+      {
+        "title": "Choose your microphone by name",
+        "text": "Pick from a list of your connected microphones.",
+        "href": "/station/settings/listening",
+        "link": "Choose a microphone"
+      },
+      {
+        "title": "Fewer missed birds when your Pi is busy",
+        "text": "If your Raspberry Pi gets busy and falls behind, it now has up to 3 minutes to catch up before it misses any sound. Before, it had 1 minute."
+      },
+      {
+        "title": "Insights wait for more data",
+        "text": "Wrennie needs more days before it says something changed, so an ordinary week is less likely to look unusual."
+      }
+    ]
+  },
+  {
     "version": "1.0.1",
     "date": "2026-12-29",
     "headline": "Clearer messages while Wrennie updates.",

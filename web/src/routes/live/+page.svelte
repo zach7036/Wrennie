@@ -13,7 +13,7 @@
 	import { listen, TAPE_SECONDS } from '$lib/listen.svelte';
 	import { live } from '$lib/live.svelte';
 	import { player } from '$lib/player.svelte';
-	import { startingLine, station } from '$lib/station.svelte';
+	import { silent, silentFor, startingLine, station } from '$lib/station.svelte';
 
 
 	// The microphone's sound comes through lib/listen.svelte.ts, which keeps it playing on other
@@ -522,7 +522,7 @@
 			<div class="kv">
 				{#if mic || heard}
 					<div>
-						<span class="icon-tile" class:gold={!!mic && mic.state !== 'running' && mic.state !== 'starting'}><Icon name="mic" size={20} /></span>
+						<span class="icon-tile" class:gold={!!mic && (silent(mic) || (mic.state !== 'running' && mic.state !== 'starting'))}><Icon name="mic" size={20} /></span>
 						<span class="fact">
 							<b>{mic?.name ?? heard?.name}</b>
 							<span>
@@ -530,12 +530,14 @@
 									Starting…
 								{:else if mic && mic.state !== 'running'}
 									{mic.message || `Microphone ${mic.state}`}
+								{:else if mic && silent(mic)}
+									Connected, but it has given only silence for {silentFor(mic.silent_minutes!)}
 								{:else}
 									{mic ? 'Capturing sound' : 'Sending its sound'}{heard ? ` · ${heard.rate / 1000} kHz` : ''}
 								{/if}
 							</span>
 						</span>
-						{#if mic?.state === 'running' && engineOn}<span class="end"><span class="pulse"></span></span>{/if}
+						{#if mic?.state === 'running' && !silent(mic) && engineOn}<span class="end"><span class="pulse"></span></span>{/if}
 					</div>
 				{/if}
 				<div>

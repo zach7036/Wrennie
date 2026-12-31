@@ -81,8 +81,8 @@ def whats_new(ctx: App, con: Db, identity: Me) -> dict:
     """What changed in Wrennie since you were last told: ``unread`` is said once, when you open
     the app after a new version is installed; ``notes`` are every version's, to read again.
 
-    Whoever set the station up is told what Wrennie has to offer as they first open it (``first``):
-    all of it, from the first version on. Anyone they add later starts from this version."""
+    Whoever set the station up is told the main things Wrennie does as they first open it (``first``).
+    Anyone they add later starts from this version."""
     unread: list[dict] = []
     first = False
     if identity.user_id is not None:
@@ -91,7 +91,7 @@ def whats_new(ctx: App, con: Db, identity: Me) -> dict:
         if told is not None:
             unread = whatsnew.since(told)
         elif identity.user_id == store.first_user():
-            first, unread = True, whatsnew.so_far()
+            first, unread = True, [whatsnew.welcome()]
         else:
             store.set_told_of(identity.user_id, __version__, now_ms=ctx.clock())
     return {"version": __version__, "unread": unread, "first": first, "notes": list(whatsnew.notes())}

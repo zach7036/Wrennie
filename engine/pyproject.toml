@@ -1,6 +1,6 @@
 [project]
 name = "wrennie-engine"
-version = "1.0.1"
+version = "1.0.2"
 description = "Wrennie: the listening engine, data store and API."
 readme = "README.md"
 requires-python = ">=3.11"

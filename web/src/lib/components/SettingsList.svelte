@@ -71,7 +71,7 @@
 		// With none set up, the station listens to its computer's default microphone.
 		const on = s.sources.filter((x) => x.enabled);
 		const heard = !s.sources.length
-			? 'The default microphone'
+			? 'The connected microphone'
 			: !on.length
 				? 'Every microphone and stream is turned off'
 				: on.length <= 2

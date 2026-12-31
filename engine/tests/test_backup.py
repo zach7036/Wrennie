@@ -743,3 +743,39 @@ def test_a_lease_left_by_a_process_that_is_gone_does_not_count(station):
     con = connect(station.db_path)
     con.execute("DELETE FROM meta WHERE key = ?", (LEASE_KEY,))
     con.close()
+
+
+def test_two_backups_made_in_the_same_second_are_two(station, tmp_path):
+    first = backup.make(station, "manual", now_ms=NOW)
+    held = first.read_bytes()
+    con = connect(station.db_path)
+    con.execute("DELETE FROM events")
+    con.close()
+    second = backup.make(station, "manual", now_ms=NOW)
+    assert first.name == "wrennie-manual-20260928-134100.tar.gz" and first.read_bytes() == held
+    assert second.name == "wrennie-manual-20260928-134101.tar.gz"
+    assert backup.check(second, station)["created"] == "20260928-134101"
+    # One that another program is still writing isn't written over either.
+    busy = station.backups / "wrennie-manual-20260928-134102.tar.gz.partial"
+    busy.write_bytes(b"half")
+    third = backup.make(station, "manual", now_ms=NOW)
+    assert third.name == "wrennie-manual-20260928-134103.tar.gz" and busy.read_bytes() == b"half"
+    busy.unlink()
+    # The same for two that are sent to the station.
+    names = []
+    for _ in range(2):
+        sent = tmp_path / "sent.tar.gz"
+        sent.write_bytes(held)
+        names.append(backup.adopt(station, sent, now_ms=NOW)[0])
+    assert names == ["wrennie-upload-20260928-134100.tar.gz", "wrennie-upload-20260928-134101.tar.gz"]
+    assert not list(station.backups.glob("*.partial")) and len(list(station.backups.glob("*.tar.gz"))) == 5
+
+
+def test_a_backup_that_fails_leaves_nothing_behind(station, monkeypatch):
+    def full(*_args, **_how):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(backup.tarfile.TarFile, "add", full)
+    with pytest.raises(OSError):
+        backup.make(station, "manual", now_ms=NOW)
+    assert not list(station.backups.iterdir())

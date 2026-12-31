@@ -15,7 +15,7 @@
 	import { auth } from '$lib/auth.svelte';
 	import { connectivity } from '$lib/connectivity.svelte';
 	import { searchUI } from '$lib/search.svelte';
-	import { startingLine, station } from '$lib/station.svelte';
+	import { silent, silentFor, startingLine, station } from '$lib/station.svelte';
 	import { whatsNew } from '$lib/whatsnew.svelte';
 	import { degrees, tempUnit } from '$lib/weather';
 	import { oldApp } from '$lib/oldapp';
@@ -123,8 +123,8 @@
 	const tz = $derived(station.tz);
 	const engine = $derived(health?.engine ?? null);
 	const mic = $derived(engine?.sources[0] ?? null);
-	/** A microphone or stream that isn't giving any sound. (One that is starting is no trouble.) */
-	const trouble = $derived(engine?.sources.some((x) => x.state !== 'running' && x.state !== 'starting') ?? false);
+	/** A microphone or stream that isn't giving any sound, or only silence. (One that is starting is no trouble.) */
+	const trouble = $derived(engine?.sources.some((x) => (x.state !== 'running' && x.state !== 'starting') || silent(x)) ?? false);
 	const pause = $derived(health?.pause ?? null);
 	const helper = $derived(system?.helper.available ?? false);
 	// Everything the page opens with has been asked for (so nothing it says is taken back a moment later).
@@ -529,7 +529,9 @@
 								? 'Unknown right now'
 								: 'Not listening'
 							: mic.state === 'running'
-								? 'Capturing'
+								? silent(mic)
+									? `Connected, only silence for ${silentFor(mic.silent_minutes!)}`
+									: 'Capturing'
 								: mic.state === 'starting'
 									? 'Starting…'
 									: mic.message || mic.state
@@ -574,13 +576,15 @@
 					: h.status === 'waiting'
 						? 'Waiting'
 						: 'Off'
-			: !mic || mic.state === 'running'
-				? mic && mic.dropped_seconds > 0
-					? 'Some gaps'
-					: 'Healthy'
-				: mic.state === 'starting'
-					? 'Starting…'
-					: 'Trouble';
+			: mic && silent(mic)
+				? 'Only silence'
+				: !mic || mic.state === 'running'
+					? mic && mic.dropped_seconds > 0
+						? 'Some gaps'
+						: 'Healthy'
+					: mic.state === 'starting'
+						? 'Starting…'
+						: 'Trouble';
 		out.push({
 			key: 'microphone',
 			icon: 'mic',
@@ -592,7 +596,7 @@
 					? 'ok'
 					: micState === 'Some gaps'
 						? 'look'
-						: micState === 'Trouble' || micState === 'Not reporting'
+						: micState === 'Trouble' || micState === 'Only silence' || micState === 'Not reporting'
 							? 'problem'
 							: 'off',
 			facts: [...heard, ...listening],

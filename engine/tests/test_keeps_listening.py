@@ -112,10 +112,12 @@ def test_listening_time_that_couldnt_be_written_is_added_to_what_comes_next(stat
 
 
 class Microphone(AudioSource):
-    """A made-up microphone, faster than life: a cardinal, a pause, a wren, a pause."""
+    """A made-up microphone, faster than life: a cardinal, a pause, a wren, a pause. ``heard`` is how
+    much sound there has been, which the station's clock goes by (``listen``)."""
 
     kind, live = "alsa", True
     settings_key = ("made up",)
+    heard = 0
 
     def __init__(self) -> None:
         super().__init__("Mic", RATE)
@@ -126,6 +128,7 @@ class Microphone(AudioSource):
         time.sleep(frames / RATE / 12)
         out = self.sound[self.at % len(self.sound) :][:frames]
         self.at += len(out)
+        Microphone.heard += len(out)
         return out
 
 
@@ -143,6 +146,8 @@ def listen(repo, data, monkeypatch):
     monkeypatch.setattr(runtime, "live_sources", lambda *a, **k: [Microphone()])
     monkeypatch.setattr(runtime, "AGAIN_S", (0.1,))
     monkeypatch.setattr(engine_module, "RETRY_S", 0.2)
+    began = engine_module.now_utc_ms() - Microphone.heard * 1000 // RATE
+    monkeypatch.setattr(engine_module, "now_utc_ms", lambda: began + Microphone.heard * 1000 // RATE)
     stop, listener = threading.Event(), Listener(data, repo)
     thread = threading.Thread(target=listener.run, args=(stop,), daemon=True)
     thread.start()
@@ -264,3 +269,57 @@ def test_long_work_lets_others_write_in_between(repo, data, monkeypatch):
         repo.con.execute("SELECT flags, status, count(*) FROM events GROUP BY 1, 2").fetchall()[0][2] == 400
     )
     assert repo.con.execute("SELECT count(*) FROM daily_species").fetchone()[0] == 0
+
+
+# -- a microphone that gives only silence ----------------------------------------------------------
+
+
+def test_a_microphone_that_gives_only_silence_is_said_to(repo, data, monkeypatch):
+    from wrennie.engine import _Stream
+
+    clock = [1000.0]
+    monkeypatch.setattr(engine_module.time, "monotonic", lambda: clock[0])
+    engine = Engine(repo, FakeClassifier(), DetectorConfig())
+    st = _Stream(engine, Microphone(), 1)
+    st.state = "running"
+    quiet = np.random.default_rng(1).normal(0, 1e-3, RATE // 4).astype(np.float32)
+    flat = np.full(RATE // 4, 0.01, np.float32)  # (a line that isn't at nothing is as flat)
+
+    def after(minutes: float, sound) -> int | None:
+        clock[0] += minutes * 60
+        st.listen_for_silence(sound)
+        return st.describe()["silent_minutes"]
+
+    assert [after(1, quiet), after(30, quiet)] == [None, None]  # a quiet night is no silence
+    assert [after(1, flat), after(9, flat), after(1, flat), after(60, flat)] == [None, None, 10, 70]
+    assert after(1, quiet) is None  # and it is over with the first sound
+    # A camera that takes the noise out of its sound may be silent for longer than that.
+    st.source.kind = "stream"
+    assert [after(1, flat), after(30, flat), after(30, flat)] == [None, None, 60]
+
+
+@pytest.mark.parametrize(("kind", "state"), [("alsa", "problem"), ("stream", "look")])
+def test_the_checkup_says_so(kind, state):
+    from wrennie import checkup
+    from wrennie.settings import Settings
+
+    def item(**said) -> dict:
+        source = {
+            "name": "Yard",
+            "kind": kind,
+            "state": "running",
+            "dropped_seconds": 0,
+            "restarts": 0,
+            **said,
+        }
+        status = {"running": True, "updated_utc_ms": 5, "sources": [source]}
+        return next(
+            i
+            for i in checkup._listening("ok", status, 5, None, Settings(), False)
+            if i["key"] == "source:Yard"
+        )
+
+    assert item(silent_minutes=None)["state"] == "ok"
+    said = item(silent_minutes=70)
+    assert said["state"] == state and "only silence for 70 minutes" in said["text"]
+    assert "only silence for 5 hours" in item(silent_minutes=330)["text"]

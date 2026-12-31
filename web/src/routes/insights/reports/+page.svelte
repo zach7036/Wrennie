@@ -87,7 +87,7 @@
 		if (!r.before) return listened;
 		const against = r.complete
 			? `Compared with the ${word} before (${stretch(r.before.first, r.before.last, r.period, false)}).`
-			: `Compared with the same part of the ${word} before (${stretch(r.before.first, r.before.last, 'week', false)}).`;
+			: `Compared with the same days of the ${word} before (${stretch(r.before.first, r.before.last, 'week', false)})${r.over && r.over.last < r.through ? '. Today isn’t compared yet because it isn’t over' : ''}.`;
 		return `${listened} ${against}`;
 	});
 
@@ -159,12 +159,15 @@
 				<div class="kpi">
 					<span class="overline">Species heard</span>
 					<span class="figure">{number(data.now.species)}</span>
-					{#if data.before}<span class="delta">{moved(data.now.species, data.before.species)} the {word} before</span>{/if}
+					{#if data.before && data.over}<span class="delta">{moved(data.over.species, data.before.species)} the {word} before</span>{/if}
 				</div>
 				<div class="kpi">
-					<span class="overline">Detections a day</span>
-					<span class="figure">{data.now.per_day === null ? 'None' : number(Math.round(data.now.per_day))}</span>
-					{#if data.before && percent(data.now.per_day, data.before.per_day)}
+					<!-- (On a first day there is no whole day to average yet.) -->
+					<span class="overline">{data.now.per_day === null ? 'Detections so far' : 'Detections a day'}</span>
+					<span class="figure">{number(data.now.per_day === null ? data.now.detections : Math.round(data.now.per_day))}</span>
+					{#if data.now.per_day === null}
+						<span class="delta">{data.complete ? 'in all' : 'today'}</span>
+					{:else if data.before && percent(data.now.per_day, data.before.per_day)}
 						<span class="delta">{percent(data.now.per_day, data.before.per_day)} the {word} before</span>
 					{:else}
 						<span class="delta">{number(data.now.detections)} in all</span>
@@ -226,8 +229,8 @@
 						</thead>
 						<tbody>
 							{#each data.birds as b (b.species_id)}
-								{@const up = b.days_before !== null && b.days > b.days_before}
-								{@const down = b.days_before !== null && b.days < b.days_before}
+								{@const up = b.days_before !== null && b.days_over > b.days_before}
+								{@const down = b.days_before !== null && b.days_over < b.days_before}
 								<tr>
 									<th scope="row">
 										<a class="bird" href="/birds/{b.species_id}">

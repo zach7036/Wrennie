@@ -5,6 +5,13 @@ safe); each live source has its own capture thread writing into its own ring buf
 so a slow or failing source never stalls the others, and capture never waits on the
 model, the database or the network.
 
+A computer that can't analyse as fast as the sound comes in falls behind. The last
+``RING_SECONDS`` of sound are held for it, and while it is far behind it listens in windows that
+don't overlap, which is half the work, until it has caught up (``_Stream.next_window``).
+
+What the sources hear is put together in one place (``detect.Joiner``), so that a bird two
+microphones hear is counted once, unless the station is set to count each apart.
+
 Given the station's folder, the engine also watches its settings (``wrennie.json`` and
 ``secrets.json``) and applies a change between analysis windows: new thresholds, a new
 location or recording format, a reloaded model (the old one stays if the new one can't
@@ -38,7 +45,7 @@ from .audio.sources import AudioSource, SourceError
 from .bus import Bus
 from .clips import ClipStore
 from .config import SecretStore, plan, redact
-from .detect import DetectedEvent, Detector, DetectorConfig, SpeciesFilter, Windower
+from .detect import DetectedEvent, Detector, DetectorConfig, Joiner, SpeciesFilter, Windower
 from .detect.events import settle
 from .jobs.runner import poke
 from .likely import MARKS, NEAR_KM, NEAR_WEEKS, Lines, absent, places_around
@@ -51,7 +58,23 @@ from .timeutil import from_utc_ms, local_stamp, now_utc_ms, zone
 
 log = logging.getLogger("wrennie.engine")
 
-RING_SECONDS = 60
+RING_SECONDS = 180
+# With this much sound waiting, for this long, a source is behind: it is listened to in windows that
+# don't overlap until less than CAUGHT_UP_S waits. (A computer that keeps up can be this far behind
+# for a moment, after a change of location, say. It catches up by itself, listening as ever.)
+BEHIND_S = 20.0
+BEHIND_FOR_S = 10.0
+CAUGHT_UP_S = 6.0
+# One so far behind that sound is lost skips this much more at once, so that the recordings of what it
+# hears next still find their sound (it loses no more in the long run: it does as much as it can).
+SPARE_S = 15.0
+CLOCK_STEP_MS = 1500  # the computer's clock was put forward or back by more than this
+# A microphone or stream that gives nothing but a flat line for this long is said to be silent. (A
+# camera that takes noise out of its sound can be quite silent for a while on a quiet night.)
+FLAT = 4 / 32768
+SILENT_AFTER_S = {"stream": 3600.0}
+SILENT_S = 600.0
+FINISH_S = 15.0  # how long sources that stop may take over the sound that still waits
 STANDING_TTL_S = 300  # how often the birds' standing here is looked up again
 WATCH_S = 2.0  # how often the settings files are checked for a change
 FRESH_S = 10.0  # how long after a save its revision is checked too (see Engine._check_settings)
@@ -131,7 +154,9 @@ class LiveSource:
 class _Stream:
     """Everything the engine tracks for one source."""
 
-    def __init__(self, engine: Engine, source: AudioSource, source_id: int) -> None:
+    def __init__(
+        self, engine: Engine, source: AudioSource, source_id: int, joiner: Joiner | None = None
+    ) -> None:
         self.source = source
         self.source_id = source_id
         rate = engine.classifier.info.sample_rate
@@ -140,6 +165,14 @@ class _Stream:
         self.windower = Windower(
             engine.classifier.info.window_samples, round(engine.config.hop_seconds * rate)
         )
+        # Where the capture was broken off and went on, and where the computer's clock was changed:
+        # noted as the sound comes in, and dealt with when the analysis gets there.
+        self.breaks: deque[int] = deque()
+        self.clock_changes: deque[int] = deque()
+        self.clock_ahead: float | None = None  # the computer's clock, less the time it has been running
+        self.flat_since: float | None = None  # it has given nothing but silence since then
+        self.behind_since: float | None = None
+        self.catching_up = False  # so far behind that it is listened to in windows that don't overlap
         self.anchors: list[tuple[int, int]] = [(0, now_utc_ms())]  # (sample index, utc ms) pairs
         self.detector = Detector(
             engine.classifier,
@@ -147,6 +180,8 @@ class _Stream:
             clock=self.clock,
             audio=self.audio,
             species=engine.species_filter(),
+            key=source_id,
+            joiner=joiner,
         )
         self.covered_until = 0  # absolute sample index up to which audio has been analysed
         self.stop = threading.Event()  # this source alone (a settings change can restart it)
@@ -169,11 +204,79 @@ class _Stream:
         return ms + round((sample - index) * 1000 / self.rate)
 
     def anchor(self, sample: int, utc_ms: int) -> None:
-        self.anchors = (self.anchors + [(sample, utc_ms)])[-8:]
+        self.anchors = (self.anchors + [(sample, utc_ms)])[-64:]
 
     def audio(self, start: int, stop: int) -> np.ndarray | None:
         start, stop = max(start, self.ring.start), min(stop, self.ring.end)
         return self.ring.read(start, stop) if stop > start else None
+
+    def next_window(self) -> tuple[int, np.ndarray] | None:
+        """The next stretch of sound to analyse, and where it starts (None: it hasn't come in yet)."""
+        window = self.windower.window
+        while True:
+            end = self.ring.end  # (looked at first: a break is noted before the sound that follows it)
+            start = self.windower.next_start
+            if self.breaks and start + window > self.breaks[0]:
+                self.windower.skip_to(self.breaks.popleft())  # never one window over both sides of it
+                continue
+            if start + window > end:
+                return None
+            self._keep_pace((end - start) / self.rate)
+            try:
+                samples = self.ring.read(start, start + window)
+            except AudioGone:
+                go_on = min(self.ring.start + round(SPARE_S * self.rate), end - window)
+                lost = max(go_on, self.ring.start) - start
+                self.dropped_seconds += lost / self.rate
+                self.windower.skip_to(start + lost)
+                log.warning("%s: analysis fell behind; skipped %.1f s", self.source.name, lost / self.rate)
+                continue
+            changed = False
+            while self.clock_changes and self.clock_changes[0] <= start:
+                self.clock_changes.popleft()
+                changed = True
+            if changed:
+                self.detector.clock_changed()
+            return self.windower.take(), samples
+
+    def _keep_pace(self, waiting_s: float) -> None:
+        """Listen in windows that don't overlap while far behind, and as ever once caught up."""
+        now = time.monotonic()
+        if waiting_s < BEHIND_S:
+            self.behind_since = None
+        elif self.behind_since is None:
+            self.behind_since = now
+        elif not self.catching_up and now - self.behind_since >= BEHIND_FOR_S:
+            self.catching_up = True
+            log.warning(
+                "%s: analysis is %.0f s behind; checking every %.0f s of sound once until it has caught up",
+                self.source.name,
+                waiting_s,
+                self.windower.window / self.rate,
+            )
+        if self.catching_up and waiting_s < CAUGHT_UP_S:
+            self.catching_up = False
+            log.info("%s: analysis has caught up", self.source.name)
+        self.windower.hop = (
+            max(self.windower.window, self.detector.hop_samples)
+            if self.catching_up
+            else self.detector.hop_samples
+        )
+
+    def listen_for_silence(self, samples: np.ndarray) -> None:
+        """Note whether this is a flat line: a microphone that is muted, or has come loose."""
+        if len(samples) and float(samples.max() - samples.min()) > FLAT:
+            self.flat_since = None
+        elif self.flat_since is None:
+            self.flat_since = time.monotonic()
+
+    @property
+    def silent_s(self) -> float | None:
+        """For how long there has been no sound in what it gives, once that is long enough to say."""
+        if self.flat_since is None or self.state != "running":
+            return None
+        silent = time.monotonic() - self.flat_since
+        return silent if silent >= SILENT_AFTER_S.get(self.source.kind, SILENT_S) else None
 
     def describe(self) -> dict:
         lag = (self.ring.end - self.windower.next_start) / self.rate
@@ -188,7 +291,9 @@ class _Stream:
             "restarts": self.restarts,
             "lag_seconds": round(max(0.0, lag), 2),
             "dropped_seconds": round(self.dropped_seconds, 1),
+            "catching_up": self.catching_up,
             "last_audio_utc_ms": self.last_audio_ms,
+            "silent_minutes": None if (silent := self.silent_s) is None else int(silent // 60),
         }
 
 
@@ -238,6 +343,7 @@ class Engine:
             (lambda: shutil.disk_usage(data.root).free) if data is not None else None
         )
         self._streams: list[_Stream] = []
+        self._joiner: Joiner | None = None  # where the sources' detections are put together
         # Why nothing is captured ("pause", "sources" or "none"), or None while the station listens.
         self._idle: str | None = None
         self._restart_seen: str | None = None  # the restart counter when it was last looked at
@@ -334,11 +440,11 @@ class Engine:
         self._update_range(stream, stream.clock(start))
         self._account(stream, start, len(samples))
         t0 = time.perf_counter()
-        events = stream.detector.push(start, samples)
+        events = stream.detector.push(start, samples, stream.windower.next_start)
         self._infer_ms = (self._infer_ms + [(time.perf_counter() - t0) * 1000])[-50:]
         for ev in events:
             if report is None:
-                self._keep(ev, stream.source_id, origin)
+                self._keep(ev, ev.source, origin)
             else:  # a recording gone through on its own: whoever asked is told that it didn't work
                 self._store(ev, stream.source_id, origin, report)
 
@@ -578,11 +684,11 @@ class Engine:
         try:
             kept = self.repo.sound_recordings_in_hour(ev.sci_name, stamp.local_date, stamp.local_hour)
             if len(kept) >= SOUND_RECORDINGS_AN_HOUR:
-                faintest_id, faintest_conf, _ = kept[0]
+                faintest_id, faintest_conf, path = kept[0]
                 if ev.max_conf <= faintest_conf:
                     return
-                for path in self.repo.drop_sound_recordings(sound_id=faintest_id):
-                    self.clips.remove(path)
+                self.repo.forget_sound_recordings([faintest_id])
+                self.clips.remove(path)
             rel, codec, size, duration = self.clips.save_sound(
                 sound_id, stamp.local_date, ev.clip, ev.sample_rate
             )
@@ -716,22 +822,7 @@ class Engine:
         next_beat = next_rules = next_watch = time.monotonic()
         try:
             while not stop.is_set():
-                worked = False
-                window = self.classifier.info.window_samples
-                for st in self._streams:
-                    for start in st.windower.ready(st.ring.end):
-                        try:
-                            samples = st.ring.read(start, start + window)
-                        except AudioGone:
-                            lost = st.ring.start - start
-                            st.dropped_seconds += lost / st.rate
-                            st.windower.skip_to(st.ring.start)
-                            log.warning(
-                                "%s: analysis fell behind; skipped %.1f s", st.source.name, lost / st.rate
-                            )
-                            break
-                        self._process(st, start, samples, "live")
-                        worked = True
+                worked = self._listen_once()
                 now = time.monotonic()
                 if self._unsaved and now >= self._retry_at:
                     self._save_waiting()
@@ -760,38 +851,67 @@ class Engine:
             for st in self._streams:
                 if st.thread is not None:
                     st.thread.join(timeout=5)
-                self._finish(st)
+            self._finish(self._streams)
             self._save_waiting()  # (once more: what still can't be saved now is lost with the engine)
             self._flush_listening()
             self._heartbeat(stopped=True)
 
     def _start_stream(self, source: AudioSource) -> _Stream:
-        st = _Stream(self, source, self.repo.ensure_source(source.name, source.kind, source.describe()))
+        source_id = self.repo.ensure_source(source.name, source.kind, source.describe())
+        st = _Stream(self, source, source_id, self._one_joiner())
         st.thread = threading.Thread(
             target=self._capture, args=(st,), name=f"capture-{source.name}", daemon=True
         )
         st.thread.start()
         return st
 
-    def _finish(self, st: _Stream) -> None:
-        """Analyse what's left in a stream's buffer and store its last events."""
-        window = self.classifier.info.window_samples
+    def _one_joiner(self) -> Joiner | None:
+        """Where the station's sources are put together (None: each is counted apart)."""
+        if not self.config.count_together:
+            return None
+        if self._joiner is None:
+            self._joiner = Joiner(self.config)
+        return self._joiner
+
+    def _listen_once(self) -> bool:
+        """Analyse a window from each source that has one. Returns whether any had."""
+        for st in self._streams:
+            st.detector.listening = st.state == "running"  # (one that has stopped isn't waited for)
+        return self._a_window_of_each(self._streams)
+
+    def _a_window_of_each(self, streams: list[_Stream]) -> bool:
+        """(In turn, so that none gets far ahead of the others: they are put together.)"""
+        worked = False
+        for st in streams:
+            if (found := st.next_window()) is not None:
+                self._process(st, *found, "live")
+                worked = True
+        return worked
+
+    def _finish(self, streams: list[_Stream]) -> None:
+        """Analyse what's left in the buffers of sources that stopped, and store their last events.
+        A computer that is far behind doesn't keep whoever stopped it waiting for all of it."""
+        until = time.monotonic() + FINISH_S
         try:
-            for start in st.windower.ready(st.ring.end):
-                self._process(st, start, st.ring.read(start, start + window), "live")
-        except AudioGone:
-            pass
+            while time.monotonic() < until and self._a_window_of_each(streams):
+                pass
         except Exception as exc:
-            log.error("%s: could not finish buffered audio: %s", st.source.name, exc)
-        for ev in st.detector.flush():
-            self._keep(ev, st.source_id)
+            log.error("could not finish the sound that was left: %s", exc)
+        self._flush(streams)
+
+    def _flush(self, streams: list[_Stream]) -> None:
+        """Finish and store what these sources have under way."""
+        for step in ("wind_up", "flush"):
+            for st in streams:
+                for ev in getattr(st.detector, step)():
+                    self._keep(ev, ev.source)
 
     def _stop_stream(self, st: _Stream) -> None:
         st.stop.set()
         st.source.close()  # a capture tool waiting for audio lets go at once
         if st.thread is not None:
             st.thread.join(timeout=5)
-        self._finish(st)
+        self._finish([st])
 
     def _capture(self, st: _Stream) -> None:
         block = st.rate // 4
@@ -814,14 +934,21 @@ class Engine:
                     arrived_ms = now_utc_ms()
                     now = arrived_ms - st.source.delay_ms  # when the sound was made, not when it arrived
                     arrived_at = st.ring.end
+                    # (The time the computer has been running goes on evenly when its clock is changed.)
+                    ahead = arrived_ms - time.monotonic() * 1000
+                    if st.clock_ahead is not None and abs(ahead - st.clock_ahead) > CLOCK_STEP_MS:
+                        log.info("the clock was changed by %.0f s", (ahead - st.clock_ahead) / 1000)
+                        st.clock_changes.append(arrived_at)
+                    st.clock_ahead = ahead
                     if opened:
                         # Start a new time anchor after every (re)open; never glue across a restart.
                         st.anchor(arrived_at, now - round(len(samples) * 1000 / st.rate))
-                        st.windower.skip_to(arrived_at)
+                        st.breaks.append(arrived_at)
                         opened = False
                     elif abs(st.clock(arrived_at + len(samples)) - now) > 1500:
                         st.anchor(arrived_at, now - round(len(samples) * 1000 / st.rate))
                     st.ring.write(samples)
+                    st.listen_for_silence(samples)
                     st.last_audio_ms = arrived_ms
                     backoff = 1.0
             except Exception as exc:
@@ -874,6 +1001,8 @@ class Engine:
                 wanted.pop(st.source.name)
             else:
                 self._stop_stream(st)
+        if not keep:
+            self._joiner = None  # (another model has other birds: its sources begin afresh)
         self._streams = keep + [self._start_stream(src) for src in wanted.values()]
         self._idle = not_listening(settings)
 
@@ -998,7 +1127,9 @@ class Engine:
                 log.info("bird names now in %s: %d renamed", new.detection.language, renamed)
         if "detector" in effects or restart_all:
             self.config = detector_config(new)
+            self._joiner = None  # (what is under way is finished by the settings it began with)
             if not restart_all:
+                self._flush(self._streams)
                 for st in self._streams:
                     self._fresh_detector(st)
         if "sources" in effects or restart_all:
@@ -1019,16 +1150,17 @@ class Engine:
         return effects
 
     def _fresh_detector(self, st: _Stream) -> None:
-        """New thresholds for a stream: finish the events under way, then carry on from now."""
-        for ev in st.detector.flush():
-            self._keep(ev, st.source_id)
+        """New thresholds for a stream, whose events were finished just now: carry on from here."""
         st.detector = Detector(
             self.classifier,
             self.config,
             clock=st.clock,
             audio=st.audio,
             species=self.species_filter(st.detector.species.chances),
+            key=st.source_id,
+            joiner=self._one_joiner(),
         )
+        st.catching_up = False
         st.windower = Windower(self.classifier.info.window_samples, round(self.config.hop_seconds * st.rate))
         st.windower.skip_to(st.ring.end)
 

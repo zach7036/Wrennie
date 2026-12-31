@@ -24,7 +24,7 @@ from .. import fmt
 from ..store import reviewing
 from ..store.queries import LISTENED, STANDING
 from .context import COUNTED, Ctx, finding, iso, long_date, plural
-from .stats import beta_range, pooled_strength, wilson
+from .stats import beta_range, means_differ, pooled_strength, wilson
 
 GAP_SECONDS = 1800  # an hour with less audio than this is part of a gap
 ESTIMATE_MIN = 10  # answers before a bird gets its own estimate
@@ -290,14 +290,22 @@ def clarity(ctx: Ctx, weeks: int = 26) -> dict:
                 "bird_days": len(scores),
             }
         )
-    known = [w["score"] for w in out if w["score"] is not None]
+    # Another model scores the same call differently: only the weeks since it came say anything of the
+    # microphone.
+    since = ctx.moved_on or ""
+    known = [w["score"] for w in out if w["score"] is not None and w["week"] >= since]
     recent, earlier = known[-4:], known[-16:-4]
     change = (
         round(sum(recent) / len(recent) - sum(earlier) / len(earlier), 3)
         if len(recent) == 4 and len(earlier) >= 6
         else None
     )
-    return {"weeks": out, "change": change}
+    return {
+        "weeks": out,
+        "change": change,
+        # Whether the four weeks differ by more than one week usually does from the next.
+        "differs": change is not None and means_differ(recent, earlier) < 0.01,
+    }
 
 
 def station(ctx: Ctx) -> dict:
@@ -342,7 +350,7 @@ def _findings(ctx: Ctx, r: dict) -> list[dict]:
         )
         break
     drop = r["clarity"]["change"]
-    if drop is not None and drop <= -0.03:
+    if drop is not None and drop <= -0.03 and r["clarity"]["differs"]:
         out.append(
             finding(
                 "station.clarity",

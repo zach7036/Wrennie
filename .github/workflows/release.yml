@@ -42,8 +42,8 @@ jobs:
           KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
           if [ -z "$KEY" ]; then
-            echo "::warning::No RELEASE_SIGNING_KEY secret: this release is unsigned, and stations will ask before installing it."
-            exit 0
+            echo "::error::No RELEASE_SIGNING_KEY secret: nothing is published, because stations refuse a release that isn't signed."
+            exit 1
           fi
           umask 077
           printf '%s\n' "$KEY" > "$RUNNER_TEMP/key"
@@ -63,7 +63,7 @@ jobs:
         run: |
           trial=()
           case "$GITHUB_REF_NAME" in *-*) trial=(--prerelease) ;; esac
-          signed=()
-          if [ -f deploy/install.sh.sig ]; then signed=(deploy/install.sh.sig deploy/allowed_signers); fi
-          gh release create "$GITHUB_REF_NAME" engine/dist/* deploy/install.sh "${signed[@]}" "${trial[@]}" \
+          ls engine/dist/wrennie-*.tar.gz.sig  # (a release without its signature is never published)
+          gh release create "$GITHUB_REF_NAME" engine/dist/* deploy/install.sh deploy/install.sh.sig \
+            deploy/allowed_signers "${trial[@]}" \
             --title "Wrennie ${GITHUB_REF_NAME#v}" --generate-notes

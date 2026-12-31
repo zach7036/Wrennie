@@ -250,6 +250,22 @@ def _listening(
                     link=SOURCES,
                 )
             )
+        elif source.get("state") == "running" and (silent := source.get("silent_minutes")) is not None:
+            long = f"{silent} minutes" if silent < 120 else f"{fmt.count(silent // 60)} hours"
+            check = (
+                "Make sure the microphone is plugged in all the way and not muted."
+                if what == "microphone"
+                else "Make sure the device sending it has its microphone turned on and not muted."
+            )
+            items.append(
+                _item(
+                    f"source:{name}",
+                    name,
+                    "problem" if what == "microphone" else "look",
+                    f"This {what} is connected, but it has given only silence for {long}. {check}",
+                    link=("/station/settings/listening", "Its settings"),
+                )
+            )
         elif source.get("state") == "running":
             dropped, restarts = source.get("dropped_seconds") or 0, source.get("restarts") or 0
             if dropped or restarts:

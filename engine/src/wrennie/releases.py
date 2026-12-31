@@ -120,6 +120,10 @@ def check(con: sqlite3.Connection, *, now_ms: int, opener: Opener | None = None)
         found = {k: None if none_out else before.get(k) for k in ("version", "published", "url")}
         found["error"] = None if none_out else _plain(exc)
         found["none_out"] = none_out
+    # When this station first saw this version: what the day's wait goes by when the release doesn't say
+    # when it came out.
+    same = found["version"] and found["version"] == before.get("version")
+    found["seen_utc_ms"] = (same and before.get("seen_utc_ms")) or (now_ms if found["version"] else None)
     found["checked_utc_ms"] = now_ms
     found["failing_since_utc_ms"] = (before.get("failing_since_utc_ms") or now_ms) if found["error"] else None
     con.execute(
@@ -145,11 +149,14 @@ def failed_here(data: DataDir, version: str) -> bool:
 
 def held(found: dict, now_ms: int) -> bool:
     """Whether the newest release came out less than a day ago, so it isn't installed unasked yet.
-    (One whose day can't be read isn't held, and neither is one from a time this clock is far from.)"""
+    (One whose day can't be read is held for a day from when this station first saw it. One from a
+    time this clock is far from isn't held.)"""
     try:
         out = dt.datetime.fromisoformat(found["published"]).timestamp()
     except (KeyError, TypeError, ValueError):
-        return False
+        if not found.get("seen_utc_ms"):
+            return bool(found.get("version"))  # (the next look says when it was seen)
+        out = found["seen_utc_ms"] / 1000
     return abs(now_ms / 1000 - out) < HOLD_S
 
 

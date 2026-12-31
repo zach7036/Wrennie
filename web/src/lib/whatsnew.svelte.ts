@@ -2,7 +2,7 @@
  * What's new in Wrennie: said once to each person, the first time they open the app after a new
  * version is installed, and there to read again on the Station page. The station keeps track of
  * who has been told (so it is said once, whichever device they open), and writes the notes. Whoever set
- * the station up is told all that Wrennie has to offer, the first time they open it.
+ * the station up is welcomed with the main things Wrennie does, the first time they open it.
  */
 
 import { api, type WhatsNewNote } from './api';

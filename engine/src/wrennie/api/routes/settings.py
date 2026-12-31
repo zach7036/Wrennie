@@ -233,6 +233,21 @@ def test_camera(body: CameraTestIn, ctx: App) -> dict:
     return {"ok": True, "message": f"The camera sent a picture ({len(data) / 1000:,.0f} KB)."}
 
 
+@router.get("/settings/microphones")
+def microphones(ctx: App) -> dict:
+    """The microphones connected to the station's computer, by name, and which of them it listens to
+    where none is chosen (None: that can't be told from here)."""
+    from ... import soundcards
+
+    def said(card: dict | None) -> dict | None:
+        return card and {"device": card["device"], "name": card["name"]}
+
+    return {
+        "microphones": [said(card) for card in soundcards.cards()],
+        "automatic": said(soundcards.named(ctx.settings.usb_first)),
+    }
+
+
 @router.post("/settings/sources/test")
 def test_source(body: SourceTestIn, ctx: App) -> dict:
     """Listen to a microphone or stream for three seconds and say how it sounds. A stream's stored
@@ -248,7 +263,7 @@ def test_source(body: SourceTestIn, ctx: App) -> dict:
         src = Source.model_validate({"name": raw.get("name") or "Test", **raw})
     except Exception as exc:
         raise HTTPException(422, "Enter the microphone's device name or the stream's address first.") from exc
-    source = make_source(src, 48000, ctx.settings_store.secrets)
+    source = make_source(src, 48000, ctx.settings_store.secrets, usb_first=ctx.settings.usb_first)
     if src.kind == "stream" and (username or password):
         clean, url_user, url_password = split_credentials(src.url)
         source = make_source(src.model_copy(update={"url": clean}), 48000)

@@ -22,9 +22,13 @@ class Windower:
     def ready(self, available_end: int) -> Iterator[int]:
         """Start indices of windows fully inside [.., available_end)."""
         while self.next_start + self.window <= available_end:
-            start = self.next_start
-            self.next_start += self.hop
-            yield start
+            yield self.take()
+
+    def take(self) -> int:
+        """The start index of the next window, which counts as dealt with from here on."""
+        start = self.next_start
+        self.next_start += self.hop
+        return start
 
     def tail(self, available_end: int, min_samples: int) -> int | None:
         """At the end of a stream: the start of a final partial window worth scoring, if any."""

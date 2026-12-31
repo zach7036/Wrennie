@@ -73,6 +73,7 @@ RULES: list[tuple[frozenset[str], re.Pattern[str], str]] = [
         ("GET", r"/api/v2/audit", "admin"),
         ("GET POST DELETE", r"/api/v2/live/address", "admin"),
         ("PUT", r"/api/v2/settings", "admin"),
+        ("GET", r"/api/v2/settings/microphones", "admin"),
         ("POST", r"/api/v2/settings/(sources|home-assistant|camera)/test", "admin"),
         ("POST DELETE", r"/api/v2/station/picture", "admin"),
         ("GET", r"/api/v2/setup/checklist", "admin"),

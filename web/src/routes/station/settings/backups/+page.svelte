@@ -471,6 +471,7 @@
 		<p class="done" role="status">
 			Done. {plural(removed.detections, 'detection')} and {plural(removed.recordings + removed.other_recordings, 'recording')} were deleted, which freed
 			{bytes(removed.bytes)}. The station is still listening, and new detections will appear as it hears birds.
+			{#if removed.stuck_bytes}Some recording files ({bytes(removed.stuck_bytes)}) couldn’t be removed from the disk. Wrennie will try again the next time it starts.{/if}
 		</p>
 	{/if}
 	{#if !over}
