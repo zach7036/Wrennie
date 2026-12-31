@@ -20,3 +20,4 @@ The newest release. Stations update themselves at night, unless you turned that 
 - Give each person their own account, and only the role they need.
 - A share link works for anyone who has it, until you turn it off in Settings → People & sharing.
 - Every release is signed. The installer and the updater refuse one without Wrennie's signature.
+
