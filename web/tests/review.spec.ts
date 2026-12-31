@@ -101,16 +101,6 @@ async function settled(page: Page) {
 async function fitsAndReads(page: Page, what: string) {
 	const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 	expect(wide, `nothing runs off the side ${what}`).toBeLessThanOrEqual(1);
-	// What has only just come into view is still fading in, and text half faded in reads as too
-	// faint: the look is taken once that has ended (what never ends, like a pulse, isn't waited for).
-	await page.evaluate(() =>
-		Promise.all(
-			document
-				.getAnimations()
-				.filter((a) => Number.isFinite(Number(a.effect?.getComputedTiming().endTime)))
-				.map((a) => a.finished.catch(() => undefined))
-		)
-	);
 	await clearOfBars(page); // (no button judged by the sliver of it showing beside a bar's)
 	const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
 	expect(

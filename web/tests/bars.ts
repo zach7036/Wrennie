@@ -1,6 +1,25 @@
 import type { Page } from '@playwright/test';
 
 /**
+ * Whatever has only just come into view is all there. Text half faded in reads as too faint, and
+ * whether a look falls within those few tenths of a second depends on how fast the computer is.
+ * (What never ends, like a pulse, isn't waited for, and nothing is waited for longer than 5 seconds.)
+ */
+export async function fadedIn(page: Page) {
+	await page.evaluate(() =>
+		Promise.race([
+			Promise.allSettled(
+				document
+					.getAnimations()
+					.filter((a) => Number.isFinite(Number(a.effect?.getComputedTiming().endTime)))
+					.map((a) => a.finished)
+			),
+			new Promise((over) => setTimeout(over, 5_000))
+		]).then(() => undefined)
+	);
+}
+
+/**
  * Nothing that can be pressed is left half under the bars that stay at the window's edges (the bar
  * along the top, a phone's tabs, the player, a bar that sticks while a page scrolls).
  *
@@ -18,6 +37,7 @@ import type { Page } from '@playwright/test';
  * for axe to say so.
  */
 export async function clearOfBars(page: Page) {
+	await fadedIn(page);
 	await page.evaluate(() => {
 		const pressable = 'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
 		/** The nearest thing around an element that stays put while the page scrolls, if any. */

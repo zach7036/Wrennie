@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { clearOfBars } from './bars';
+import { clearOfBars, fadedIn } from './bars';
 
 // What every page shares: the menu, the bar along the top (search everything, the microphone's
 // live sound), each person's own clock and units, and the player that follows you from page to page.
@@ -173,6 +173,7 @@ test('the menu down the side shows whole in an ordinary window: nothing squashed
 	expect(search.box - search.key, 'room above and below the shortcut').toBeGreaterThanOrEqual(14);
 	// At its closest it still reads and can be pressed.
 	await page.setViewportSize({ width: 1366, height: 600 });
+	await fadedIn(page);
 	const axe = await new AxeBuilder({ page }).include('.sidebar').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
 	expect(
 		axe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes[0]?.target.join(' ')}`),
@@ -337,6 +338,7 @@ test('a bird new to the station is announced once on a device: a card in a corne
 		};
 	});
 	expect(place, 'where the card sits').toEqual({ inside: true, overTabs: false, wide: false });
+	await fadedIn(page);
 	const axe = await new AxeBuilder({ page }).include('.moment').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
 	expect(
 		axe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes[0]?.target.join(' ')}`),
@@ -509,6 +511,7 @@ test('the microphone waits to be asked for, then starts and stops from any page 
 	const at = (await play.boundingBox())!;
 	expect(at.width).toBeGreaterThanOrEqual(40);
 	expect(at.x + at.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+	await fadedIn(page);
 	const axe = await new AxeBuilder({ page })
 		.include(isMobile ? '.mobilebar' : '.topbar')
 		.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -699,6 +702,7 @@ test('a forgotten password: the sign-in page leads to what to do about it', asyn
 		await expect(out).toHaveURL(/\/login\/forgot$/);
 		const wide = await out.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 		expect(wide, 'nothing runs off the side').toBeLessThanOrEqual(1);
+		await fadedIn(out);
 		const axe = await new AxeBuilder({ page: out }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
 		expect(axe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes[0]?.target.join(' ')}`)).toEqual([]);
 		await out.getByRole('link', { name: 'Back to signing in' }).click();

@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { fadedIn } from './bars';
 
 // Which birds the station counts, what a visit and a rarity mean, sounds that aren't birds, and a
 // bird's data. Every change a test makes it undoes, so the station is left as it was.
@@ -343,6 +344,7 @@ test('the Journal shows other sounds apart from the birds', async ({ page }) => 
 	// (Nothing runs off the side with the hour open, and it reads to a screen reader.)
 	const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 	expect(wide, 'nothing runs off the side with an hour of sounds open').toBeLessThanOrEqual(1);
+	await fadedIn(page);
 	const axe = await new AxeBuilder({ page }).include('#other-sounds').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
 	expect(axe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes[0]?.target.join(' ')}`)).toEqual([]);
 	// A sound's hours stand close together, and two that follow each other are narrower than a
