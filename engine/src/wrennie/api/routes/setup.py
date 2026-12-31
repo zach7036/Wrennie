@@ -48,6 +48,10 @@ def install_models(request: Request, ctx: App, con: Db, identity: Me) -> dict:
 
 
 CHECKLIST_KEY = "setup.checklist"
+ALERTS_KEY = "setup.alerts"
+# The places that hear about birds. (BirdWeather is sent every counted bird, and a monitor only hears
+# that the station listens; the row for browsers stands also when none of them gets alerts.)
+HEARS = "kind NOT IN ('birdweather', 'monitor') AND (kind != 'push' OR ?)"
 
 
 @router.get("/setup/checklist")
@@ -55,11 +59,17 @@ def checklist(ctx: App, con: Db) -> dict:
     """What a station has set up and what it hasn't, for whoever runs it: the things it needs to
     do its job, and the ones that make it nicer. The Today page shows it until everything needed is
     done or someone puts it away."""
+    from ...notify import push
     from ...runtime import model_problem
 
     s = ctx.settings
     counts = ctx.counts(con)
-    alerts = con.execute("SELECT count(*) FROM notify_targets WHERE enabled").fetchone()[0]
+    places = [
+        bool(on)
+        for (on,) in con.execute(
+            f"SELECT enabled FROM notify_targets WHERE {HEARS}", (push.devices(con) > 0,)
+        )
+    ]
     people = con.execute("SELECT count(*) FROM users WHERE disabled = 0").fetchone()[0]
     links = con.execute(
         "SELECT count(*) FROM share_links WHERE revoked_utc_ms IS NULL "
@@ -119,7 +129,7 @@ def checklist(ctx: App, con: Db) -> dict:
             "alerts",
             "Get alerts about birds",
             "On your phone, by email, in a chat app or wherever you like.",
-            alerts > 0,
+            any(places),
             "/station/settings/notifications#where-title",
         ),
         item(
@@ -162,8 +172,16 @@ def checklist(ctx: App, con: Db) -> dict:
                     "/setup/moved",
                 ),
             )
-    put_away = con.execute("SELECT 1 FROM meta WHERE key = ?", (CHECKLIST_KEY,)).fetchone() is not None
+
+    def closed(key: str) -> bool:
+        return con.execute("SELECT 1 FROM meta WHERE key = ?", (key,)).fetchone() is not None
+
+    put_away, no_alerts = closed(CHECKLIST_KEY), closed(ALERTS_KEY)
+    # (Whoever closed the card about alerts isn't asked again by a list with nothing else left on it.)
+    left = any(not i["done"] and not (no_alerts and i["key"] == "alerts") for i in items)
     needed_left = sum(1 for i in items if i["needed"] and not i["done"])
+    # A station that is still being set up, or moved, has that to finish first.
+    moving = any(i["key"] in ("switch", "moved") and not i["done"] for i in items)
     return {
         "items": items,
         "done": sum(1 for i in items if i["done"]),
@@ -172,16 +190,29 @@ def checklist(ctx: App, con: Db) -> dict:
         "wizard_finished": finished,
         "put_away": put_away,
         # Shown until everything is done, or someone puts it away once what is needed is done.
-        "show": any(not i["done"] for i in items) and not (put_away and needed_left == 0),
+        "show": left and not (put_away and needed_left == 0),
+        # Alerts on a phone are easy to miss, so Today shows what one looks like, in the list's place,
+        # while no alerts are set up. Once closed it doesn't come back.
+        "phone_alerts": not places and push.available() and needed_left == 0 and not moving and not no_alerts,
     }
 
 
 @router.post("/setup/checklist/put-away")
 def put_checklist_away(ctx: App, con: Db) -> dict:
     """Stop showing the checklist on the Today page (it comes back only while something needed is undone)."""
+    return _put_away(ctx, con, CHECKLIST_KEY)
+
+
+@router.post("/setup/alerts/put-away")
+def put_alerts_away(ctx: App, con: Db) -> dict:
+    """Stop showing the card about alerts on a phone on the Today page."""
+    return _put_away(ctx, con, ALERTS_KEY)
+
+
+def _put_away(ctx, con, key: str) -> dict:
     con.execute(
         "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-        (CHECKLIST_KEY, str(ctx.clock())),
+        (key, str(ctx.clock())),
     )
     return {"put_away": True}
 

@@ -17,7 +17,10 @@ async function forgetChoices(page: Page) {
 	const me = await (await page.request.get('/api/v2/auth/me')).json();
 	await page.request.put('/api/v2/me/prefs', { data: { prefs: {} }, headers: { 'X-CSRF-Token': me.csrf } });
 }
-test.afterEach(async ({ page }) => forgetChoices(page));
+test.afterEach(async ({ page }) => {
+	await page.unrouteAll({ behavior: 'ignoreErrors' }); // (an answer still on its way as a test ends is no fault)
+	await forgetChoices(page);
+});
 
 async function settled(page: Page) {
 	await page.waitForLoadState('networkidle', { timeout: 20_000 }).catch(() => {});
@@ -317,7 +320,7 @@ test('a bird new to the station is announced once on a device: a card in a corne
 	await page.goto('/birds');
 	await settled(page);
 
-	const card = page.getByRole('region', { name: 'A new bird' });
+	const card = page.getByRole('region', { name: 'A new bird', exact: true });
 	await expect(card).toBeVisible();
 	await expect(card).toContainText(`New for ${station.name}`);
 	await expect(card.locator('.bird-name')).toHaveText(bird.common_name);
@@ -423,7 +426,7 @@ test('on Today the headline is the new bird’s announcement: no card says it ag
 	const { bird } = await aNewBird(page);
 	await page.goto('/');
 	await settled(page);
-	const card = page.getByRole('region', { name: 'A new bird' });
+	const card = page.getByRole('region', { name: 'A new bird', exact: true });
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('A new bird today.');
 	await expect(page.getByRole('list', { name: 'Today’s news' }).getByRole('listitem').first()).toHaveText(`New bird ${bird.common_name}`);
 	await page.waitForTimeout(800); // (the card would have had its bird's recording by now)

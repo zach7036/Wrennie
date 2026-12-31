@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import AlertInvite from '$components/AlertInvite.svelte';
 	import BirdArt from '$components/BirdArt.svelte';
 	import HourBars from '$components/HourBars.svelte';
 	import HourGrid from '$components/HourGrid.svelte';
@@ -62,6 +63,13 @@
 	async function putChecklistAway() {
 		await api.putChecklistAway().catch(() => {});
 		checklist = null;
+	}
+
+	/** "Not now" to alerts on a phone: nothing else takes the card's place until the page is opened again. */
+	let laterAlerts = $state(false);
+	function putAlertsAway() {
+		laterAlerts = true;
+		void api.putAlertsAway().catch(() => {});
 	}
 
 	async function refresh() {
@@ -349,7 +357,9 @@
 		<div class="skeleton" style="height: 340px"></div>
 	</div>
 {:else}
-	{#if checklist?.show}
+	{#if checklist?.phone_alerts}
+		{#if !laterAlerts}<AlertInvite onlater={putAlertsAway} />{/if}
+	{:else if checklist?.show}
 		{@const full = checklist.needed_left > 0 || checklistOpen}
 		<section class="card checklist" class:slim={!full} aria-labelledby="checklist-title">
 			<div class="checklist-head">

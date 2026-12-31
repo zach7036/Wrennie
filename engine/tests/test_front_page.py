@@ -413,6 +413,84 @@ def test_what_is_left_to_set_up(tmp_path):
     assert not unplaced["place"]["done"] and not unplaced["weather"]["done"]
 
 
+def test_a_station_without_alerts_is_shown_one(tmp_path, monkeypatch):
+    """Today's card about alerts on a phone: only once the station has what it needs, only while
+    nothing tells anyone about birds, and never again after "Not now"."""
+    from wrennie.settings import Detection
+
+    s = Station(tmp_path)
+    s.data.save(s.data.load().model_copy(update={"detection": Detection(model="fake")}))
+    app = create_app(s.data, clock=lambda: NOW, run_jobs=False)
+    admin, member = signed_in(app, s.data), signed_in(app, s.data, "member")
+
+    def asked() -> tuple[bool, bool]:  # whether the card shows, and whether alerts count as set up
+        got = admin.get("/api/v2/setup/checklist").json()
+        return got["phone_alerts"], next(i["done"] for i in got["items"] if i["key"] == "alerts")
+
+    assert asked() == (False, False)  # no bird yet: the station has something of its own to finish
+    s.heard(*CARDINAL, at(TODAY, "07:00"))
+    app.state.wrennie._counts = None
+    assert asked() == (True, False)
+    # It shows also where the list of what is left was put away before there was a card.
+    assert admin.post("/api/v2/setup/checklist/put-away").status_code == 200
+    assert asked() == (True, False)
+
+    # What goes to BirdWeather or a monitor tells nobody about a bird, and neither does the row for
+    # browsers when none of them gets alerts.
+    def place(kind: str, enabled: int = 1) -> int:
+        return s.con.execute(
+            "INSERT INTO notify_targets (kind, name, enabled, created_utc_ms) VALUES (?, ?, ?, ?)",
+            (kind, kind, enabled, NOW),
+        ).lastrowid
+
+    for kind in ("birdweather", "monitor", "push"):
+        place(kind)
+    assert asked() == (True, False)
+    # A phone does. One that is turned off was set up all the same: its owner knows of alerts.
+    phone = place("phone")
+    assert asked() == (False, True)
+    s.con.execute("UPDATE notify_targets SET enabled = 0 WHERE id = ?", (phone,))
+    assert asked() == (False, False)
+    s.con.execute("DELETE FROM notify_targets WHERE id = ?", (phone,))
+    assert asked() == (True, False)
+
+    # A station that can't send to phones doesn't offer it.
+    with monkeypatch.context() as m:
+        m.setattr("wrennie.notify.push.available", lambda: False)
+        assert asked() == (False, False)
+
+    assert member.post("/api/v2/setup/alerts/put-away").status_code == 403
+    assert asked() == (True, False)
+    assert admin.post("/api/v2/setup/alerts/put-away").json() == {"put_away": True}
+    assert asked() == (False, False)
+
+
+def test_alerts_turned_down_arent_asked_about_by_the_list(tmp_path):
+    from wrennie.settings import Detection
+
+    s = Station(tmp_path)
+    s.data.save(s.data.load().model_copy(update={"detection": Detection(model="fake")}))
+    app = create_app(s.data, clock=lambda: NOW, run_jobs=False)
+    admin, _ = signed_in(app, s.data), signed_in(app, s.data, "member")
+    s.heard(*CARDINAL, at(TODAY, "07:00"))
+    app.state.wrennie._counts = None
+
+    def left() -> tuple[bool, list[str]]:
+        got = admin.get("/api/v2/setup/checklist").json()
+        return got["show"], [i["key"] for i in got["items"] if not i["done"]]
+
+    def photos(on: bool) -> None:
+        settings = app.state.wrennie.settings
+        app.state.wrennie.settings = settings.model_copy(update={"photos": on})
+
+    photos(True)
+    assert left() == (True, ["alerts"])
+    assert admin.post("/api/v2/setup/alerts/put-away").status_code == 200
+    assert left() == (False, ["alerts"])  # nothing else is left to say
+    photos(False)
+    assert left() == (True, ["photos", "alerts"])  # with something else to turn on, the list is there
+
+
 # -- what is happening: the day's latest visits ---------------------------------------------------------
 
 

@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import { page } from '$app/state';
+	import { replaceState } from '$app/navigation';
 	import AlertBirds from '$components/AlertBirds.svelte';
 	import AlertPlaces from '$components/AlertPlaces.svelte';
 	import AlertWording from '$components/AlertWording.svelte';
@@ -97,7 +99,10 @@
 			loaded = true;
 		}
 	}
+	/** Today's card about alerts on a phone leads straight to that phone's steps. (Said once: a reload, or Back, opens the page as it is.) */
+	const toPhone = page.url.searchParams.get('add') === 'phone';
 	onMount(() => {
+		if (toPhone) void tick().then(() => replaceState(page.url.pathname + page.url.hash, page.state));
 		void load();
 		void popups.check();
 		void settingsEditor.load(true).catch(() => {});
@@ -224,7 +229,7 @@
 <!-- ("settings-wide" asks the settings layout for the whole width: the alert is drawn beside the settings.) -->
 <div class="cols settings-wide" class:wide bind:clientWidth={width}>
 		<div class="main">
-			<AlertPlaces {listing} {loaded} {act} {popups} onadded={() => choose(null)} />
+			<AlertPlaces {listing} {loaded} {act} {popups} {toPhone} onadded={() => choose(null)} />
 
 			{#if places.length > 1}
 				<section class="card whose" aria-labelledby="whose-title">

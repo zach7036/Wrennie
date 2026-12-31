@@ -77,7 +77,7 @@ RULES: list[tuple[frozenset[str], re.Pattern[str], str]] = [
         ("POST", r"/api/v2/settings/(sources|home-assistant|camera)/test", "admin"),
         ("POST DELETE", r"/api/v2/station/picture", "admin"),
         ("GET", r"/api/v2/setup/checklist", "admin"),
-        ("POST", r"/api/v2/setup/checklist/put-away", "admin"),
+        ("POST", r"/api/v2/setup/(checklist|alerts)/put-away", "admin"),
         ("GET", r"/api/v2/(models|import/birdnetpi(/beside|/moved)?)", "admin"),
         ("POST", r"/api/v2/import/birdnetpi/(backup|beside|keep|moved|settings(/apply)?)", "admin"),
         ("GET POST", r"/api/v2/switch", "admin"),

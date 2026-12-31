@@ -146,6 +146,8 @@ export interface Checklist {
 	wizard_finished: boolean;
 	put_away: boolean;
 	show: boolean;
+	/** No alerts are set up, and the card that shows one hasn't been closed. */
+	phone_alerts: boolean;
 }
 
 export interface NowSummary {
@@ -2096,6 +2098,7 @@ export const api = {
 		}),
 	checklist: () => request<Checklist>('/api/v2/setup/checklist'),
 	putChecklistAway: () => post<{ put_away: boolean }>('/api/v2/setup/checklist/put-away', {}),
+	putAlertsAway: () => post<{ put_away: boolean }>('/api/v2/setup/alerts/put-away', {}),
 	photos: () => request<{ enabled: boolean; items: Record<string, PhotoCredit>; waiting?: string[] }>('/api/v2/photos'),
 	choosePhoto: (id: number, action: 'another' | 'drawing' | 'photo') =>
 		post<{ status: 'ok' | 'none' | 'drawing'; same: boolean; photo: PhotoCredit | null }>(`/api/v2/species/${id}/photo`, { action }),

@@ -1018,7 +1018,11 @@ Reviewed false positives are excluded through one shared query layer, so every p
   needs (a place, BirdNET's files, a first bird) and the extras worth turning on (photos, a
   weather record, alerts, letting others in), each a link to its place
   (`GET /api/v2/setup/checklist`). Once what is needed is done it folds to one line, and can be
-  put away for good.
+  put away for good. While a station that has all it needs has no alerts set up (`phone_alerts`),
+  a card stands in the list's place instead (`AlertInvite.svelte`): what an alert looks like on a
+  phone, "Set it up", which opens Settings → Notifications at the phone's code (`?add=phone`), and
+  "Not now", which closes it for good. BirdWeather and an uptime monitor don't count as alerts, and
+  a station that is still moving from BirdNET-Pi sees the list, which has the move to finish.
 - **Serving before listening.** `wrennie up` never fails for want of BirdNET: until its files and
   runtime are there, the listener (`runtime.Listener`) serves the app, reports *waiting* with the
   reason in plain words (the Station page and health show it), looks again every few seconds, and

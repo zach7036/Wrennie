@@ -19,6 +19,7 @@
 		loaded,
 		act,
 		popups,
+		toPhone = false,
 		onadded
 	}: {
 		listing: NotifyListing | null;
@@ -27,6 +28,8 @@
 		act: (action: () => Promise<unknown>) => Promise<boolean>;
 		/** Whether this browser is one of the places. */
 		popups: Popups;
+		/** Open at the steps for a phone, where the station can send to one. */
+		toPhone?: boolean;
 		/** A place that hears about birds was added. */
 		onadded: () => void;
 	} = $props();
@@ -165,6 +168,12 @@
 			phoneNote = e instanceof Error ? e.message : String(e);
 		}
 	}
+	let began = false;
+	$effect(() => {
+		if (began || !toPhone || !loaded) return;
+		began = true;
+		if (available('phone')) void untrack(startPhone);
+	});
 	// The phone gives the station its answer by itself (the /phone page): this one looks how that goes,
 	// also while something else is on the card.
 	$effect(() => {

@@ -51,6 +51,18 @@ raise the minimum score for just that bird.
 
 The pictures are of a demo station. [Who took the photos in them](https://zach7036.github.io/wrennie/credits.html#photos).
 
+## Get an alert when a new bird visits
+
+When your station hears a new or unusual bird, your phone tells you moments later, wherever you are.
+Setting it up takes about a minute, and there's no app to install. In Wrennie, open **Settings →
+Notifications** and choose **My phone**, then point your phone's camera at the code on the screen. It
+works on iPhone and Android.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/phone-alerts-dark.webp">
+  <img src="docs/pictures/phone-alerts.webp" alt="Wrennie’s Notifications page with a code to scan, and in front of it a phone with two alerts: Cedar Waxwing is new here, and Rose-breasted Grosbeak is back after 221 days">
+</picture>
+
 ## Install
 
 You need a Raspberry Pi 4 or 5 with 2 GB of memory or more (4 GB is better), 64-bit Raspberry Pi OS

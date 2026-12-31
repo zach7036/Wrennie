@@ -65,6 +65,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.afterEach(async ({ page }) => {
+	await page.unrouteAll({ behavior: 'ignoreErrors' }); // (an answer still on its way as a test ends is no fault)
 	// As it was: no picture of a test's, and the settings from before.
 	const headers = { 'X-CSRF-Token': csrf };
 	if ((settingsBefore.front_page as { picture: string }).picture !== 'upload') await page.request.delete('/api/v2/station/picture', { headers });
@@ -177,6 +178,12 @@ test('Today: what is left to set up, the stories of the day, and the weather', a
 
 	// The demo has a place and has heard birds: only the extras are left, said in one quiet line.
 	expect(list.needed_left).toBe(0);
+	// (A station with no alerts is shown one in the list's place: the test after this one.)
+	if (list.phone_alerts) {
+		await page.route('**/api/v2/setup/checklist', (route) => route.fulfill({ json: { ...list, phone_alerts: false } }));
+		await page.reload();
+		await settled(page);
+	}
 	if (list.show) {
 		const card = page.getByRole('region', { name: 'Make the most of your station' });
 		await expect(card).toContainText('Everything it needs is set up.');
@@ -201,13 +208,92 @@ test('Today: what is left to set up, the stories of the day, and the weather', a
 	if (station.weather?.temp_c != null) await expect(page.locator('.today-top .when')).toContainText(/\d+°[CF]/);
 });
 
+// A station with no alerts set up is shown what one looks like on a phone, and the way to its steps.
+// (The station's answer is made up here, so the test leaves nothing closed on the demo.)
+test('Today: an alert as it looks on a phone, where none are set up yet', async ({ page, isMobile }) => {
+	const [list, station] = await Promise.all([get(page, '/api/v2/setup/checklist'), get(page, '/api/v2/station')]);
+	let asked = true;
+	let closed = 0;
+	await page.route('**/api/v2/setup/checklist', (route) => route.fulfill({ json: { ...list, needed_left: 0, show: true, put_away: false, phone_alerts: asked } }));
+	await page.route('**/api/v2/setup/alerts/put-away', (route) => {
+		closed++;
+		asked = false;
+		return route.fulfill({ json: { put_away: true } });
+	});
+	await page.route('**/api/v2/station', (route) => route.fulfill({ json: { ...station, note: null, picture: null } }));
+	const card = page.getByRole('region', { name: 'Get an alert on your phone when a new bird visits' });
+	const rest = page.getByRole('region', { name: 'Make the most of your station' });
+
+	await page.goto('/');
+	await settled(page);
+	await expect(card).toBeVisible();
+	await expect(rest).toHaveCount(0); // one card at a time
+	await expect(card.getByRole('img')).toHaveAccessibleName('An example of an alert: Fox Sparrow is new here');
+	await expect(card).toContainText(`Heard at ${station.name} at`);
+	await fitsAndReads(page, 'on Today with the card about alerts');
+	if (!isMobile) {
+		// One line, so the latest bird keeps its place in the first screenful.
+		await page.setViewportSize({ width: 1532, height: 734 });
+		expect((await card.boundingBox())!.height, 'the card is one line').toBeLessThan(110);
+	}
+
+	// A name as long as a station's can be is cut short in the alert, as a phone does it.
+	const long = 'The old orchard behind the red barn on Maple Lane, north side';
+	await page.route('**/api/v2/station', (route) => route.fulfill({ json: { ...station, name: long, note: null, picture: null } }));
+	await page.reload();
+	await settled(page);
+	await expect(card).toContainText(long);
+	await fitsAndReads(page, 'on Today with a long name in the alert');
+
+	// "Not now": gone at once, with nothing else asking in its place, and gone the next time too.
+	await card.getByRole('button', { name: 'Not now' }).click();
+	await expect(card).toHaveCount(0);
+	await expect(rest).toHaveCount(0);
+	expect(closed).toBe(1);
+	await page.reload();
+	await settled(page);
+	await expect(rest).toBeVisible();
+	await expect(card).toHaveCount(0);
+
+	// "Set it up" opens the phone's own steps, once: a reload opens the page as it is.
+	asked = true;
+	const codes: string[] = [];
+	await page.route('**/api/v2/notify/targets', async (route) => {
+		const real = await (await route.fetch()).json();
+		return route.fulfill({ json: { ...real, items: [], devices: 0, available: { ...real.available, phone: true } } });
+	});
+	await page.route('**/api/v2/notify/phone', (route) => {
+		codes.push(`abcdefghijkmnpq${codes.length + 2}`);
+		return route.fulfill({ json: { code: codes.at(-1), key: 'B'.repeat(87), home: 'http://192.168.1.20:8390' } });
+	});
+	await page.route('**/api/v2/notify/phone/*', (route) => route.fulfill({ json: { state: 'waiting', message: null, target_id: null } }));
+	await page.goto('/');
+	await settled(page);
+	await card.getByRole('link', { name: 'Set it up' }).click();
+	await expect(page.getByRole('heading', { level: 2, name: 'Alerts on your phone' })).toBeInViewport();
+	await expect(page).toHaveURL(/\/station\/settings\/notifications$/);
+	expect(codes).toHaveLength(1);
+	await page.reload();
+	await expect(page.getByRole('heading', { level: 2, name: 'Where should alerts go?' })).toBeVisible();
+	expect(codes).toHaveLength(1);
+	// The address works by itself too, as a link someone was given would.
+	await page.goto('/station/settings/notifications?add=phone');
+	await expect(page.getByRole('heading', { level: 2, name: 'Alerts on your phone' })).toBeInViewport();
+	await expect(page).toHaveURL(/\/station\/settings\/notifications$/);
+	expect(codes).toHaveLength(2);
+	// Back from the steps leads to the choices, not to the steps again.
+	await page.getByRole('button', { name: 'All choices' }).click();
+	await expect(page.getByRole('heading', { level: 2, name: 'Where should alerts go?' })).toBeVisible();
+	expect(codes).toHaveLength(2);
+});
+
 // What the page opens with is whole in the first screenful: the headline, the latest bird and live
 // activity beside it. (The side panel this test used to measure is gone: its parts are in the page.)
 test('Today: the headline, the latest bird and live activity are in view on opening, whatever the window’s height', async ({ page, isMobile }) => {
 	test.skip(isMobile, 'on a phone the page is one column, read by scrolling');
 	const [list, station] = await Promise.all([get(page, '/api/v2/setup/checklist'), get(page, '/api/v2/station')]);
 	// (A station with nothing left to set up and no note of its own: the page as it is on most days.)
-	await page.route('**/api/v2/setup/checklist', (route) => route.fulfill({ json: { ...list, show: false } }));
+	await page.route('**/api/v2/setup/checklist', (route) => route.fulfill({ json: { ...list, show: false, phone_alerts: false } }));
 	await page.route('**/api/v2/station', (route) => route.fulfill({ json: { ...station, note: null, picture: null } }));
 	for (const [width, height] of [
 		[1532, 736],
