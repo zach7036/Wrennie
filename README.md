@@ -174,10 +174,10 @@ The website [shows more of each feature](https://zach7036.github.io/wrennie/feat
 Every page works on a phone too. You can add Wrennie to your home screen, and it opens like an app.
 
 <p align="center">
-  <a href="docs/pictures/phone-today.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/phone-today-dark.webp"><img src="docs/pictures/phone-today.webp" width="24%" alt="Today on a phone"></picture></a>
-  <a href="docs/pictures/phone-bird.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/phone-bird-dark.webp"><img src="docs/pictures/phone-bird.webp" width="24%" alt="The Northern Cardinal’s page on a phone"></picture></a>
-  <a href="docs/pictures/phone-journal.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/phone-journal-dark.webp"><img src="docs/pictures/phone-journal.webp" width="24%" alt="The Journal on a phone"></picture></a>
-  <a href="docs/pictures/phone-week.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/phone-week-dark.webp"><img src="docs/pictures/phone-week.webp" width="24%" alt="This week on a phone"></picture></a>
+  <a href="docs/pictures/phone-today.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/phone-today-dark.webp"><img src="docs/pictures/phone-today.webp" width="23%" alt="Today on a phone"></picture></a>
+  <a href="docs/pictures/phone-bird.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/phone-bird-dark.webp"><img src="docs/pictures/phone-bird.webp" width="23%" alt="The Northern Cardinal’s page on a phone"></picture></a>
+  <a href="docs/pictures/phone-journal.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/phone-journal-dark.webp"><img src="docs/pictures/phone-journal.webp" width="23%" alt="The Journal on a phone"></picture></a>
+  <a href="docs/pictures/phone-week.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/phone-week-dark.webp"><img src="docs/pictures/phone-week.webp" width="23%" alt="This week on a phone"></picture></a>
 </p>
 
 ## What's new compared with BirdNET-Pi Enhanced
