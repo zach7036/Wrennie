@@ -251,8 +251,10 @@ def microphones(ctx: App) -> dict:
 @router.post("/settings/sources/test")
 def test_source(body: SourceTestIn, ctx: App) -> dict:
     """Listen to a microphone or stream for three seconds and say how it sounds. A stream's stored
-    password is used unless a new one is given."""
-    from ...audio.probe import listen_briefly
+    password is used unless a new one is given. The microphone Wrennie is listening to already is
+    heard through Wrennie: it can't be opened twice."""
+    from ... import soundcards
+    from ...audio.probe import listen_along, listen_briefly
     from ...config import split_credentials, with_credentials
     from ...runtime import make_source
 
@@ -263,6 +265,15 @@ def test_source(body: SourceTestIn, ctx: App) -> dict:
         src = Source.model_validate({"name": raw.get("name") or "Test", **raw})
     except Exception as exc:
         raise HTTPException(422, "Enter the microphone's device name or the stream's address first.") from exc
+    if src.kind == "alsa":
+        for on in ctx.live() if ctx.live is not None else ():
+            if (
+                on.device is not None
+                and on.opened is not None
+                and soundcards.same(src.device, on.device, on.opened, ctx.settings.usb_first)
+                and (heard := listen_along(on.ring, on.rate)) is not None
+            ):
+                return heard.as_dict()
     source = make_source(src, 48000, ctx.settings_store.secrets, usb_first=ctx.settings.usb_first)
     if src.kind == "stream" and (username or password):
         clean, url_user, url_password = split_credentials(src.url)

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..config import redact
+from .ring import RingBuffer
 from .sources import AudioSource
 
 SILENT_DB = -70.0  # quieter than this, the microphone is probably unplugged or muted
@@ -90,6 +91,15 @@ def _db(value: float) -> float:
     return 20 * math.log10(max(value, 1e-9))
 
 
+def _loudness(heard: np.ndarray) -> tuple[float, float]:
+    """How loud it is on average and at its loudest, in dB below full scale."""
+    return _db(float(np.sqrt(np.mean(np.square(heard))))), _db(float(np.max(np.abs(heard))))
+
+
+def _too_loud(peak: float) -> str:
+    return f"Hearing it, but it's very loud (peaks at {peak:.0f} dB): turn the input down a little."
+
+
 def listen_briefly(source: AudioSource, seconds: float = 3.0, deadline_s: float = 10.0) -> Probe:
     """Open ``source``, read up to ``seconds`` of audio (giving up after ``deadline_s``), close it,
     and say how loud it was in plain words."""
@@ -123,13 +133,35 @@ def listen_briefly(source: AudioSource, seconds: float = 3.0, deadline_s: float 
             return Probe(False, 0.0, None, None, f"No audio arrived in {deadline_s:.0f} seconds.")
         words = plain_reason(failure[0])
         return Probe(False, 0.0, None, None, words, None if words == failure[0] else failure[0])
-    level, peak = _db(float(np.sqrt(np.mean(np.square(heard))))), _db(float(np.max(np.abs(heard))))
+    level, peak = _loudness(heard)
     if level < SILENT_DB:
         message = (
             "It's connected, but there's no sound. Make sure the microphone is plugged in and not muted."
         )
     elif peak > LOUD_DB:
-        message = f"Hearing it, but it's very loud (peaks at {peak:.0f} dB): turn the input down a little."
+        message = _too_loud(peak)
     else:
         message = f"Hearing it clearly: about {level:.0f} dB, peaks at {peak:.0f} dB."
     return Probe(level >= SILENT_DB, took, level, peak, message)
+
+
+def listen_along(ring: RingBuffer, rate: int, seconds: float = 3.0, deadline_s: float = 5.0) -> Probe | None:
+    """The same for a microphone Wrennie is recording from already, which can't be opened a second
+    time: the next ``seconds`` of what it gives, as they come in. None when they don't."""
+    start, want = ring.end, round(seconds * rate)
+    give_up = time.monotonic() + deadline_s
+    while ring.end < start + want:
+        if time.monotonic() >= give_up:
+            return None
+        time.sleep(0.05)
+    level, peak = _loudness(ring.read(start, start + want))
+    if level < SILENT_DB:
+        message = (
+            "Wrennie is listening to this microphone, but there's no sound. "
+            "Make sure it's plugged in and not muted."
+        )
+    elif peak > LOUD_DB:
+        message = _too_loud(peak)
+    else:
+        message = "This microphone is working. Wrennie is listening to it now."
+    return Probe(level >= SILENT_DB, seconds, level, peak, message)

@@ -5,6 +5,10 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import subprocess
+import threading
+from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -306,6 +310,94 @@ def test_the_source_test_route(station, monkeypatch):
     assert body["ok"] and body["seconds"] >= 2.5
     missing = admin.post("/api/v2/settings/sources/test", json={"source": {"kind": "stream", "url": ""}})
     assert missing.status_code == 422
+
+
+@pytest.fixture
+def in_use(station, monkeypatch):
+    """A station listening to its USB microphone: what "Test it" says of a device, with the sound
+    that comes in meanwhile, and what it opened to find out (as arecord does when it is taken)."""
+    import wrennie.runtime
+    from wrennie import soundcards
+    from wrennie.audio.ring import RingBuffer
+    from wrennie.engine import LiveSource
+
+    rate, usb = 48000, "plughw:CARD=Lavalier,DEV=0"
+    ring, opened = RingBuffer(rate * 20), []
+    listed = (
+        "card 1: Lavalier [USB Lavalier Microphone], device 0: USB Audio [USB Audio]\n"
+        "card 2: Other [USB PnP Sound Device], device 0: USB Audio [USB Audio]\n"
+    )
+    found = soundcards.cards(lambda command, **_: subprocess.CompletedProcess(command, 0, listed, ""))
+    monkeypatch.setattr(soundcards, "cards", lambda run: found)
+    monkeypatch.setattr(soundcards, "own_default", lambda *a: False)
+    busy = "arecord stopped (exit 1): arecord: main:850: audio open error: Device or resource busy"
+
+    def make(src, rate, secrets=None, **_):
+        opened.append(src.device)
+        return Tone(0.05, fail=busy if src.device in (usb, "hw:1,0", "default") else None)
+
+    monkeypatch.setattr(wrennie.runtime, "make_source", make)
+    state = {"on": [LiveSource("Microphone", rate, ring, lambda i: NOW + i, usb, usb)]}
+    admin = signed_in(create_app(station, clock=lambda: NOW, live=lambda: state["on"]), station)
+
+    def test(device: str, loud: float | None = 0.05) -> dict:
+        opened.clear()
+        stop = threading.Event()
+
+        def plays():
+            while loud is not None and not stop.is_set():  # (faster than a microphone, to be done sooner)
+                t = np.arange(rate) / rate
+                ring.write((loud * np.sin(2 * np.pi * 3000 * t)).astype(np.float32))
+                stop.wait(0.05)
+
+        sound = threading.Thread(target=plays)
+        sound.start()
+        try:
+            source = {"name": "Microphone", "kind": "alsa", "device": device}
+            return admin.post("/api/v2/settings/sources/test", json={"source": source}).json()
+        finally:
+            stop.set()
+            sound.join()
+
+    return SimpleNamespace(test=test, opened=opened, state=state, usb=usb, ring=ring, rate=rate)
+
+
+@pytest.mark.parametrize("device", ["plughw:CARD=Lavalier,DEV=0", "hw:1,0", "default"])
+def test_the_microphone_in_use_is_heard_through_wrennie(in_use, device):
+    """It can't be opened twice: "Test it" said that another program was using it, and that was Wrennie."""
+    said = in_use.test(device)
+    assert said["ok"] and said["message"] == "This microphone is working. Wrennie is listening to it now."
+    assert said["detail"] is None and -35 < said["level_db"] < -25 and said["seconds"] == 3.0
+    assert in_use.opened == []
+
+
+def test_the_microphone_in_use_may_be_silent_or_too_loud(in_use):
+    silent = in_use.test(in_use.usb, 0.0)
+    assert not silent["ok"] and silent["message"] == (
+        "Wrennie is listening to this microphone, but there's no sound. Make sure it's plugged in and not muted."
+    )
+    loud = in_use.test(in_use.usb, 0.9)
+    assert loud["ok"] and "very loud" in loud["message"] and in_use.opened == []
+
+
+def test_a_microphone_wrennie_isnt_using_is_opened_as_ever(in_use):
+    other = in_use.test("plughw:CARD=Other,DEV=0")
+    assert (
+        other["ok"]
+        and "Hearing it clearly" in other["message"]
+        and in_use.opened == ["plughw:CARD=Other,DEV=0"]
+    )
+    # One that Wrennie can't record from either, as another program has it: it isn't giving any sound.
+    in_use.state["on"] = [replace(on, device=None, opened=None) for on in in_use.state["on"]]
+    taken = in_use.test(in_use.usb)
+    assert not taken["ok"] and taken["message"].startswith("Another program is using that microphone.")
+
+
+def test_a_microphone_that_stops_while_it_is_tested_is_opened(in_use, monkeypatch):
+    import wrennie.audio.probe as probe
+
+    monkeypatch.setattr(probe.listen_along, "__defaults__", (3.0, 0.2))
+    assert "Another program" in in_use.test(in_use.usb, None)["message"] and in_use.opened == [in_use.usb]
 
 
 def test_a_secret_store_starts_empty(tmp_path):

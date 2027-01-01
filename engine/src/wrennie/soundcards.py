@@ -106,6 +106,41 @@ def named(
     return next((f for f in found if f["device"] == device), None)
 
 
+_HARDWARE = re.compile(r"^(?:plughw|hw|dsnoop|sysdefault|front):(?:CARD=)?([^,=]+)(?:,(?:DEV=)?(\d+))?$")
+
+
+def _card_of(device: str, found: list[dict]) -> dict | None:
+    """The one of ``found`` that ``device`` means, by its card's number or its name."""
+    if (m := _HARDWARE.match(device)) is None:
+        return None
+    return next((f for f in found if m[1] in (f["card"], f["id"]) and f["dev"] == (m[2] or "0")), None)
+
+
+def same(
+    asked: str,
+    set_to: str,
+    opened: str,
+    usb_first: bool,
+    run: Run = subprocess.run,
+    *,
+    etc: Path = Path("/etc"),
+    home: Path | None = None,
+) -> bool:
+    """Whether ``asked`` is the microphone that is being recorded from: one that is set as ``set_to``,
+    and was opened as ``opened``. No when that can't be told."""
+    if asked != DEFAULT and asked in (set_to, opened):
+        return True
+    found = cards(run)
+    if asked == DEFAULT:
+        wanted = named(usb_first, run, etc=etc, home=home)
+        if wanted is None:
+            return set_to == DEFAULT
+    else:
+        wanted = _card_of(asked, found)
+    now = named(False, run, etc=etc, home=home) if opened == DEFAULT else _card_of(opened, found)
+    return wanted is not None and now is not None and wanted["device"] == now["device"]
+
+
 def behind_default(run: Run = subprocess.run, *, etc: Path = Path("/etc"), home: Path | None = None) -> str:
     """The device to record from where the setting is "default" and no microphone goes before the
     others.

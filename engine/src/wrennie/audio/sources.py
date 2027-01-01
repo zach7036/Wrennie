@@ -59,10 +59,17 @@ class AudioSource(ABC):
     kind: str = "abstract"
     live: bool = False
     delay_ms: int = 0  # how far behind real time the audio arrives (a stream's buffering)
+    device: str | None = None  # a microphone's, as it is set
 
     def __init__(self, name: str, sample_rate: int) -> None:
         self.name = name
         self.sample_rate = sample_rate
+
+    @property
+    def opened(self) -> str | None:
+        """The microphone that is recorded from: another name than it is set by, where none was
+        chosen. None for what isn't one."""
+        return self.device
 
     def open(self) -> None:  # noqa: B027 - optional hook
         """Start producing audio."""
@@ -122,7 +129,6 @@ class ProcessSource(AudioSource):
         self.channels = 1
         self.pick = 0
         self.address: str | None = None  # a stream's, never said: a camera's may hold its password
-        self.device: str | None = None  # a microphone's, as it is set
         self.usb_first = False  # which one it is where none is chosen (``soundcards.automatic``)
         self._proc: subprocess.Popen[bytes] | None = None
         self._stderr_tail: list[str] = []
@@ -209,6 +215,10 @@ class ProcessSource(AudioSource):
         )
         source.kind, source.address = "stream", url
         return source
+
+    @property
+    def opened(self) -> str | None:
+        return None if self.device is None else self.command[self.command.index("-D") + 1]
 
     def open(self) -> None:
         tool = find_tool(self.command[0])

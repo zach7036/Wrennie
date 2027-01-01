@@ -150,6 +150,38 @@ def test_a_sound_setup_of_the_owners_own_is_kept_while_it_works(etc):
         assert found(hiss) == (usb, []), other
 
 
+def test_which_microphone_is_the_one_in_use(etc):
+    """By whatever name it is asked for: "Test it" hears that one through Wrennie."""
+    two = (
+        "card 1: Lavalier [USB Lavalier Microphone], device 0: USB Audio [USB Audio]\n"
+        "card 2: Other [USB PnP Sound Device], device 0: USB Audio [USB Audio]\n"
+    )
+    usb, other = "plughw:CARD=Lavalier,DEV=0", "plughw:CARD=Other,DEV=0"
+
+    def same(asked, set_to, opened, text=two, usb_first=True):
+        return soundcards.same(asked, set_to, opened, usb_first, lists(text), etc=etc, home=etc)
+
+    for asked in (usb, "hw:1", "hw:1,0", "plughw:Lavalier", "hw:CARD=Lavalier", "dsnoop:CARD=Lavalier,DEV=0"):
+        assert same(asked, usb, usb), asked
+    for asked in (other, "hw:2,0", "hw:1,1", "hw:Lavalier2", "mine", "hw:9"):
+        assert not same(asked, usb, usb), asked
+    # None was chosen: it is the one that was found, and asked for by its name as well.
+    assert same("default", "default", usb) and same(usb, "default", usb) and same("default", usb, usb)
+    assert not same(other, "default", usb) and not same("default", other, other)
+    # Another one goes first by now (it was plugged in since): that one isn't in use.
+    assert not same("default", "default", other)
+    # The computer's own default is its first card.
+    first = "card 0: Board [Sound Board], device 0: Board [Board]\n" + two
+    assert same("plughw:CARD=Board,DEV=0", "default", "default", first, False)
+    assert same("default", "default", "default", first, False) and not same(
+        usb, "default", "default", first, False
+    )
+    # A sound setup of the owner's own: known only by the name it is set by.
+    (etc / "asound.conf").write_text("pcm.!default { type plug }", encoding="utf-8")
+    assert same("default", "default", "default") and not same(usb, "default", "default")
+    assert same("yard", "yard", "yard") and not same("yard", usb, usb)
+
+
 def test_settings_say_by_name_what_is_listened_to_by_itself(etc):
     def named(text: str, usb_first: bool) -> str | None:
         found = soundcards.named(usb_first, computer(text), etc=etc, home=etc)

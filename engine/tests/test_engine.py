@@ -219,6 +219,7 @@ class Endless:
     kind = "test"
     live = True
     delay_ms = 0  # as every real source says: this one isn't behind real time
+    device = opened = None  # nor a microphone of the computer's
 
     def __init__(self, name, key=None):
         self.name, self.sample_rate, self.settings_key = name, RATE, key
@@ -285,6 +286,37 @@ def test_the_engine_follows_settings_changes_while_it_listens(repo, data):
         stop.set()
         worker.join(timeout=15)
         watching.close()
+
+
+def test_the_microphone_it_records_from_is_known_while_it_gives_sound(repo, data):
+    """So that "Test it" can hear it through the engine; not once it stopped, when it can be opened."""
+    import time
+
+    from wrennie.audio.probe import listen_along
+    from wrennie.runtime import build_engine
+
+    engine = build_engine(_station(data).current(), data, repo)
+    microphone = Endless("Yard")
+    microphone.device = microphone.opened = "plughw:CARD=Yard,DEV=0"
+    stop = threading.Event()
+    worker = threading.Thread(target=engine.run_live, args=([microphone, Endless("Camera")], stop))
+    worker.start()
+    try:
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            on = {s.name: s for s in engine.live_sources()}
+            if on and all(st.state == "running" for st in engine._streams):
+                break
+            time.sleep(0.05)
+        assert on["Yard"].device == on["Yard"].opened == microphone.device
+        assert on["Camera"].device is None and on["Camera"].opened is None
+        assert listen_along(on["Yard"].ring, on["Yard"].rate, seconds=0.5) is not None
+        (yard, _) = engine._streams
+        yard.state = "error"
+        assert engine.live_sources()[0].device is None
+    finally:
+        stop.set()
+        worker.join(timeout=15)
 
 
 def test_a_save_in_the_same_clock_tick_is_still_noticed(repo, data):

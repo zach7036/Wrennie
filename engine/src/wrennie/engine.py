@@ -149,6 +149,10 @@ class LiveSource:
     rate: int
     ring: RingBuffer
     clock: Callable[[int], int]  # absolute sample index -> UTC milliseconds
+    # A microphone that is being recorded from: as it is set, and as it was opened (another name,
+    # where none was chosen). None for a stream, and for one that isn't giving sound.
+    device: str | None = None
+    opened: str | None = None
 
 
 class _Stream:
@@ -1008,7 +1012,16 @@ class Engine:
 
     def live_sources(self) -> list[LiveSource]:
         """The sources currently capturing, empty until ``run_live`` has started."""
-        return [LiveSource(st.source.name, st.rate, st.ring, st.clock) for st in self._streams]
+        return [
+            LiveSource(
+                st.source.name,
+                st.rate,
+                st.ring,
+                st.clock,
+                *((st.source.device, st.source.opened) if st.state == "running" else ()),
+            )
+            for st in self._streams
+        ]
 
     def status(self) -> dict:
         infer = self._infer_ms
