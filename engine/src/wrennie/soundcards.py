@@ -106,7 +106,9 @@ def named(
     return next((f for f in found if f["device"] == device), None)
 
 
-_HARDWARE = re.compile(r"^(?:plughw|hw|dsnoop|sysdefault|front):(?:CARD=)?([^,=]+)(?:,(?:DEV=)?(\d+))?$")
+_HARDWARE = re.compile(
+    r"^(?:plughw|hw|dsnoop|sysdefault|default|front):(?:CARD=)?([^,=]+)(?:,(?:DEV=)?(\d+))?$"
+)
 
 
 def _card_of(device: str, found: list[dict]) -> dict | None:
@@ -139,6 +141,21 @@ def same(
         wanted = _card_of(asked, found)
     now = named(False, run, etc=etc, home=home) if opened == DEFAULT else _card_of(opened, found)
     return wanted is not None and now is not None and wanted["device"] == now["device"]
+
+
+def means(
+    asked: str,
+    set_to: str,
+    usb_first: bool,
+    run: Run = subprocess.run,
+    *,
+    etc: Path = Path("/etc"),
+    home: Path | None = None,
+) -> bool:
+    """Whether ``asked`` is a name for the microphone that one set as ``set_to`` records from (one
+    sound card has several: ``hw:1,0``, ``dsnoop:CARD=Device,DEV=0``). No when that can't be told."""
+    found = named(usb_first, run, etc=etc, home=home) if set_to == DEFAULT else None
+    return same(asked, set_to, found["device"] if found else set_to, usb_first, run, etc=etc, home=home)
 
 
 def behind_default(run: Run = subprocess.run, *, etc: Path = Path("/etc"), home: Path | None = None) -> str:

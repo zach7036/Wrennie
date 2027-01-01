@@ -786,6 +786,46 @@ def test_a_station_that_has_moved_is_set_up_as_it_was_once_it_is_claimed(tmp_pat
     assert visitor.get("/api/v2/notify/targets").json()["items"] == []
 
 
+@pytest.mark.parametrize(
+    "card", ["default", "dsnoop:CARD=Device,DEV=0", "hw:1,0", "plughw:1,0", "sysdefault:CARD=Device"]
+)
+def test_the_microphone_a_station_moved_with_isnt_added_again(tmp_path, monkeypatch, card):
+    """BirdNET-Pi's settings may name a sound card in another way than the one Wrennie took it over by.
+    Once the station is claimed it still listens to that one microphone, once."""
+    from fastapi.testclient import TestClient
+
+    from wrennie import soundcards, switch
+
+    usb = "plughw:CARD=Device,DEV=0"
+    here = {"device": usb, "name": "USB Microphone", "card": "1", "id": "Device", "dev": "0", "usb": True}
+    other = {**here, "device": "plughw:CARD=Other,DEV=0", "card": "2", "id": "Other"}
+    monkeypatch.setattr(soundcards, "cards", lambda *_: [here, other])
+    their = their_station(tmp_path)
+    conf = re.sub(r"(?m)^(REC_CARD|RTSP_STREAM)=.*\n", "", CONF)
+    (their.home / "birdnet.conf").write_text(f"{conf}REC_CARD={card}\nRTSP_STREAM=\n", encoding="utf-8")
+    s = Station(tmp_path)
+    s.con.close()
+    (s.data.root / switch.STATUS).write_text(
+        json.dumps({"at_utc_ms": NOW, "action": "over", "ok": True, "switched": True, "steps": []})
+    )
+    app = create_app(s.data, clock=lambda: NOW, run_jobs=False)
+    ctx = app.state.wrennie
+    ctx.beside = their
+    now = ctx.settings_store.current()
+    body = now.model_dump(mode="json", exclude={"revision"})
+    body["sources"] = [{"name": "Microphone", "kind": "alsa", "device": usb}]
+    ctx.settings_store.update(body, now.revision)
+    ctx.settings = ctx.settings_store.current()
+    visitor = TestClient(app)
+    claimed = visitor.post(
+        "/api/v2/auth/setup", json={"code": ctx.setup_code, "name": "ann", "password": "a long password"}
+    )
+    assert claimed.status_code == 200, claimed.text
+    assert [(src.name, src.device) for src in ctx.settings.sources] == [("Microphone", usb)]
+    settled = visitor.get("/api/v2/import/birdnetpi/moved").json()["settled"]
+    assert "microphone" in {p["key"] for p in settled["brought"]}
+
+
 def test_the_app_a_station_moved_from_is_called_by_the_name_its_owner_knows(tmp_path):
     """BirdNET is the model that names the birds; BirdNET-Pi and BirdNET-Pi Enhanced are apps that
     use it. The names are easily taken for each other, so the app is called by its full name:

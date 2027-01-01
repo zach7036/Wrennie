@@ -38,7 +38,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
-from ... import runtime, switch
+from ... import runtime, soundcards, switch
 from ...auth import AuthStore, client_address
 from ...config import SettingsRejected, StaleSettings
 from ...importers import oldbackup
@@ -438,6 +438,10 @@ def _here(ctx: AppContext, con: sqlite3.Connection, request: Request, body: Movi
         locked_here=locked_here,
         beside=ctx.beside.found,
         taken=taken(ctx),
+        # (A file from another computer names that one's microphones.)
+        same_microphone=(lambda asked, set_to: soundcards.means(asked, set_to, ctx.settings.usb_first))
+        if body.beside
+        else None,
         name=ctx.beside.name,
         names_in=names_in,
         renamed=birdnet3.renamed(),

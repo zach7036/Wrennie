@@ -440,6 +440,19 @@ def test_values_birdnet_pi_read_its_own_way():
     )
     card = plan("REC_CARD=hw:1,0\n")["microphone"]
     assert (card.new, card.ticked) == ("A microphone on “plughw:1,0”", True) and "one channel" in card.note
+    # The microphone Wrennie listens to already, by another of its names, isn't one more.
+    usb = "plughw:CARD=Device,DEV=0"
+    moved = here().settings.model_copy(update={"sources": [Source(name="Yard", kind="alsa", device=usb)]})
+    names = {"plughw:1,0", "dsnoop:CARD=Device,DEV=0", usb}
+    for card in ("hw:1,0", "plughw:1,0", "dsnoop:CARD=Device,DEV=0"):
+        knows = plan(
+            f"REC_CARD={card}\n",
+            settings=moved,
+            same_microphone=lambda asked, set_to: {asked, set_to} <= names,
+        )["microphone"]
+        assert (knows.kind, knows.new) == ("same", f"A microphone on “{usb}”"), card
+        another = plan(f"REC_CARD={card}\n", settings=moved, same_microphone=lambda *_: False)["microphone"]
+        assert another.kind == "change", card
     # Home Assistant: the address it is read at, and entities by the names it gives them.
     ha = plan(
         'HA_URL="http://ha.local:8123"\nHA_TEMP_ENTITY="sensor.Garden_Temp"\nHA_WEATHER_ENTITY="weather.home-1"\n'

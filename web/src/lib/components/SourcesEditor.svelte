@@ -5,7 +5,7 @@
 	 * Listening, and the first-run setup).
 	 */
 	import Icon from './Icon.svelte';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { api, type Microphone } from '$lib/api';
 	import { newRow, plainSource, type SourceRow } from '$lib/sources';
 	import { oldApp } from '$lib/oldapp';
@@ -21,6 +21,18 @@
 		/** A plain message for a row's field (``name``, ``device``, ``url``), from the last save. */
 		error?: (index: number, field: string) => string | undefined;
 	} = $props();
+
+	/** The microphones first, then the streams: most people come here for their microphone. They are saved
+	 * in the order they have (each keeps its place there), so opening the page changes nothing. */
+	const inOrder = $derived(['alsa', 'stream'].flatMap((kind) => rows.map((row, i) => ({ row, i })).filter(({ row }) => row.kind === kind)));
+
+	/** Add another one, and bring it into view: a microphone goes above the streams, away from the button. */
+	async function add(kind: 'alsa' | 'stream') {
+		const made = newRow(kind, rows);
+		rows = [...rows, made];
+		await tick();
+		document.getElementById(`source-${made.key}`)?.scrollIntoView({ block: 'nearest' });
+	}
 
 	// -- the microphones there are ------------------------------------------------------------------
 	const AUTOMATIC = 'default';
@@ -71,8 +83,8 @@
 	}
 </script>
 
-{#each rows as row, i (row.key)}
-	<article class="source">
+{#each inOrder as { row, i } (row.key)}
+	<article class="source" id="source-{row.key}">
 		<div class="source-head">
 			<span class="kind"><span class="icon-tile"><Icon name={row.kind === 'alsa' ? 'mic' : 'globe'} size={20} /></span>{row.kind === 'alsa' ? 'Microphone' : 'Stream'}</span>
 			<label class="switch-inline">
@@ -190,8 +202,8 @@
 {/each}
 
 <div class="add">
-	<button class="btn btn-line" type="button" onclick={() => (rows = [...rows, newRow('alsa', rows)])}><Icon name="plus" size={16} />Add a microphone</button>
-	<button class="btn btn-line" type="button" onclick={() => (rows = [...rows, newRow('stream', rows)])}><Icon name="plus" size={16} />Add a stream</button>
+	<button class="btn btn-line" type="button" onclick={() => add('alsa')}><Icon name="plus" size={16} />Add a microphone</button>
+	<button class="btn btn-line" type="button" onclick={() => add('stream')}><Icon name="plus" size={16} />Add a stream</button>
 </div>
 
 <style>
@@ -204,6 +216,7 @@
 		border-radius: 16px;
 		background: var(--paper);
 		min-width: 0;
+		scroll-margin: 90px 0; /* (clear of the bars at the top and the bottom) */
 	}
 	.source-head {
 		display: flex;

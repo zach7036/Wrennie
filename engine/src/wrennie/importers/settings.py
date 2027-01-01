@@ -440,6 +440,9 @@ class Station:
     beside: bool = False
     # ...and Wrennie has taken over from it: it is stopped, and sends and records nothing.
     taken: bool = False
+    # Whether a name for a microphone means the one a source here is set to (one on this computer has
+    # several names). Not known for the settings of another computer's BirdNET-Pi.
+    same_microphone: Callable[[str, str], bool] | None = None
     # What the old app is called, where that is known (the one on this computer): see ``oldapp``.
     name: str = PLAIN
     # Every bird BirdNET knows, by its name in another language ({} when the station hasn't those).
@@ -810,6 +813,10 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
     card = conf.get("REC_CARD", "").strip() or "default"
     if not streams and ("REC_CARD" in conf or whole):
         device = "plughw:" + card[3:] if card.startswith("hw:") else card  # (one channel from any card)
+        if device != "default" and station.same_microphone is not None:
+            # One Wrennie listens to already, by another of its names, isn't added a second time.
+            ours = (s.device for s in now.sources if s.kind == "alsa")
+            device = next((d for d in ours if station.same_microphone(device, d)), device)
         mic = ("alsa", device) in have or (
             device == "default" and (not now.sources or any(s.kind == "alsa" for s in now.sources))
         )  # (with none, Wrennie listens to the default one)
@@ -833,7 +840,7 @@ def _plan(files: dict[str, str], station: Station) -> list[Proposal]:
                 f"A microphone on “{device}”",
                 same=mic,
                 note=f"Saved as “{device}” so Wrennie gets the sound in one channel."
-                if device != card
+                if device not in (card, "default")
                 else "",
                 href=f"{S}/listening#sources-title",
                 settings=_add_source(Source(name=free_name("Microphone"), kind="alsa", device=device)),

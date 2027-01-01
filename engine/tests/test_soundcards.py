@@ -182,6 +182,32 @@ def test_which_microphone_is_the_one_in_use(etc):
     assert same("yard", "yard", "yard") and not same("yard", usb, usb)
 
 
+def test_one_microphone_has_several_names(etc):
+    """What another app called a microphone means the one a source here is set to."""
+    two = (
+        "card 1: Lavalier [USB Lavalier Microphone], device 0: USB Audio [USB Audio]\n"
+        "card 2: Other [USB PnP Sound Device], device 0: USB Audio [USB Audio]\n"
+    )
+    usb = "plughw:CARD=Lavalier,DEV=0"
+
+    def means(asked, set_to, usb_first=False):
+        return soundcards.means(asked, set_to, usb_first, lists(two), etc=etc, home=etc)
+
+    for asked in (
+        usb,
+        "hw:1,0",
+        "plughw:1,0",
+        "dsnoop:CARD=Lavalier,DEV=0",
+        "sysdefault:CARD=Lavalier",
+        "default:CARD=Lavalier",
+    ):
+        assert means(asked, usb) and means(asked, "default"), asked  # (the default is the first that records)
+        assert means(asked, "default", usb_first=True), asked
+        assert not means(asked, "plughw:CARD=Other,DEV=0"), asked
+    for asked in ("hw:2,0", "dsnoop:CARD=Other,DEV=0", "hw:7,0", "mine"):
+        assert not means(asked, usb) and not means(asked, "default"), asked
+
+
 def test_settings_say_by_name_what_is_listened_to_by_itself(etc):
     def named(text: str, usb_first: bool) -> str | None:
         found = soundcards.named(usb_first, computer(text), etc=etc, home=etc)

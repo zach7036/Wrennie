@@ -598,6 +598,50 @@ test('Settings → Listening: the connected microphones by name, and a bird that
 	await expect(chosen(1)).toHaveText('Device_1 (not connected)');
 });
 
+test('Settings → Listening: the microphones come before the streams', async ({ page }) => {
+	// (A station that ran beside BirdNET-Pi Enhanced keeps its stream, turned off, from before it had a
+	// microphone. Its owner pressed the stream's "Test it" for the microphone's, 2027-01-01.)
+	const { revision, applied_revision: _applied, ...settings } = await get(page, '/api/v2/settings');
+	const stream = { name: 'BirdNET-Pi', kind: 'stream', device: 'default', url: 'http://127.0.0.1:8000/stream', enabled: false, delay_s: 0, channel: 'mix' };
+	const mic = { name: 'Yard', kind: 'alsa', device: 'default', url: '', enabled: true, delay_s: 0, channel: 'mix' };
+	const put = await page.request.put('/api/v2/settings', { data: { revision, settings: { ...settings, sources: [stream, mic] } }, headers: { 'X-CSRF-Token': csrf } });
+	expect(put.ok(), await put.text()).toBeTruthy();
+	let tested: { kind: string; name: string } | null = null;
+	await page.route('**/api/v2/settings/sources/test', (route) => {
+		tested = route.request().postDataJSON().source;
+		return route.fulfill({ json: { ok: true, seconds: 3, level_db: -42, peak_db: -20, message: 'This microphone is working. Wrennie is listening to it now.', detail: null } });
+	});
+	await page.goto('/station/settings/listening');
+	await settled(page);
+
+	const cards = page.locator('article.source');
+	const names = () => cards.evaluateAll((all) => all.map((card) => card.querySelector('input:not([type=checkbox])')).map((name) => (name as HTMLInputElement).value));
+	await expect(cards).toHaveCount(2);
+	expect(await names()).toEqual(['Yard', 'BirdNET-Pi']);
+	const save = page.getByRole('button', { name: 'Save changes' });
+	await expect(save, 'nothing was changed by opening the page').toHaveCount(0);
+	await page.getByRole('button', { name: 'Test it' }).first().click();
+	await expect(cards.first().getByRole('status')).toContainText('This microphone is working. Wrennie is listening to it now.');
+	expect(tested).toMatchObject({ kind: 'alsa', name: 'Yard' });
+	await fitsAndReads(page, 'on Listening with a microphone and a stream');
+
+	// Another one goes with the others of its kind, and is brought into view.
+	await page.getByRole('button', { name: 'Add a microphone' }).click();
+	await expect(cards).toHaveCount(3);
+	expect(await names()).toEqual(['Yard', 'Microphone', 'BirdNET-Pi']);
+	await expect(cards.nth(1).getByLabel('Name', { exact: true })).toBeInViewport();
+
+	// What is wrong with one is said on that one, and they are saved in the order they had.
+	await cards.nth(2).getByLabel('Address').fill('');
+	await save.click();
+	await expect(cards.nth(2).locator('.form-error')).toBeVisible();
+	await expect(cards.first().locator('.form-error')).toHaveCount(0);
+	await cards.nth(2).getByLabel('Address').fill(stream.url);
+	await save.click();
+	await expect.poll(async () => (await get(page, '/api/v2/settings')).sources.map((s: { name: string }) => s.name)).toEqual(['BirdNET-Pi', 'Yard', 'Microphone']);
+	expect(await names()).toEqual(['Yard', 'Microphone', 'BirdNET-Pi']);
+});
+
 test('Files that couldn’t be removed are said so', async ({ page }) => {
 	const real = await get(page, '/api/v2/start-over');
 	await page.route('**/api/v2/start-over', (route) =>
