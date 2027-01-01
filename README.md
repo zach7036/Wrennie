@@ -7,7 +7,7 @@
 Hear which birds are singing in your yard, day and night, on a Raspberry Pi of your own.<br>
 Wrennie is the next version of [BirdNET-Pi Enhanced](https://zach7036.github.io/BirdNET-Pi-Enhanced-Version/).
 
-[Website](https://zach7036.github.io/wrennie/) · [Install](#install) · [Coming from BirdNET-Pi](#coming-from-birdnet-pi-or-birdnet-pi-enhanced) · [Get help](#help)
+[Website](https://zach7036.github.io/wrennie/) · [Features](#highlights) · [Install](#install) · [Coming from BirdNET-Pi](#coming-from-birdnet-pi-or-birdnet-pi-enhanced) · [Get help](#help)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/today-dark.webp">
@@ -25,31 +25,175 @@ Wrennie listens to your yard around the clock, identifies the birds it hears wit
 singing now, look back at any day, and learn when each bird arrives and leaves. Everything runs on
 your own Pi. There's no online account or subscription, and your recordings stay at home.
 
+## Highlights
+
+- **Listens day and night** and identifies birds with BirdNET's newest model, which can recognize
+  nearly 10,000 species
+- **Shows the sound live,** with each bird's name above its call
+- **Keeps a journal of every day,** with recordings you can play
+- **Has a page for every bird,** with its photo, its best recordings, and when it's here and when it sings
+- **Shows you the patterns,** including arrivals, the dawn chorus, records and your year in birds
+- **Sends alerts** to your phone, email or computer, with no app to install
+- **Reduces false detections.** A new bird that's unusual for your area waits for your approval
+- **Works with several microphones** and network cameras at the same time
+- **Can be shared.** Give each person an account, or send friends a link
+- **Backs itself up every night** and can install updates automatically
+- **Works on any screen.** Use it on a phone, tablet, computer or TV, in light or dark
+- **Is private.** There's no online account or subscription, and your recordings stay at home
+
 ## What it does
 
-- **Today** shows what's new and which birds are singing now, with their photos.
-- **Live** shows the sound from your microphone and lets you listen in.
-- **Journal** lists every detection by day, each with its recording.
-- **Birds** has a page for every bird you've heard, with its best recordings, when it's here and
-  when it sings.
-- **Insights** covers arrivals, the dawn chorus, your station's records and the year in birds. Each
-  page explains how its results were measured.
-- **Review** asks you about the few detections that are worth a second listen, and Wrennie learns
-  from your answers.
-- **Alerts** go to your phone, email or computer, or to Home Assistant and more than 100 other
-  services.
+The picture at the top is **Today**, the first page you see. It shows what's new, which bird is singing
+now, and every bird heard so far. These are the other main pages.
 
-Wrennie uses BirdNET+ V3.0, the newest BirdNET model, which can recognize nearly 10,000 bird species.
-It also knows which birds are reported near you. A likely bird counts right away, and a new one that's
-unusual for your area waits for your approval. If one bird keeps being detected by mistake, you can
-raise the minimum score for just that bird.
-([Read more](https://zach7036.github.io/wrennie/features.html#sure).)
+### Live
 
-| The Journal | A bird's page |
-|---|---|
-| <picture>  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/journal-dark.webp">  <img src="docs/pictures/journal.webp" alt="The Journal: a week of days to choose from, the day in a sentence, and its birds hour by hour"></picture> | <picture>  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/bird-dark.webp">  <img src="docs/pictures/bird.webp" alt="The Northern Cardinal’s page: its photo, its best recording, and when it was heard"></picture> |
+- See the sound as it comes in, with each bird's name above its call.
+- Listen from any page, or in other apps and speakers.
+- Play high notes lower, if they're hard for you to hear.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/page-live-dark.webp">
+  <img src="docs/pictures/page-live.webp" alt="The Live page: the sound of the last 20 seconds as a picture, with a White-throated Sparrow’s song marked and other birds calling after it">
+</picture>
+
+### Journal
+
+- Look back at any day, with every visit on a timeline.
+- Press a bar to hear that visit, or **Play the day** to hear the clearest recording of each bird.
+- See sunrise, sunset and the weather next to the birds.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/page-journal-dark.webp">
+  <img src="docs/pictures/page-journal.webp" alt="The Journal: a week of days to choose from, the day in a sentence, and its birds hour by hour">
+</picture>
+
+### Birds
+
+- Every bird you hear gets its own page, with its photo and best recordings.
+- See the hours it sings, the weeks it's here, and your own notes.
+- Choose its alerts, or raise the score it needs if it's often detected by mistake.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/page-bird-dark.webp">
+  <img src="docs/pictures/page-bird.webp" alt="The Northern Cardinal’s page: its photo, its best recording, and when it was heard">
+</picture>
+
+### Insights
+
+- Read the week's most interesting findings in plain language.
+- See which birds are arriving, which have gone quiet, and which sing first each morning.
+- Chart any bird over any dates, and download the numbers.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/page-week-dark.webp">
+  <img src="docs/pictures/page-week.webp" alt="This week, in Insights: a new Evening Grosbeak, two birds that are back, a big night and a busy day">
+</picture>
+
+### Review
+
+- Listen to a few recordings and say whether each bird is right. It's optional.
+- A new bird that's unusual for your area waits here for your approval.
+- Wrennie learns from your answers, including which sounds aren't birds.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/page-review-dark.webp">
+  <img src="docs/pictures/page-review.webp" alt="The Review page: a recording to play, the question “Do you hear a Pileated Woodpecker?” and four answers">
+</picture>
+
+### More pages
+
+Select a picture to see it larger.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <b>All your birds</b><br>Search, sort and filter every bird you've heard<br><br>
+      <a href="docs/pictures/page-birds.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/page-birds-dark.webp"><img src="docs/pictures/page-birds.webp" width="100%" alt="The Birds page: a card with a photo for every bird heard"></picture></a>
+    </td>
+    <td width="50%" valign="top">
+      <b>Seasons</b><br>Birds arriving, gone quiet, and to listen for next<br><br>
+      <a href="docs/pictures/page-seasons.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/page-seasons-dark.webp"><img src="docs/pictures/page-seasons.webp" width="100%" alt="The Seasons page: three lists of birds"></picture></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>Daily song</b><br>Who sings first, and the best time to listen<br><br>
+      <a href="docs/pictures/page-daily-song.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/page-daily-song-dark.webp"><img src="docs/pictures/page-daily-song.webp" width="100%" alt="The Daily song page: when each bird starts singing, measured from sunrise"></picture></a>
+    </td>
+    <td width="50%" valign="top">
+      <b>Year &amp; records</b><br>Your bird list, streaks and records<br><br>
+      <a href="docs/pictures/page-year.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/page-year-dark.webp"><img src="docs/pictures/page-year.webp" width="100%" alt="The Year and records page: the bird list growing over a year, and eight records"></picture></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>Weather</b><br>How rain, wind and temperature affect birdsong<br><br>
+      <a href="docs/pictures/page-weather.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/page-weather-dark.webp"><img src="docs/pictures/page-weather.webp" width="100%" alt="The Weather and song page: how much quieter birds are in rain and wind"></picture></a>
+    </td>
+    <td width="50%" valign="top">
+      <b>Reports</b><br>Any week, month or year, ready to print<br><br>
+      <a href="docs/pictures/page-reports.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/page-reports-dark.webp"><img src="docs/pictures/page-reports.webp" width="100%" alt="A weekly report: its numbers, and the birds heard each day"></picture></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>Recordings</b><br>Find, play, download or pin any recording<br><br>
+      <a href="docs/pictures/page-recordings.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/page-recordings-dark.webp"><img src="docs/pictures/page-recordings.webp" width="100%" alt="The Recordings page: a list of recordings with filters"></picture></a>
+    </td>
+    <td width="50%" valign="top">
+      <b>Check-up</b><br>Finds common problems and can fix many of them<br><br>
+      <a href="docs/pictures/page-checkup.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/page-checkup-dark.webp"><img src="docs/pictures/page-checkup.webp" width="100%" alt="The Check-up page: “Everything is working.” and a list of what was checked"></picture></a>
+    </td>
+  </tr>
+</table>
 
 The pictures are of a demo station. [Who took the photos in them](https://zach7036.github.io/wrennie/credits.html#photos).
+
+### And everything else
+
+- **Listening.** Use several USB microphones and network cameras at the same time. When someone is
+  talking, birds heard at that moment aren't counted and no recording is saved.
+- **Fewer false detections.** Wrennie knows which birds are reported near you each week. A detection log
+  shows every score and whether it counted. ([Read more](https://zach7036.github.io/wrennie/features.html#sure).)
+- **Alerts.** Choose which birds and how often, set quiet hours, and get a daily summary or a weekly
+  report. Alerts can also go to Home Assistant and more than 100 other services.
+- **Sharing.** Give each person an account and choose what they can change. Share one page or the whole
+  station with a link.
+- **Wall display.** Show the latest bird full screen on a TV or a spare tablet.
+- **Your data.** Save your detections as spreadsheets, share them with BirdWeather, or use the API in
+  your own programs.
+- **Your way.** Choose light or dark, Fahrenheit or Celsius, and bird names in more than 30 languages.
+- **Backups and updates.** Backups are made every night. Updates are signed, and the station goes back to
+  the old version if one fails.
+
+The website [shows more of each feature](https://zach7036.github.io/wrennie/features.html).
+
+## On your phone
+
+Every page works on a phone too. You can add Wrennie to your home screen, and it opens like an app.
+
+<p align="center">
+  <a href="docs/pictures/phone-today.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/phone-today-dark.webp"><img src="docs/pictures/phone-today.webp" width="24%" alt="Today on a phone"></picture></a>
+  <a href="docs/pictures/phone-bird.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/phone-bird-dark.webp"><img src="docs/pictures/phone-bird.webp" width="24%" alt="The Northern Cardinal’s page on a phone"></picture></a>
+  <a href="docs/pictures/phone-journal.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/phone-journal-dark.webp"><img src="docs/pictures/phone-journal.webp" width="24%" alt="The Journal on a phone"></picture></a>
+  <a href="docs/pictures/phone-week.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/phone-week-dark.webp"><img src="docs/pictures/phone-week.webp" width="24%" alt="This week on a phone"></picture></a>
+</p>
+
+## What's new compared with BirdNET-Pi Enhanced
+
+| | BirdNET-Pi Enhanced | Wrennie |
+|---|---|---|
+| **BirdNET model** | V2.4, with more than 6,000 species | BirdNET+ V3.0, with nearly 10,000 species |
+| **Listening** | 15-second recordings, one after another | Continuous |
+| **A new bird that's unusual for your area** | Left out, or counted like any other bird | Waits for your approval |
+| **Alerts** | Through Apprise | On your phone, by email or on your computer in a few steps, plus Home Assistant and Apprise |
+| **Who can open it** | Anyone on your network, with one password for the settings | Only people with an account, or with a link you shared |
+| **Updates** | With a button, or automatically | The same, and the old version comes back if an update fails |
+| **Future updates** | Fixes and small additions | New features and improvements |
+
+Most of what you used in Enhanced is here too. See [where to find everything](docs/BIRDNET_PI_PARITY.md),
+or read the [full comparison](https://zach7036.github.io/wrennie/compare.html).
 
 ## Get an alert when a new bird visits
 
